@@ -61,8 +61,8 @@ export default async function Archives({ searchParams }: { searchParams: Promise
   if (p.sujet) q = q.eq("ft.topic_id", topic?.id ?? -1);
   if (p.cat) q = q.eq("category", p.cat);
   q = liked ? q.eq("verdict", 1) : q.or("verdict.is.null,verdict.eq.1");
-  // Recherche en français (titre et résumé FR) et en anglais (titre d'origine)
-  if (query) q = q.or(`search_fr.wfts(french).${query},search_en.wfts(english).${query}`);
+  // Recherche en français (titre et résumé FR), en anglais (titre d'origine) et dans le texte complet des articles
+  if (query) q = q.or(`search_fr.wfts(french).${query},search_en.wfts(english).${query},search_body.wfts(simple).${query}`);
   q = sort === "pertinence"
     ? q.order("relevance", { ascending: false, nullsFirst: false }).order("first_at", { ascending: false })
     : q.order("first_at", { ascending: false });

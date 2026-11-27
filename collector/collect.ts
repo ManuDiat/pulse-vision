@@ -4,6 +4,7 @@
 import { db, must } from "./lib/db";
 import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
+import { articleText, htmlToText } from "./lib/fulltext";
 
 const supabase = db();
 const CLUSTER_WINDOW_DAYS = 4;
@@ -60,6 +61,52 @@ async function knownNorms(norms: string[]): Promise<Set<string>> {
   return found;
 }
 
+/** Contenu complet donné par les flux pendant cette collecte, par url_norm */
+const feedHtml = new Map<string, string>();
+
+// Texte complet : au plus TEXT_LIMIT articles par collecte, dans un temps borné, les plus récents d'abord.
+// Les articles non traités le seront à la collecte suivante (jusqu'à 72 h après leur détection).
+const TEXT_LIMIT = 150;
+const TEXT_BUDGET_MS = 4 * 60_000;
+const TEXT_CONCURRENCY = 6;
+
+async function fillTexts(): Promise<Record<string, number>> {
+  const todo = must(
+    await supabase
+      .from("articles")
+      .select("id, url, url_norm")
+      .is("content_status", null)
+      .gt("first_seen_at", new Date(Date.now() - 72 * 3600_000).toISOString())
+      .order("first_seen_at", { ascending: false })
+      .limit(TEXT_LIMIT),
+    "articles sans texte",
+  ) as { id: number; url: string; url_norm: string }[];
+  const stats: Record<string, number> = { ok: 0, flux: 0, page: 0, vide: 0, erreur: 0, ignore: 0, restant: 0 };
+  const deadline = Date.now() + TEXT_BUDGET_MS;
+  let next = 0;
+  const worker = async () => {
+    while (next < todo.length) {
+      if (Date.now() > deadline) {
+        stats.restant = todo.length - next;
+        return;
+      }
+      const a = todo[next++];
+      const html = feedHtml.get(a.url_norm);
+      const r = await articleText(a.url, html ? htmlToText(html) : null);
+      const patch =
+        r.status === "ok"
+          ? { content: r.text, content_source: r.source, content_status: "ok", content_at: new Date().toISOString() }
+          : { content_status: r.status, content_at: new Date().toISOString() };
+      const { error } = await supabase.from("articles").update(patch).eq("id", a.id);
+      if (error) throw new Error(`texte de l'article ${a.id} : ${error.message}`);
+      stats[r.status]++;
+      if (r.status === "ok") stats[r.source]++;
+    }
+  };
+  await Promise.all(Array.from({ length: TEXT_CONCURRENCY }, worker));
+  return stats;
+}
+
 type SourceResult = { status: "ok" | "not_modified"; fetched: number; added: number };
 
 async function processSource(
@@ -77,6 +124,7 @@ async function processSource(
   const byNorm = new Map<string, RawItem>();
   for (const it of items) byNorm.set(normalizeUrl(it.url), it);
   const known = await knownNorms([...byNorm.keys()]);
+  for (const [norm, it] of byNorm) if (it.content_html) feedHtml.set(norm, it.content_html);
 
   // On propose un cluster existant aux nouveaux articles dont le titre est très proche.
   // Si un titre ressemble à un article du même lot pas encore enregistré, on enregistre
@@ -221,6 +269,15 @@ async function main() {
     const { error } = await supabase.rpc("refresh_topic_matches", { p_topic: null, p_ids: ids.slice(i, i + 500), p_days: 14 });
     if (error) console.warn(`Sujets suivis non recalculés : ${error.message}`);
   }
+  // Texte complet des nouveaux articles (non bloquant : une erreur n'arrête pas la collecte)
+  let texts: Record<string, number> | string = {};
+  try {
+    texts = await fillTexts();
+    console.log(`Texte complet : ${JSON.stringify(texts)}`);
+  } catch (e) {
+    texts = e instanceof Error ? e.message : String(e);
+    console.warn(`Texte complet non récupéré : ${texts}`);
+  }
   // Tendances : compte des news par semaine terminée (non bloquant)
   {
     const { error } = await supabase.rpc("refresh_weekly_counts", { p_recent: 2 });
@@ -235,7 +292,7 @@ async function main() {
       status,
       started_at: started,
       finished_at: new Date().toISOString(),
-      summary: { clusters_touched: touched.size, failures, pruned, sources: report },
+      summary: { clusters_touched: touched.size, failures, pruned, texts, sources: report },
     }),
     "journal de collecte",
   );

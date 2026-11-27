@@ -18,6 +18,8 @@ export type RawItem = {
   url: string;
   title: string;
   excerpt?: string | null;
+  /** Contenu HTML complet donné par le flux (content:encoded), s'il existe */
+  content_html?: string | null;
   author?: string | null;
   published_at?: string | null;
   points?: number;
@@ -86,6 +88,7 @@ async function fetchRss(src: SourceWithCache): Promise<FetchOutcome> {
       url: it.link!,
       title: it.title!.trim(),
       excerpt: stripHtml(it.contentSnippet || it.summary || it.content),
+      content_html: ((it as Record<string, unknown>)["content:encoded"] as string | undefined) || it.content || null,
       author: (it.creator as string | undefined) || (it.author as string | undefined) || null,
       published_at: iso(it.isoDate || it.pubDate),
     }))
