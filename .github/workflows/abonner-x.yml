@@ -1,0 +1,35 @@
+name: Abonnements du compte X secondaire
+# Lancement manuel uniquement : abonne doucement le compte 1 aux comptes IA de la collecte
+on:
+  workflow_dispatch:
+    inputs:
+      max:
+        description: "Nombre maximum d'abonnements pour ce passage"
+        default: "40"
+permissions:
+  contents: read
+concurrency:
+  group: abonner-x
+  cancel-in-progress: false
+jobs:
+  abonner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            collector
+            supabase
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npx tsx scripts/abonner-x.ts $(grep -ohP "^\s*\('X · [^']*', 'x', '\K[A-Za-z0-9_]+" ../supabase/migrations/0019_x.sql)
+        env:
+          X_COMPTE_1: ${{ secrets.X_COMPTE_1 }}
+          MAX_FOLLOWS: ${{ inputs.max }}
