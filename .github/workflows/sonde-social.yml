@@ -6,34 +6,29 @@ jobs:
   sonde:
     runs-on: ubuntu-latest
     steps:
-      - name: Sonder
+      - name: Ordre et couverture X
         shell: bash
         run: |
           set +e
           UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
-          t(){ echo "===== $1"; code=$(curl -sL -m 20 -A "$UA" -o out.txt -w '%{http_code} %{size_download}' "$1"); echo "HTTP $code"; head -c 400 out.txt | tr '\n' ' '; echo; echo; }
-          echo '##### FxTwitter : champs de popularite du 1er tweet'
-          curl -s -m 20 -A "$UA" 'https://api.fxtwitter.com/2/profile/OpenAI/statuses' > fx.json
-          jq -c '{n:(.results|length), cursor:.cursor, first:(.results[0]|{id,created_at,likes,reposts,replies,quotes,views,bookmarks,text:(.text[0:80])})}' fx.json
-          jq -c '.results[0] | keys' fx.json
-          for u in AnthropicAI GoogleDeepMind karpathy sama ylecun; do curl -s -m 20 -A "$UA" "https://api.fxtwitter.com/2/profile/$u/statuses" | jq -c "{u:\"$u\", n:(.results|length), newest:(.results[0].created_at), likes:(.results[0].likes), views:(.results[0].views)}"; done
-          echo '##### Syndication : tweets dans __NEXT_DATA__ ?'
-          curl -s -m 20 -A "$UA" 'https://syndication.twitter.com/srv/timeline-profile/screen-name/OpenAI' > syn.html
-          grep -o '<script id="__NEXT_DATA__"[^>]*>[^<]*' syn.html | sed 's/^[^>]*>//' > syn.json
-          jq -c '[.props.pageProps.timeline.entries[]?.content.tweet | {id:.id_str, created_at, favorite_count, retweet_count, reply_count, quote_count}] | {n:length, first:.[0], last:.[-1]}' syn.json
-          t 'https://nitter.poast.org/OpenAI/rss'
-          t 'https://nitter.privacydev.net/OpenAI/rss'
-          t 'https://rsshub.app/twitter/user/OpenAI'
-          t 'https://www.reddit.com/r/LocalLLaMA/top.json?t=day&limit=3'
-          t 'https://old.reddit.com/r/LocalLLaMA/top.json?t=day&limit=3'
-          t 'https://www.reddit.com/r/LocalLLaMA/.rss'
-          t 'https://old.reddit.com/r/LocalLLaMA/top/.rss?t=day'
-          echo '##### Arctic Shift : fraicheur et scores'
-          curl -s -m 20 -A "$UA" 'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=LocalLLaMA&limit=5&sort=desc' | jq -c '.data[]? | {created_utc, retrieved_on, score, num_comments, title:(.title[0:60])}' || true
-          t 'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=LocalLLaMA&limit=2&sort=desc'
-          t 'https://api.pullpush.io/reddit/search/submission/?subreddit=LocalLLaMA&size=3'
-          t 'https://redlib.catsarch.com/r/LocalLLaMA'
-          t 'https://safereddit.com/r/LocalLLaMA'
-          t 'https://rsshub.app/reddit/subreddit/LocalLLaMA'
-          t 'https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=openai&limit=3'
+          for u in OpenAI karpathy sama ylecun AnthropicAI GoogleDeepMind huggingface; do
+            echo "################ $u"
+            curl -s -m 20 -A "$UA" "https://api.fxtwitter.com/2/profile/$u/statuses" > fx.json
+            echo '--- FxTwitter (ordre renvoye) : date | type | auteur | likes | vues | debut'
+            jq -r '.results[]? | [(.created_timestamp|todate), (if .reposted_by then "REPOST" elif .replying_to then "REPONSE" else "post" end), .author.screen_name, .likes, .views, (.text[0:40]|gsub("\n";" "))] | @tsv' fx.json
+            echo -n 'trie du plus recent au plus ancien ? '; jq '[.results[]?.created_timestamp] as $t | ($t == ($t|sort|reverse))' fx.json
+            B=$(jq -r '.cursor.bottom // empty' fx.json)
+            if [ -n "$B" ]; then
+              curl -s -m 20 -A "$UA" "https://api.fxtwitter.com/2/profile/$u/statuses?cursor=$B" > fx2.json
+              echo -n 'page 2 via curseur : '; jq -c '{n:(.results|length), plus_recent:(.results[0].created_timestamp|todate?), plus_ancien:(.results[-1].created_timestamp|todate?)}' fx2.json
+            fi
+            curl -s -m 20 -A "$UA" "https://syndication.twitter.com/srv/timeline-profile/screen-name/$u" > syn.html
+            grep -o '<script id="__NEXT_DATA__"[^>]*>[^<]*' syn.html | sed 's/^[^>]*>//' > syn.json
+            echo '--- Widget officiel (ordre renvoye) : date | auteur | likes | debut'
+            jq -r '.props.pageProps.timeline.entries[]?.content.tweet | [.created_at, .user.screen_name, .favorite_count, (.full_text // .text | .[0:40] | gsub("\n";" "))] | @tsv' syn.json
+            echo -n 'ids communs FxTwitter / widget : '
+            comm -12 <(jq -r '.results[]?.id' fx.json | sort) <(jq -r '.props.pageProps.timeline.entries[]?.content.tweet.id_str' syn.json | sort) | wc -l
+          done
+          echo '##### Stabilite : 10 appels rapides FxTwitter'
+          for i in $(seq 1 10); do curl -s -m 20 -A "$UA" -o /dev/null -w '%{http_code} ' "https://api.fxtwitter.com/2/profile/OpenAI/statuses"; done; echo
           echo FIN
