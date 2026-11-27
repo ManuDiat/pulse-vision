@@ -1,20 +1,28 @@
 "use client";
-import { useOptimistic, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { setFeedback } from "@/app/actions";
 
 export function FeedbackButtons({ clusterId, verdict }: { clusterId: number; verdict: number | null }) {
   const [pending, start] = useTransition();
   const [current, setCurrent] = useOptimistic(verdict);
+  const [error, setError] = useState<string | null>(null);
 
   const click = (v: 1 | -1) =>
     start(async () => {
+      setError(null);
       setCurrent(current === v ? null : v);
-      await setFeedback(clusterId, v);
+      try {
+        const res = await setFeedback(clusterId, v);
+        if (!res.ok) setError(res.error ?? "Échec");
+      } catch {
+        setError("Session expirée, reconnecte-toi");
+      }
     });
 
   const base = "rounded-md border px-2 py-1 text-xs transition disabled:opacity-50";
   return (
-    <div className="flex gap-1.5">
+    <div className="flex items-center gap-1.5">
+      {error && <span className="text-xs text-rose-400">{error}</span>}
       <button
         disabled={pending}
         onClick={() => click(1)}

@@ -1,13 +1,11 @@
 import { FeedbackButtons } from "./FeedbackButtons";
 
-export type Article = {
-  url: string;
-  title: string;
+type Mention = {
   discussion_url: string | null;
-  points: number;
-  comments: number;
   sources: { name: string; reliability: number } | null;
 };
+
+export type Article = { url: string; mentions: Mention[] };
 
 export type Cluster = {
   id: number;
@@ -21,9 +19,11 @@ export type Cluster = {
   published_at: string | null;
   first_seen_at: string;
   scored_at: string | null;
+  verdict: number | null;
   articles: Article[];
-  feedback: { verdict: number } | null;
 };
+
+const safeHref = (u: string | null | undefined) => (u && /^https?:\/\//i.test(u) ? u : undefined);
 
 function timeAgo(iso: string): string {
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -50,19 +50,22 @@ const RELIABILITY_COLOR = ["", "text-rose-400", "text-orange-400", "text-yellow-
 
 export function NewsCard({ c, categoryName }: { c: Cluster; categoryName?: string }) {
   const main = c.articles[0];
-  const reliability = Math.max(0, ...c.articles.map((a) => a.sources?.reliability ?? 0));
-  const sourceNames = [...new Set(c.articles.map((a) => a.sources?.name).filter(Boolean))] as string[];
-  const discussion = c.articles.find((a) => a.discussion_url);
-  const disliked = c.feedback?.verdict === -1;
+  // Une entrée par source, avec le lien de l'article qu'elle a publié
+  const bySource = new Map<string, { url: string; reliability: number; discussion: string | null }>();
+  for (const a of c.articles) {
+    for (const m of a.mentions) {
+      if (!m.sources || bySource.has(m.sources.name)) continue;
+      bySource.set(m.sources.name, { url: a.url, reliability: m.sources.reliability, discussion: m.discussion_url });
+    }
+  }
+  const sources = [...bySource];
+  const reliability = Math.max(0, ...sources.map(([, s]) => s.reliability));
+  const discussions = sources.filter(([, s]) => safeHref(s.discussion));
 
   return (
-    <article
-      className={`rounded-xl border border-neutral-900 bg-neutral-900/40 p-4 transition hover:border-neutral-800 ${disliked ? "opacity-45" : ""}`}
-    >
+    <article className="rounded-xl border border-neutral-900 bg-neutral-900/40 p-4 transition hover:border-neutral-800">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
-        {categoryName && (
-          <span className="rounded-full bg-violet-500/10 px-2 py-0.5 text-violet-300">{categoryName}</span>
-        )}
+        {categoryName && <span className="rounded-full bg-violet-500/10 px-2 py-0.5 text-violet-300">{categoryName}</span>}
         <span>{timeAgo(c.published_at ?? c.first_seen_at)}</span>
         {reliability > 0 && (
           <span className={RELIABILITY_COLOR[reliability]} title="Fiabilité de la meilleure source">
@@ -70,15 +73,13 @@ export function NewsCard({ c, categoryName }: { c: Cluster; categoryName?: strin
           </span>
         )}
         {c.source_count > 1 && (
-          <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-sky-300">
-            Repris par {c.source_count} sources
-          </span>
+          <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-sky-300">Repris par {c.source_count} sources</span>
         )}
         {!c.scored_at && <span className="italic">en attente de résumé</span>}
       </div>
 
       <h2 className="text-base font-semibold leading-snug">
-        <a href={main?.url} target="_blank" rel="noreferrer" className="hover:text-violet-300">
+        <a href={safeHref(main?.url)} target="_blank" rel="noreferrer noopener" className="hover:text-violet-300">
           {c.title_fr || c.title}
         </a>
       </h2>
@@ -89,24 +90,21 @@ export function NewsCard({ c, categoryName }: { c: Cluster; categoryName?: strin
           <Meter label="Pertinence" value={c.relevance} color="bg-violet-500" />
           <Meter label="Popularité" value={c.popularity} color="bg-amber-500" />
         </div>
-        <FeedbackButtons clusterId={c.id} verdict={c.feedback?.verdict ?? null} />
+        <FeedbackButtons clusterId={c.id} verdict={c.verdict} />
       </div>
 
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-neutral-500">
-        {sourceNames.slice(0, 6).map((n) => {
-          const a = c.articles.find((x) => x.sources?.name === n)!;
-          return (
-            <a key={n} href={a.url} target="_blank" rel="noreferrer" className="hover:text-neutral-300">
-              {n}
-            </a>
-          );
-        })}
-        {sourceNames.length > 6 && <span>+{sourceNames.length - 6}</span>}
-        {discussion && (
-          <a href={discussion.discussion_url!} target="_blank" rel="noreferrer" className="hover:text-neutral-300">
-            💬 discussion
+        {sources.slice(0, 6).map(([name, s]) => (
+          <a key={name} href={safeHref(s.url)} target="_blank" rel="noreferrer noopener" className="hover:text-neutral-300">
+            {name}
           </a>
-        )}
+        ))}
+        {sources.length > 6 && <span>+{sources.length - 6}</span>}
+        {discussions.slice(0, 2).map(([name, s]) => (
+          <a key={`d-${name}`} href={safeHref(s.discussion)} target="_blank" rel="noreferrer noopener" className="hover:text-neutral-300">
+            💬 {name}
+          </a>
+        ))}
       </div>
     </article>
   );

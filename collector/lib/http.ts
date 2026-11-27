@@ -1,0 +1,137 @@
+// Requêtes HTTP sûres : uniquement http(s) vers des adresses publiques,
+// redirections contrôlées, taille limitée, reprises sur 429/5xx, cadence par domaine.
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+
+export const UA = "PulseVision/0.2 (agrégateur de veille IA personnel)";
+const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_REDIRECTS = 3;
+const MAX_RETRIES = 2;
+const TIMEOUT_MS = 20_000;
+
+// Délai minimal entre deux requêtes vers le même domaine
+const MIN_GAP_MS: Record<string, number> = { "export.arxiv.org": 3100, "oauth.reddit.com": 1100 };
+const DEFAULT_GAP_MS = 300;
+const lastHit = new Map<string, number>();
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function isPrivateIp(ip: string): boolean {
+  if (isIP(ip) === 4) {
+    const [a, b] = ip.split(".").map(Number);
+    return (
+      a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) || a >= 224
+    );
+  }
+  const v6 = ip.toLowerCase();
+  if (v6.startsWith("::ffff:")) return isPrivateIp(v6.slice(7));
+  return v6 === "::" || v6 === "::1" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe8") ||
+    v6.startsWith("fe9") || v6.startsWith("fea") || v6.startsWith("feb");
+}
+
+/** Vérifie qu'une URL est http(s) et pointe vers une adresse publique. */
+export async function assertPublicUrl(raw: string): Promise<URL> {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error(`URL invalide : ${raw}`);
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error(`protocole refusé : ${u.protocol}`);
+  if (u.username || u.password) throw new Error("identifiants dans l'URL refusés");
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal")) {
+    throw new Error(`hôte refusé : ${host}`);
+  }
+  const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
+  if (addrs.length === 0 || addrs.some((a) => isPrivateIp(a.address))) {
+    throw new Error(`adresse privée refusée : ${host}`);
+  }
+  return u;
+}
+
+async function throttle(host: string) {
+  const gap = MIN_GAP_MS[host] ?? DEFAULT_GAP_MS;
+  const wait = (lastHit.get(host) ?? 0) + gap - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastHit.set(host, Date.now());
+}
+
+async function readCapped(res: Response): Promise<string> {
+  const len = Number(res.headers.get("content-length") ?? 0);
+  if (len > MAX_BYTES) throw new Error(`réponse trop grosse (${len} octets)`);
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BYTES) {
+      await reader.cancel();
+      throw new Error("réponse trop grosse (> 5 Mo)");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+export type FetchResult = { status: number; text: string; headers: Headers };
+
+/** GET (ou POST) sûr. Renvoie aussi les 304 (requêtes conditionnelles). */
+export async function safeFetch(
+  url: string,
+  init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+): Promise<FetchResult> {
+  let current = url;
+  for (let redirects = 0; ; redirects++) {
+    const u = await assertPublicUrl(current);
+    let attempt = 0;
+    let res: Response;
+    for (;;) {
+      await throttle(u.hostname);
+      res = await fetch(u, {
+        method: init.method ?? "GET",
+        headers: { "User-Agent": UA, ...init.headers },
+        body: init.body,
+        redirect: "manual",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if ((res.status === 429 || res.status >= 500) && attempt < MAX_RETRIES) {
+        const retryAfter = Number(res.headers.get("retry-after"));
+        const delay = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 30_000) : 2000 * 2 ** attempt;
+        await res.body?.cancel();
+        await sleep(delay);
+        attempt++;
+        continue;
+      }
+      break;
+    }
+    if (res.status >= 300 && res.status < 400 && res.status !== 304) {
+      const loc = res.headers.get("location");
+      await res.body?.cancel();
+      if (!loc) throw new Error(`redirection sans destination (HTTP ${res.status})`);
+      if (redirects >= MAX_REDIRECTS) throw new Error("trop de redirections");
+      current = new URL(loc, u).toString();
+      continue;
+    }
+    if (res.status === 304) return { status: 304, text: "", headers: res.headers };
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(`HTTP ${res.status} sur ${u.hostname}${u.pathname}`);
+    }
+    return { status: res.status, text: await readCapped(res), headers: res.headers };
+  }
+}
+
+export async function getJson<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
+  const r = await safeFetch(url, { headers: { Accept: "application/json", ...headers } });
+  try {
+    return JSON.parse(r.text) as T;
+  } catch {
+    throw new Error(`réponse non JSON de ${new URL(url).hostname}`);
+  }
+}

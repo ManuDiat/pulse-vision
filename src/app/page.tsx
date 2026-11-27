@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { requireAuth } from "@/lib/session";
 import { db } from "@/lib/supabase";
 import { NewsCard, type Cluster } from "@/components/NewsCard";
 
@@ -6,13 +7,17 @@ export const dynamic = "force-dynamic";
 
 const SORTS = { pertinence: "Pertinence", popularite: "Popularité", recent: "Récent" } as const;
 const PERIODS = { "24h": 1, "3j": 3, "7j": 7, "30j": 30 } as const;
+const PAGE_SIZE = 40;
+const STALE_HOURS = 3;
 type Sort = keyof typeof SORTS;
 type Period = keyof typeof PERIODS;
+type Params = { cat?: string; tri?: string; periode?: string; masquer?: string; page?: string };
 
-type Params = { cat?: string; tri?: string; periode?: string; masquer?: string };
+const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
+  key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
 
 function href(p: Params, change: Partial<Params>) {
-  const next = { ...p, ...change };
+  const next: Params = { ...p, page: undefined, ...change };
   const qs = new URLSearchParams(
     Object.entries(next).filter(([, v]) => v !== undefined && v !== "") as [string, string][],
   );
@@ -32,45 +37,65 @@ function Chip({ active, to, children }: { active: boolean; to: string; children:
 }
 
 export default async function Home({ searchParams }: { searchParams: Promise<Params> }) {
+  await requireAuth();
   const p = await searchParams;
-  const sort: Sort = p.tri && p.tri in SORTS ? (p.tri as Sort) : "pertinence";
-  const period: Period = p.periode && p.periode in PERIODS ? (p.periode as Period) : "3j";
+  const sort = pick(SORTS, p.tri, "pertinence") as Sort;
+  const period = pick(PERIODS, p.periode, "3j") as Period;
   const hideDisliked = p.masquer !== "non";
+  const page = Math.max(1, Math.min(50, Number.parseInt(p.page ?? "1", 10) || 1));
   const supabase = db();
 
   const since = new Date(Date.now() - PERIODS[period] * 86400_000).toISOString();
   let q = supabase
     .from("clusters")
     .select(
-      "id, title, title_fr, summary_fr, category, relevance, popularity, source_count, published_at, first_seen_at, scored_at, articles(url, title, discussion_url, points, comments, sources(name, reliability)), feedback(verdict)",
+      "id, title, title_fr, summary_fr, category, relevance, popularity, source_count, published_at, first_seen_at, scored_at, verdict, articles(url, mentions(discussion_url, sources(name, reliability)))",
     )
     .gte("last_seen_at", since)
-    .limit(80);
+    .gt("source_count", 0)
+    .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE); // un de plus pour savoir s'il y a une page suivante
   if (p.cat) q = q.eq("category", p.cat);
+  if (hideDisliked) q = q.or("verdict.is.null,verdict.eq.1");
   if (sort === "pertinence")
     q = q.order("relevance", { ascending: false, nullsFirst: false }).order("popularity", { ascending: false });
   else if (sort === "popularite") q = q.order("popularity", { ascending: false });
   else q = q.order("first_seen_at", { ascending: false });
+  q = q.order("id", { ascending: false });
 
-  const [{ data: clusters, error }, { data: categories }, { data: lastRun }] = await Promise.all([
+  const [{ data: clusters, error }, { data: categories }, { data: lastRun }, { count: failing }] = await Promise.all([
     q,
     supabase.from("categories").select("slug, name").eq("active", true).order("position"),
-    supabase.from("runs").select("finished_at").eq("kind", "collect").order("id", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("runs").select("finished_at, status").eq("kind", "collect").order("id", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("sources").select("id", { count: "exact", head: true }).eq("active", true).eq("last_status", "error"),
   ]);
 
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
-  let list = (clusters ?? []) as unknown as Cluster[];
-  if (hideDisliked) list = list.filter((c) => c.feedback?.verdict !== -1);
+  const rows = (clusters ?? []) as unknown as Cluster[];
+  const hasNext = rows.length > PAGE_SIZE;
+  const list = rows.slice(0, PAGE_SIZE);
+  const lastAt = lastRun?.finished_at ? new Date(lastRun.finished_at) : null;
+  const stale = !lastAt || Date.now() - lastAt.getTime() > STALE_HOURS * 3600_000;
 
   return (
     <div className="space-y-5">
+      {stale && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+          {lastAt
+            ? `Aucune collecte depuis plus de ${STALE_HOURS} h. Vérifie l'onglet Actions du repo GitHub.`
+            : "Aucune collecte pour l'instant. Lance « Collecte des news » dans l'onglet Actions du repo GitHub."}
+        </div>
+      )}
+      {(failing ?? 0) > 0 && (
+        <Link href="/reglages" className="block rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+          {failing} source(s) en erreur à la dernière collecte : voir les Réglages.
+        </Link>
+      )}
+
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">
           <Chip active={!p.cat} to={href(p, { cat: undefined })}>Tout</Chip>
           {(categories ?? []).map((c) => (
-            <Chip key={c.slug} active={p.cat === c.slug} to={href(p, { cat: c.slug })}>
-              {c.name}
-            </Chip>
+            <Chip key={c.slug} active={p.cat === c.slug} to={href(p, { cat: c.slug })}>{c.name}</Chip>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-neutral-500">
@@ -87,9 +112,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
           <Link href={href(p, { masquer: hideDisliked ? "non" : undefined })} className="hover:text-neutral-300">
             {hideDisliked ? "Afficher les 👎" : "Masquer les 👎"}
           </Link>
-          {lastRun?.finished_at && (
+          {lastAt && (
             <span className="ml-auto text-xs">
-              Dernière collecte : {new Date(lastRun.finished_at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}
+              Dernière collecte : {lastAt.toLocaleString("fr-FR", { timeZone: "Asia/Dubai" })}
             </span>
           )}
         </div>
@@ -104,6 +129,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
           <NewsCard key={c.id} c={c} categoryName={c.category ? catName.get(c.category) : undefined} />
         ))}
       </div>
+
+      {(page > 1 || hasNext) && (
+        <div className="flex justify-between pt-2 text-sm">
+          {page > 1 ? <Link href={href(p, { page: String(page - 1) })} className="text-neutral-400 hover:text-neutral-100">← Précédentes</Link> : <span />}
+          {hasNext && <Link href={href(p, { page: String(page + 1) })} className="text-neutral-400 hover:text-neutral-100">Suite →</Link>}
+        </div>
+      )}
     </div>
   );
 }

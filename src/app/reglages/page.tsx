@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/session";
 import { db } from "@/lib/supabase";
 import {
   addCategory,
@@ -24,7 +25,9 @@ const input = "rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 tex
 const btn = "rounded-md border border-neutral-700 px-2 py-1 text-xs hover:border-neutral-500";
 const danger = "rounded-md px-2 py-1 text-xs text-rose-400 hover:bg-rose-500/10";
 
-export default async function Reglages() {
+export default async function Reglages({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
+  await requireAuth();
+  const { msg } = await searchParams;
   const supabase = db();
   const [{ data: categories }, { data: sources }] = await Promise.all([
     supabase.from("categories").select("*").order("position"),
@@ -44,6 +47,11 @@ export default async function Reglages() {
 
   return (
     <div className="space-y-10">
+      {msg && (
+        <p className="rounded-lg border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-sm text-violet-200">
+          {msg.slice(0, 300)}
+        </p>
+      )}
       <section>
         <h1 className="mb-1 text-xl font-semibold">Catégories</h1>
         <p className="mb-4 text-sm text-neutral-500">
@@ -76,7 +84,8 @@ export default async function Reglages() {
         <h1 className="mb-1 text-xl font-semibold">Sources ({sources?.length ?? 0})</h1>
         <p className="mb-4 text-sm text-neutral-500">
           Fiabilité de 1 (peu fiable) à 5 (très fiable). « Filtre IA » ne garde que les articles qui parlent
-          d&apos;IA, utile pour les médias généralistes.
+          d&apos;IA, utile pour les médias généralistes. Pour mettre une source en pause, décoche « active » :
+          « Supprimer » efface aussi tous ses articles.
         </p>
 
         <form action={addSource} className="mb-6 grid gap-2 rounded-xl border border-neutral-900 p-3 sm:grid-cols-6">
@@ -107,11 +116,15 @@ export default async function Reglages() {
                 </div>
                 <div className="truncate text-xs text-neutral-500" title={s.url}>{s.url}</div>
                 <div className="text-xs">
-                  {s.last_error ? (
-                    <span className="text-rose-400" title={s.last_error}>⚠ {s.last_error.slice(0, 90)}</span>
+                  {s.last_status === "error" && s.last_error ? (
+                    <span className="text-rose-400" title={s.last_error}>
+                      ⚠ {s.consecutive_errors > 1 ? `${s.consecutive_errors} échecs de suite : ` : ""}
+                      {s.last_error.slice(0, 90)}
+                    </span>
                   ) : s.last_fetched_at ? (
                     <span className="text-neutral-500">
-                      OK · {s.last_item_count ?? 0} items · {new Date(s.last_fetched_at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}
+                      {s.last_status === "not_modified" ? "Inchangé" : `OK · ${s.last_item_count ?? 0} items`} ·{" "}
+                      {new Date(s.last_fetched_at).toLocaleString("fr-FR", { timeZone: "Asia/Dubai" })}
                     </span>
                   ) : (
                     <span className="text-neutral-600">jamais collectée</span>
@@ -129,7 +142,9 @@ export default async function Reglages() {
                 <input type="checkbox" name="active" defaultChecked={s.active} /> active
               </label>
               <button className={btn}>OK</button>
-              <button formAction={deleteSource} className={danger}>Supprimer</button>
+              <button formAction={deleteSource} className={danger} title="Efface la source et tous ses articles">
+                Supprimer
+              </button>
             </form>
           ))}
         </div>

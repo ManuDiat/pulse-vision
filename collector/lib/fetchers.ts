@@ -1,6 +1,7 @@
 // Un « fetcher » par type de source. Chacun renvoie une liste d'items bruts.
 import Parser from "rss-parser";
-import { stripHtml } from "./text";
+import { UA, getJson, safeFetch } from "./http";
+import { normalizeUrl, stripHtml } from "./text";
 
 export type Source = {
   id: number;
@@ -22,19 +23,25 @@ export type RawItem = {
   points?: number;
   comments?: number;
   discussion_url?: string | null;
+  /** false = ne jamais regrouper par similarité de titre (titres générés) */
+  fuzzy?: boolean;
 };
 
-const UA = "PulseVision/0.1 (agrégateur de veille IA personnel)";
-const parser = new Parser({ timeout: 20000, headers: { "User-Agent": UA } });
+export type FetchContext = {
+  /** Renvoie les url_norm déjà connues parmi celles données. */
+  known: (norms: string[]) => Promise<Set<string>>;
+};
 
-async function getJson<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": UA, Accept: "application/json", ...headers },
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status} sur ${url}`);
-  return (await res.json()) as T;
-}
+export type FetchOutcome = {
+  items: RawItem[];
+  notModified?: boolean;
+  etag?: string | null;
+  lastModified?: string | null;
+};
+
+export type SourceWithCache = Source & { etag: string | null; last_modified: string | null };
+
+const parser = new Parser();
 
 function iso(d: string | number | undefined | null): string | null {
   if (d === undefined || d === null || d === "") return null;
@@ -48,9 +55,14 @@ function recentEnough(published: string | null): boolean {
   return Date.now() - new Date(published).getTime() < MAX_AGE_DAYS * 86400_000;
 }
 
-async function fetchRss(src: Source): Promise<RawItem[]> {
-  const feed = await parser.parseURL(src.url);
-  return feed.items
+async function fetchRss(src: SourceWithCache): Promise<FetchOutcome> {
+  const headers: Record<string, string> = { Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*" };
+  if (src.etag) headers["If-None-Match"] = src.etag;
+  if (src.last_modified) headers["If-Modified-Since"] = src.last_modified;
+  const res = await safeFetch(src.url, { headers });
+  if (res.status === 304) return { items: [], notModified: true, etag: src.etag, lastModified: src.last_modified };
+  const feed = await parser.parseString(res.text);
+  const items = feed.items
     .filter((it) => it.link && it.title)
     .map((it) => ({
       url: it.link!,
@@ -61,23 +73,34 @@ async function fetchRss(src: Source): Promise<RawItem[]> {
     }))
     .filter((it) => recentEnough(it.published_at))
     .slice(0, Number(src.config.max ?? 30));
+  return { items, etag: res.headers.get("etag"), lastModified: res.headers.get("last-modified") };
 }
 
-async function fetchArxiv(src: Source): Promise<RawItem[]> {
-  const max = Number(src.config.max ?? 20);
-  const url =
-    `https://export.arxiv.org/api/query?search_query=cat:${encodeURIComponent(src.url)}` +
-    `&sortBy=submittedDate&sortOrder=descending&max_results=${max}`;
-  const feed = await parser.parseURL(url);
-  return feed.items
-    .filter((it) => it.link && it.title)
-    .map((it) => ({
-      url: it.link!,
-      title: it.title!.replace(/\s+/g, " ").trim(),
-      excerpt: stripHtml(it.summary || it.contentSnippet || it.content),
-      author: (it.author as string | undefined) || null,
-      published_at: iso(it.isoDate || it.pubDate),
-    }));
+/** arXiv : pages de 50, jusqu'au premier papier déjà connu (ou la limite `max`). */
+async function fetchArxiv(src: Source, ctx: FetchContext): Promise<RawItem[]> {
+  const max = Math.min(Number(src.config.max ?? 100), 300);
+  const out: RawItem[] = [];
+  for (let start = 0; start < max; start += 50) {
+    const size = Math.min(50, max - start);
+    const url =
+      `https://export.arxiv.org/api/query?search_query=cat:${encodeURIComponent(src.url)}` +
+      `&sortBy=submittedDate&sortOrder=descending&start=${start}&max_results=${size}`;
+    const feed = await parser.parseString((await safeFetch(url)).text);
+    const page = feed.items
+      .filter((it) => it.link && it.title)
+      .map((it) => ({
+        url: it.link!,
+        title: it.title!.replace(/\s+/g, " ").trim(),
+        excerpt: stripHtml(it.summary || it.contentSnippet || it.content),
+        author: (it.author as string | undefined) || null,
+        published_at: iso(it.isoDate || it.pubDate),
+      }));
+    out.push(...page);
+    if (page.length < size) break;
+    const known = await ctx.known(page.map((p) => normalizeUrl(p.url)));
+    if (known.size > 0) break; // on a rejoint ce qui est déjà en base
+  }
+  return out;
 }
 
 type HnHit = {
@@ -140,7 +163,7 @@ async function getRedditToken(): Promise<string> {
   const id = process.env.REDDIT_CLIENT_ID;
   const secret = process.env.REDDIT_CLIENT_SECRET;
   if (!id || !secret) throw new Error("REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET manquants");
-  const res = await fetch("https://www.reddit.com/api/v1/access_token", {
+  const res = await safeFetch("https://www.reddit.com/api/v1/access_token", {
     method: "POST",
     headers: {
       "User-Agent": UA,
@@ -148,11 +171,10 @@ async function getRedditToken(): Promise<string> {
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: "grant_type=client_credentials",
-    signal: AbortSignal.timeout(20000),
   });
-  if (!res.ok) throw new Error(`Reddit OAuth : HTTP ${res.status}`);
-  const json = (await res.json()) as { access_token: string; expires_in: number };
-  redditToken = { value: json.access_token, expires: Date.now() + json.expires_in * 1000 };
+  const json = JSON.parse(res.text) as { access_token?: string; expires_in?: number; error?: string };
+  if (!json.access_token) throw new Error(`Reddit OAuth refusé : ${json.error ?? "réponse inattendue"}`);
+  redditToken = { value: json.access_token, expires: Date.now() + (json.expires_in ?? 3600) * 1000 };
   return redditToken.value;
 }
 
@@ -209,6 +231,7 @@ async function fetchGithub(src: Source): Promise<RawItem[]> {
     points: r.stargazers_count,
     comments: r.forks_count,
     published_at: iso(r.created_at),
+    fuzzy: false,
   }));
 }
 
@@ -234,6 +257,7 @@ async function fetchHfModels(src: Source): Promise<RawItem[]> {
     points: m.likes ?? 0,
     comments: 0,
     published_at: iso(m.createdAt),
+    fuzzy: false,
   }));
 }
 
@@ -257,21 +281,45 @@ async function fetchHfPapers(): Promise<RawItem[]> {
   }));
 }
 
-export async function fetchSource(src: Source): Promise<RawItem[]> {
+const isHttp = (u: string | null | undefined) => !!u && /^https?:\/\//i.test(u);
+
+function clean(items: RawItem[]): RawItem[] {
+  return items
+    .filter((it) => isHttp(it.url) && it.title?.trim())
+    .map((it) => ({
+      ...it,
+      points: Math.max(0, Math.floor(Number(it.points) || 0)),
+      comments: Math.max(0, Math.floor(Number(it.comments) || 0)),
+      discussion_url: isHttp(it.discussion_url) ? it.discussion_url : null,
+    }));
+}
+
+export async function fetchSource(src: SourceWithCache, ctx: FetchContext): Promise<FetchOutcome> {
+  let out: FetchOutcome;
   switch (src.kind) {
     case "rss":
-      return fetchRss(src);
+      out = await fetchRss(src);
+      break;
     case "arxiv":
-      return fetchArxiv(src);
+      out = { items: await fetchArxiv(src, ctx) };
+      break;
     case "hn":
-      return fetchHn(src);
+      out = { items: await fetchHn(src) };
+      break;
     case "reddit":
-      return fetchReddit(src);
+      out = { items: await fetchReddit(src) };
+      break;
     case "github":
-      return fetchGithub(src);
+      out = { items: await fetchGithub(src) };
+      break;
     case "hf_models":
-      return fetchHfModels(src);
+      out = { items: await fetchHfModels(src) };
+      break;
     case "hf_papers":
-      return fetchHfPapers();
+      out = { items: await fetchHfPapers() };
+      break;
+    default:
+      throw new Error(`type de source inconnu : ${(src as Source).kind}`);
   }
+  return { ...out, items: clean(out.items) };
 }

@@ -8,23 +8,39 @@ résumés en français, et apprentissage des goûts via 👍 / 👎.
 
 | Élément | Rôle |
 |---|---|
-| `scripts/collect.ts` | Collecte toutes les sources actives, dédoublonne, regroupe, calcule la popularité. Lancé toutes les heures par `.github/workflows/collect.yml`. |
-| `scripts/ai/pending.ts` / `apply.ts` | Entrée et sortie de la tâche planifiée Claude qui note la pertinence et écrit les résumés FR (voir `docs/tache-notation.md`). |
-| `supabase/schema.sql`, `seed.sql` | Tables, catégories et sources de départ. |
+| `collector/collect.ts` | Lit toutes les sources actives, dédoublonne, regroupe, calcule la popularité. Lancé toutes les heures par `.github/workflows/collect.yml`. |
+| `collector/ai/pending.ts`, `apply.ts` | Entrée et sortie de la tâche planifiée Claude qui note la pertinence et écrit les résumés FR (voir `docs/tache-notation.md`). Accès limité, sans clé secrète. |
+| `supabase/schema.sql`, `seed.sql` | Tables, fonctions SQL (ingestion atomique, popularité, nettoyage, notation), catégories et sources de départ. |
 | `src/app` | Site Next.js (fil, filtres, 👍/👎, page Réglages), protégé par mot de passe. |
+
+Modèle de données : une **news** (`clusters`) regroupe des **articles** (une URL unique chacun),
+et chaque article a une **mention** par source qui l'a publié, avec ses votes et commentaires.
+La popularité vaut `10 × nombre de sources + 12 × Σ(log10(1+votes) + 0,6 × log10(1+commentaires))`,
+plafonnée à 100.
 
 ## Mise en route
 
-1. **Supabase** : créer un projet gratuit, puis dans *SQL Editor* exécuter `supabase/schema.sql`, puis `supabase/seed.sql`.
-2. **GitHub** : *Settings > Secrets and variables > Actions*, ajouter `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY`.
-   Lancer une première collecte depuis l'onglet *Actions* (« Collecte des news » > *Run workflow*).
-3. **Vercel** : importer le repo, ajouter les variables de `.env.example`, déployer.
+1. **Supabase** : dans *SQL Editor*, exécuter `supabase/schema.sql`, puis `supabase/seed.sql`,
+   puis `supabase/scorer-token.sql` (après y avoir mis un jeton).
+2. **GitHub** : *Settings > Secrets and variables > Actions*, ajouter `SUPABASE_URL`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`. Lancer une première
+   collecte depuis l'onglet *Actions* (« Collecte des news » > *Run workflow*).
+3. **Vercel** : importer le repo, ajouter `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+   `SITE_PASSWORD`, `AUTH_SECRET`, déployer.
+
+## Quotas gratuits à surveiller
+
+- **GitHub Actions** (repo privé : 2 000 min/mois) : chaque passage est arrondi à la minute
+  supérieure, donc 24 × 30 = 720 min/mois si la collecte dure moins d'une minute. À vérifier dans
+  *Settings > Billing*. Si ça déborde, espacer le cron (`7 */2 * * *`).
+- **Supabase** (500 Mo) : les news de plus de 90 jours sont supprimées, sauf celles notées 👍.
+  Taille visible dans *Database > Usage*.
+- Le site affiche un bandeau si la dernière collecte a plus de 3 h, ou si des sources sont en erreur.
 
 ## Développement local
 
 ```bash
 cp .env.example .env.local   # puis remplir
-npm install
-npm run dev
-npx tsx --env-file=.env.local scripts/collect.ts
+npm install && npm run dev
+cd collector && npm install && npx tsx --env-file=../.env.local collect.ts
 ```

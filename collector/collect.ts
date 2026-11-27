@@ -1,0 +1,211 @@
+// Collecte horaire : lit toutes les sources actives, dédoublonne, regroupe
+// les articles qui parlent de la même news et calcule la popularité.
+// Lancement : npm run collect   (variables SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY)
+import { db, must } from "./lib/db";
+import { fetchSource, type RawItem, type SourceWithCache } from "./lib/fetchers";
+import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
+
+const supabase = db();
+const CLUSTER_WINDOW_DAYS = 4;
+const SIMILARITY_THRESHOLD = 0.55;
+const MIN_TOKENS_FOR_FUZZY = 4;
+const RETENTION_DAYS = 90;
+const BATCH_SIZE = 100;
+
+type IndexedArticle = { cluster_id: number; tokens: Set<string> };
+
+/** Titres des articles récents, pour regrouper par similarité. */
+async function loadRecentIndex(): Promise<IndexedArticle[]> {
+  const since = new Date(Date.now() - CLUSTER_WINDOW_DAYS * 86400_000).toISOString();
+  const out: IndexedArticle[] = [];
+  for (let from = 0; ; from += 1000) {
+    const data = must(
+      await supabase
+        .from("articles")
+        .select("cluster_id, title_norm")
+        .eq("fuzzy", true)
+        .gte("first_seen_at", since)
+        .order("id")
+        .range(from, from + 999),
+      "lecture des articles récents",
+    );
+    for (const a of data) {
+      const tokens = titleTokens(a.title_norm);
+      if (tokens.size >= MIN_TOKENS_FOR_FUZZY) out.push({ cluster_id: a.cluster_id, tokens });
+    }
+    if (data.length < 1000) break;
+  }
+  return out;
+}
+
+function findCluster(index: IndexedArticle[], tokens: Set<string>): number | null {
+  if (tokens.size < MIN_TOKENS_FOR_FUZZY) return null;
+  let best: { id: number; score: number } | null = null;
+  for (const a of index) {
+    const s = similarity(tokens, a.tokens);
+    if (s >= SIMILARITY_THRESHOLD && (!best || s > best.score)) best = { id: a.cluster_id, score: s };
+  }
+  return best?.id ?? null;
+}
+
+async function knownNorms(norms: string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (let i = 0; i < norms.length; i += 100) {
+    const data = must(
+      await supabase.from("articles").select("url_norm").in("url_norm", norms.slice(i, i + 100)),
+      "recherche des URLs connues",
+    );
+    for (const a of data) found.add(a.url_norm);
+  }
+  return found;
+}
+
+type SourceResult = { status: "ok" | "not_modified"; fetched: number; added: number };
+
+async function processSource(
+  src: SourceWithCache,
+  index: IndexedArticle[],
+  touched: Set<number>,
+): Promise<SourceResult> {
+  const outcome = await fetchSource(src, { known: knownNorms });
+  if (outcome.notModified) return { status: "not_modified", fetched: 0, added: 0 };
+
+  let items: RawItem[] = outcome.items;
+  if (src.needs_ai_filter) items = items.filter((it) => looksLikeAI(`${it.title} ${it.excerpt ?? ""}`));
+
+  // Dédoublonnage dans le lot lui-même
+  const byNorm = new Map<string, RawItem>();
+  for (const it of items) byNorm.set(normalizeUrl(it.url), it);
+  const known = await knownNorms([...byNorm.keys()]);
+
+  // On propose un cluster existant aux nouveaux articles dont le titre est très proche
+  const payload = [...byNorm].map(([urlNorm, it]) => {
+    const titleNorm = normalizeTitle(it.title);
+    const fuzzy = it.fuzzy !== false;
+    const tokens = titleTokens(titleNorm);
+    const cluster_id = !known.has(urlNorm) && fuzzy ? findCluster(index, tokens) : null;
+    return {
+      row: {
+        url: it.url,
+        url_norm: urlNorm,
+        title: it.title,
+        title_norm: titleNorm,
+        fuzzy,
+        excerpt: it.excerpt ?? null,
+        author: it.author ?? null,
+        published_at: it.published_at ?? null,
+        points: it.points ?? 0,
+        comments: it.comments ?? 0,
+        discussion_url: it.discussion_url ?? null,
+        cluster_id,
+      },
+      tokens,
+      fuzzy,
+    };
+  });
+
+  let added = 0;
+  for (let i = 0; i < payload.length; i += BATCH_SIZE) {
+    const chunk = payload.slice(i, i + BATCH_SIZE);
+    const res = must(
+      await supabase.rpc("ingest_batch", { p_source_id: src.id, p_items: chunk.map((c) => c.row) }),
+      `enregistrement des articles de ${src.name}`,
+    ) as { added: { url_norm: string; cluster_id: number }[]; clusters: number[] };
+
+    for (const id of res.clusters) touched.add(id);
+    const tokensByNorm = new Map(chunk.map((c) => [c.row.url_norm, c]));
+    for (const a of res.added) {
+      const c = tokensByNorm.get(a.url_norm);
+      if (c?.fuzzy && c.tokens.size >= MIN_TOKENS_FOR_FUZZY) index.push({ cluster_id: a.cluster_id, tokens: c.tokens });
+    }
+    added += res.added.length;
+  }
+
+  // Cache HTTP pour la prochaine requête conditionnelle
+  if (outcome.etag !== undefined || outcome.lastModified !== undefined) {
+    must(
+      await supabase
+        .from("sources")
+        .update({ etag: outcome.etag ?? null, last_modified: outcome.lastModified ?? null })
+        .eq("id", src.id),
+      "mise à jour du cache HTTP",
+    );
+  }
+  return { status: "ok", fetched: items.length, added };
+}
+
+async function main() {
+  const started = new Date().toISOString();
+  const sources = must(
+    await supabase.from("sources").select("*").eq("active", true).order("id"),
+    "lecture des sources",
+  ) as SourceWithCache[];
+
+  const index = await loadRecentIndex();
+  const touched = new Set<number>();
+  const report: Record<string, string> = {};
+  let failures = 0;
+
+  // Séquentiel : simple, respecte les cadences, et évite les doublons de clusters entre sources
+  for (const src of sources) {
+    try {
+      const r = await processSource(src, index, touched);
+      report[src.name] = r.status === "not_modified" ? "inchangé" : `${r.added} nouveaux / ${r.fetched}`;
+      must(
+        await supabase
+          .from("sources")
+          .update({
+            last_fetched_at: new Date().toISOString(),
+            last_status: r.status,
+            last_item_count: r.status === "ok" ? r.fetched : undefined,
+            last_error: null,
+            consecutive_errors: 0,
+          })
+          .eq("id", src.id),
+        "statut de la source",
+      );
+    } catch (e) {
+      failures++;
+      const msg = e instanceof Error ? e.message : String(e);
+      report[src.name] = `ERREUR : ${msg}`;
+      must(
+        await supabase
+          .from("sources")
+          .update({
+            last_fetched_at: new Date().toISOString(),
+            last_status: "error",
+            last_error: msg.slice(0, 500),
+            consecutive_errors: (src as SourceWithCache & { consecutive_errors: number }).consecutive_errors + 1,
+          })
+          .eq("id", src.id),
+        "statut de la source en erreur",
+      );
+    }
+  }
+
+  const ids = [...touched];
+  for (let i = 0; i < ids.length; i += 500) {
+    must(await supabase.rpc("refresh_clusters", { p_ids: ids.slice(i, i + 500) }), "recalcul des clusters");
+  }
+  const pruned = must(await supabase.rpc("prune", { p_days: RETENTION_DAYS }), "nettoyage");
+
+  const status = failures === 0 ? "ok" : failures === sources.length ? "error" : "partial";
+  must(
+    await supabase.from("runs").insert({
+      kind: "collect",
+      status,
+      started_at: started,
+      finished_at: new Date().toISOString(),
+      summary: { clusters_touched: touched.size, failures, pruned, sources: report },
+    }),
+    "journal de collecte",
+  );
+  console.table(report);
+  console.log(`Statut : ${status}, ${failures} source(s) en erreur sur ${sources.length}.`);
+  if (status === "error") process.exit(1);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

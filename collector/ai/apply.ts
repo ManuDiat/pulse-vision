@@ -1,0 +1,52 @@
+// Envoie les notes et résumés d'un lot. La base valide chaque entrée et refuse
+// tout id qui n'appartient pas au lot réservé par pending.
+// Usage : npm run apply -- [fichier_resultats] [fichier_lot]
+import { readFileSync } from "node:fs";
+import { must, publicDb } from "../lib/db";
+
+const resultsFile = process.argv[2] ?? "ai-results.json";
+const pendingFile = process.argv[3] ?? "ai-pending.json";
+
+type Result = { id: number; category: string | null; relevance: number; title_fr: string; summary_fr: string; reason?: string };
+
+function validate(raw: unknown, allowed: Set<number>): Result[] {
+  if (!Array.isArray(raw)) throw new Error("ai-results.json doit contenir un tableau JSON.");
+  const errors: string[] = [];
+  raw.forEach((r, i) => {
+    const where = `entrée ${i}`;
+    if (typeof r !== "object" || r === null) return errors.push(`${where} : pas un objet`);
+    const o = r as Record<string, unknown>;
+    if (!Number.isInteger(o.id) || !allowed.has(o.id as number)) errors.push(`${where} : id ${String(o.id)} absent du lot`);
+    if (typeof o.relevance !== "number" || o.relevance < 0 || o.relevance > 100) errors.push(`${where} : relevance invalide`);
+    if (typeof o.title_fr !== "string" || !o.title_fr.trim() || o.title_fr.length > 300) errors.push(`${where} : title_fr invalide`);
+    if (typeof o.summary_fr !== "string" || !o.summary_fr.trim() || o.summary_fr.length > 2000) errors.push(`${where} : summary_fr invalide`);
+    if (o.category !== null && typeof o.category !== "string") errors.push(`${where} : category invalide`);
+    if (o.reason !== undefined && o.reason !== null && typeof o.reason !== "string") errors.push(`${where} : reason invalide`);
+  });
+  if (errors.length) throw new Error("Résultats refusés :\n" + errors.join("\n"));
+  return raw as Result[];
+}
+
+async function main() {
+  const token = process.env.SCORER_TOKEN;
+  if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
+  const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as { batch_id: string; items: { id: number }[] };
+  const results = validate(JSON.parse(readFileSync(resultsFile, "utf8")), new Set(pending.items.map((i) => i.id)));
+
+  const res = must(
+    await publicDb().rpc("scoring_apply", { p_token: token, p_batch: pending.batch_id, p_results: results }),
+    "enregistrement des notes",
+  ) as { scored: number; rejected: { item: string; error: string }[]; remaining_in_batch: number };
+
+  console.log(`${res.scored} news notées, ${res.remaining_in_batch} restantes dans le lot.`);
+  if (res.rejected.length) {
+    console.log("Refusées par la base :");
+    for (const r of res.rejected) console.log(`- ${r.error} (${r.item})`);
+    process.exit(2);
+  }
+}
+
+main().catch((e) => {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});
