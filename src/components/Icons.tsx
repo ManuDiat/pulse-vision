@@ -31,6 +31,7 @@ import {
   CalendarPlus,
   Pencil,
   TrendingDown,
+  Check,
 } from "lucide-react";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
@@ -111,3 +112,4 @@ export function CategoryIcon({ slug, size = 16, className }: { slug: string; siz
   const I = lucide(CATEGORY[slug] ?? Tag);
   return <I size={size} className={className} />;
 }
+export const IconCheck = lucide(Check);

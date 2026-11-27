@@ -39,7 +39,14 @@ abandonnée après 3 tentatives.
 ## Barème de pertinence
 
 - Se fier d'abord à `taste_examples` : rapprocher chaque news de ce qu'Emmanuel a trouvé
-  intéressant ou non. Ces exemples priment sur le barème ci-dessous.
+  « intéressant » ou « pas mon goût ». Ces exemples priment sur le barème ci-dessous.
+- `editorial_examples` ne disent rien de ses goûts : ce sont des news qu'il a écartées comme
+  - « hors sujet (ni IA ni robotique) » : une news du même genre va dans `category: null` et
+    reçoit 0-19, sans pénaliser le thème où elle avait été rangée (un vrai produit d'IA reste noté normalement) ;
+  - « pub ou bon plan » : une offre dont la seule nouveauté est le prix (promo, Black Friday,
+    code de réduction) reçoit 0-19 ; un vrai lancement de produit reste noté normalement, même avec une remise ;
+  - « pas de nouveauté » : une news du même genre (rappel, reprise sans fait nouveau) va dans 20-49.
+  Ne jamais en déduire qu'un thème entier lui déplaît.
 - 80-100 : annonce majeure (nouveau modèle de premier plan, avancée de recherche
   marquante, décision réglementaire importante, robotique qui change la donne).
 - 50-79 : utile à suivre (sortie d'outil notable, papier solide, levée de fonds importante).

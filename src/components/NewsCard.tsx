@@ -13,7 +13,7 @@ type Mention = {
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind))), cluster_topics(topic_id)";
+  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind))), cluster_topics(topic_id)";
 
 export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[] };
 
@@ -32,6 +32,7 @@ export type Cluster = {
   latest_at: string;
   scored_at: string | null;
   verdict: number | null;
+  verdict_reason: string | null;
   articles: Article[];
   cluster_topics?: { topic_id: number }[];
 };
@@ -223,17 +224,16 @@ export function CardFooter({ c, d, details = true }: { c: Cluster; d: Info; deta
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <ScoreBars relevance={c.relevance} popularity={c.popularity} />
-        <div className="flex flex-wrap items-center gap-2">
-          <FeedbackButtons clusterId={c.id} verdict={c.verdict} />
-          <Link
-            href={`/frise?ajout=${c.id}#ajout`}
-            title="Garder cette news dans la frise des dates clés"
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-sm text-muted transition-colors hover:border-control hover:text-fg motion-reduce:transition-none"
-          >
-            <IconKeyDate size={16} />
-            Date clé
-          </Link>
-        </div>
+        <FeedbackButtons clusterId={c.id} verdict={c.verdict} reason={c.verdict_reason}>
+            <Link
+              href={`/frise?ajout=${c.id}#ajout`}
+              title="Garder cette news dans la frise des dates clés"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-sm text-muted transition-colors hover:border-control hover:text-fg motion-reduce:transition-none"
+            >
+              <IconKeyDate size={16} />
+              Date clé
+            </Link>
+          </FeedbackButtons>
       </div>
       {details && <SourceDetails c={c} d={d} />}
     </div>

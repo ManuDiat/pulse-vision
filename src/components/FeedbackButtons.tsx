@@ -1,22 +1,59 @@
 "use client";
-import { useOptimistic, useState, useTransition } from "react";
-import { setFeedback } from "@/app/actions";
-import { IconError, IconInteresting, IconNotForMe } from "./Icons";
+import { useState, useTransition, type ReactNode } from "react";
+import { setFeedback, setFeedbackReason } from "@/app/actions";
+import { REASONS, isReason, type Reason } from "@/lib/reasons";
+import { IconCheck, IconError, IconInteresting, IconNotForMe } from "./Icons";
 
-export function FeedbackButtons({ clusterId, verdict }: { clusterId: number; verdict: number | null }) {
+export function FeedbackButtons({
+  clusterId,
+  verdict,
+  reason: initialReason,
+  children,
+}: {
+  clusterId: number;
+  verdict: number | null;
+  reason?: string | null;
+  children?: ReactNode;
+}) {
   const [pending, start] = useTransition();
-  const [current, setCurrent] = useOptimistic(verdict);
+  // État local : après « Pas pour moi », la page n'est pas rechargée (la carte reste pour choisir une raison)
+  const [current, setCurrent] = useState(verdict);
+  const [reason, setReason] = useState<Reason | null>(isReason(initialReason) ? initialReason : null);
   const [error, setError] = useState<string | null>(null);
 
   const click = (v: 1 | -1) =>
     start(async () => {
       setError(null);
+      const before = { current, reason };
       setCurrent(current === v ? null : v);
+      setReason(null);
+      const undo = (msg: string) => {
+        setCurrent(before.current);
+        setReason(before.reason);
+        setError(msg);
+      };
       try {
         const res = await setFeedback(clusterId, v);
-        if (!res.ok) setError(res.error ?? "Échec");
+        if (!res.ok) undo(res.error ?? "Échec");
       } catch {
-        setError("Avis non enregistré, réessaie");
+        undo("Avis non enregistré, réessaie");
+      }
+    });
+
+  const pick = (r: Reason) =>
+    start(async () => {
+      setError(null);
+      const before = reason;
+      setReason(reason === r ? null : r);
+      try {
+        const res = await setFeedbackReason(clusterId, r);
+        if (!res.ok) {
+          setReason(before);
+          setError(res.error ?? "Échec");
+        } else setReason(res.reason ?? null);
+      } catch {
+        setReason(before);
+        setError("Raison non enregistrée, réessaie");
       }
     });
 
@@ -29,21 +66,49 @@ export function FeedbackButtons({ clusterId, verdict }: { clusterId: number; ver
         : "border-line-strong text-muted hover:border-control hover:text-fg"
     }`;
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {error && (
-        <span role="alert" className="inline-flex items-center gap-1.5 text-sm text-rose-300">
-          <IconError size={16} />
-          {error}
-        </span>
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {error && (
+          <span role="alert" className="inline-flex items-center gap-1.5 text-sm text-rose-300">
+            <IconError size={16} />
+            {error}
+          </span>
+        )}
+        <button type="button" disabled={pending} onClick={() => click(1)} aria-pressed={current === 1} className={btn(current === 1, "yes")}>
+          <IconInteresting size={16} className={current === 1 ? "fill-fresh/25" : ""} />
+          Intéressant
+        </button>
+        <button type="button" disabled={pending} onClick={() => click(-1)} aria-pressed={current === -1} className={btn(current === -1, "no")}>
+          <IconNotForMe size={16} className={current === -1 ? "fill-fg/15" : ""} />
+          Pas pour moi
+        </button>
+        {children}
+      </div>
+      {current === -1 && (
+        <div role="group" aria-label="Pourquoi pas pour toi ? Facultatif" className="flex w-full basis-full flex-wrap items-center gap-2 rounded-lg bg-raised/60 px-3 py-2">
+          <span className="text-sm text-subtle">
+            Pourquoi ? <span className="text-subtle/80">(facultatif)</span>
+          </span>
+          {REASONS.map((r) => {
+            const on = reason === r.key;
+            return (
+              <button
+                key={r.key}
+                type="button"
+                disabled={pending}
+                onClick={() => pick(r.key)}
+                aria-pressed={on}
+                className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-sm transition-colors motion-reduce:transition-none disabled:opacity-50 ${
+                  on ? "border-accent/60 bg-accent/10 font-semibold text-fg" : "border-line-strong text-muted hover:border-control hover:text-fg"
+                }`}
+              >
+                {on && <IconCheck size={14} className="text-accent" />}
+                {r.label}
+              </button>
+            );
+          })}
+        </div>
       )}
-      <button type="button" disabled={pending} onClick={() => click(1)} aria-pressed={current === 1} className={btn(current === 1, "yes")}>
-        <IconInteresting size={16} className={current === 1 ? "fill-fresh/25" : ""} />
-        Intéressant
-      </button>
-      <button type="button" disabled={pending} onClick={() => click(-1)} aria-pressed={current === -1} className={btn(current === -1, "no")}>
-        <IconNotForMe size={16} className={current === -1 ? "fill-fg/15" : ""} />
-        Pas pour moi
-      </button>
-    </div>
+    </>
   );
 }
