@@ -11,6 +11,8 @@ alter table clusters drop constraint if exists clusters_kind_chk;
 alter table clusters add constraint clusters_kind_chk
   check (kind in ('annonce', 'etude', 'outil', 'depot', 'opinion', 'tutoriel', 'autre'));
 alter table clusters add column if not exists ai_hidden text;
+-- Candidates proposées à la notation : une fusion n'est acceptée que vers l'une d'elles
+alter table clusters add column if not exists score_candidates bigint[];
 alter table clusters drop constraint if exists clusters_ai_hidden_chk;
 alter table clusters add constraint clusters_ai_hidden_chk check (ai_hidden in ('promo', 'spam', 'vide'));
 
@@ -27,11 +29,12 @@ as $$
            -- 20 points par plateforme : les étoiles GitHub et les likes Hugging Face s'accumulent
            -- sur des semaines et ne disent rien de l'actualité
            max(case when s.kind in ('hn', 'reddit')
-                    then least(20, 6 * (log(1 + coalesce(m.points, 0)) + 0.6 * log(1 + coalesce(m.comments, 0))))
+                    then least(20, 6 * (log(1 + greatest(coalesce(m.points, 0), 0)) + 0.6 * log(1 + greatest(coalesce(m.comments, 0), 0))))
                     else 0 end) as engagement,
            min(a.published_at) as published,
            max(least(now(), coalesce(a.published_at, a.first_seen_at))) as latest,
-           max(m.last_seen_at) as seen
+           max(m.last_seen_at) as seen,
+           bool_and(s.kind in ('hn', 'reddit')) as discussion_only
     from articles a
     join mentions m on m.article_id = a.id
     join sources s on s.id = m.source_id
@@ -39,6 +42,8 @@ as $$
     group by a.cluster_id, 2
   ), agg as (
     select cluster_id, count(*) as n, sum(engagement) as engagement,
+           -- Rédactions : les plateformes de discussion n'en sont pas (elles comptent dans l'engagement)
+           greatest(1, count(*) filter (where not discussion_only)) as editors,
            min(published) as published, max(latest) as latest, max(seen) as seen
     from per_platform group by cluster_id
   )
@@ -46,7 +51,7 @@ as $$
     source_count = agg.n,
     -- D'abord le nombre de rédactions qui reprennent la news (1 → 25, 2 → 40, 3 → 50, 7 → 75),
     -- puis les discussions : 3 reprises, ou 2 avec une vraie discussion, font une news « chaude » (≥ 50)
-    popularity = least(100, round(25 * ln(1 + agg.n) / ln(2) + agg.engagement))::smallint,
+    popularity = least(100, round(25 * ln(1 + agg.editors) / ln(2) + agg.engagement))::smallint,
     published_at = agg.published,
     latest_at = coalesce(agg.latest, c.first_seen_at),
     last_seen_at = greatest(c.last_seen_at, agg.seen)
@@ -81,6 +86,8 @@ begin
   select * into d from clusters where id = p_dst;
   if s.id is null or d.id is null then return false; end if;
   if s.verdict is not null then return false; end if;
+  -- La news d'arrivée doit être notée : sinon on perdrait la seule notation disponible
+  if d.scored_at is null then return false; end if;
   if abs(extract(epoch from (s.first_at - d.first_at))) > 5 * 86400 then return false; end if;
   if exists (select 1 from topic_milestones where source_cluster_key = p_src::text) then return false; end if;
 
@@ -90,7 +97,7 @@ begin
     on conflict do nothing;
   delete from clusters where id = p_src;
   perform refresh_clusters(array[p_dst]);
-  -- La news d'arrivée garde sa note ; si elle n'était pas encore notée, la nouvelle le sera avec elle
+  -- La news d'arrivée garde sa note, et gagne les sources de l'autre
   return true;
 end;
 $$;
@@ -141,8 +148,7 @@ begin
                           extensions.word_similarity(lower(c.title), lower(coalesce(o.title_fr, '')))) as sim
           from clusters o
           where o.id <> c.id and o.source_count > 0
-            and o.first_at > coalesce(c.first_at, now()) - interval '4 days'
-            and o.first_at < coalesce(c.first_at, now()) + interval '2 days'
+            and o.first_at > now() - interval '4 days'
           order by sim desc
           limit 8
         ) k where k.sim >= 0.3
@@ -167,6 +173,11 @@ begin
     ) order by c.popularity desc), '[]'::jsonb)
   into v_items
   from clusters c where c.score_batch = v_batch;
+
+  update clusters c set score_candidates = coalesce(
+    (select array_agg((x->>'id')::bigint) from jsonb_array_elements(i->'candidates') x), '{}')
+  from jsonb_array_elements(v_items) i
+  where c.id = (i->>'id')::bigint;
 
   return jsonb_build_object(
     'batch_id', v_batch,
@@ -225,6 +236,9 @@ declare
   v_same bigint;
   v_merged int := 0;
   v_merge_refused jsonb := '[]'::jsonb;
+  v_pairs jsonb := '{}'::jsonb;
+  v_key text;
+  v_steps int;
 begin
   perform _check_scorer(p_token);
   if jsonb_typeof(p_results) <> 'array' then
@@ -308,12 +322,10 @@ begin
         raise exception 'id % absent de ce lot ou déjà noté', v_id;
       end if;
       v_ok := v_ok + 1;
-      -- Même événement qu'une news existante : on y rattache ses articles
       if v_same is not null then
-        if _merge_cluster(v_id, v_same) then
-          v_merged := v_merged + 1;
+        if v_same = any(coalesce((select score_candidates from clusters where id = v_id), '{}')) then
+          v_pairs := v_pairs || jsonb_build_object(v_id::text, v_same);
         else
-          -- Pas une erreur de notation : la news est notée, elle reste simplement à part
           v_merge_refused := v_merge_refused || jsonb_build_array(jsonb_build_array(v_id, v_same));
         end if;
       end if;
@@ -322,6 +334,33 @@ begin
       v_rejected := v_rejected || jsonb_build_object('item', left(r::text, 120), 'error', sqlerrm);
     end;
   end loop;
+
+  -- Fusions, une fois tout le lot noté. Une chaîne A → B → C va directement vers C ; un cycle est
+  -- abandonné. Chaque fusion attend un verrou 3 s au plus : en cas de conflit avec la collecte,
+  -- elle est laissée de côté (la news reste notée, à part).
+  for v_key in select jsonb_object_keys(v_pairs) loop
+    v_id := v_key::bigint;
+    v_same := (v_pairs->>v_key)::bigint;
+    v_steps := 0;
+    while v_pairs ? v_same::text and v_steps < 10 loop
+      v_same := (v_pairs->>v_same::text)::bigint;
+      v_steps := v_steps + 1;
+    end loop;
+    begin
+      if v_same = v_id or v_steps >= 10 then
+        raise exception 'cycle';
+      end if;
+      set local lock_timeout = '3s';
+      if _merge_cluster(v_id, v_same) then
+        v_merged := v_merged + 1;
+      else
+        v_merge_refused := v_merge_refused || jsonb_build_array(jsonb_build_array(v_id, v_same));
+      end if;
+    exception when others then
+      v_merge_refused := v_merge_refused || jsonb_build_array(jsonb_build_array(v_id, v_same));
+    end;
+  end loop;
+  set local lock_timeout = 0;
 
   insert into runs (kind, status, finished_at, summary)
   values ('score', case when jsonb_array_length(v_rejected) = 0 then 'ok' else 'partial' end, now(),

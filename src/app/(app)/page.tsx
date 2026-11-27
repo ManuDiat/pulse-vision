@@ -91,7 +91,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
   const isNew = (c: Cluster) => prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit;
   // Les dépôts de code bruts restent dans le fil, pas dans le Briefing
-  const scored = all.filter((c) => c.scored_at && (c.kind !== "depot" || c.verdict === 1)).sort(view === "popularite" ? byPopularity : byRelevance);
+  const scored = all.filter((c) => c.scored_at && c.kind !== "depot").sort(view === "popularite" ? byPopularity : byRelevance);
   const [lead, ...must] = scored.slice(0, MUST_COUNT);
   const taken = new Set([lead, ...must].filter(Boolean).map((c) => c.id));
   const hot = all
