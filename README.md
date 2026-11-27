@@ -10,7 +10,7 @@ résumés en français, et apprentissage des goûts via 👍 / 👎.
 |---|---|
 | `collector/collect.ts` | Lit toutes les sources actives, dédoublonne, regroupe, calcule la popularité. Lancé toutes les heures par `.github/workflows/collect.yml`. |
 | `collector/ai/pending.ts`, `apply.ts` | Entrée et sortie de la tâche planifiée Claude qui note la pertinence et écrit les résumés FR (voir `docs/tache-notation.md`). Accès limité, sans clé secrète. |
-| `supabase/schema.sql`, `seed.sql` | Tables, fonctions SQL (ingestion atomique, popularité, nettoyage, notation), catégories et sources de départ. |
+| `supabase/migrations/` | Tables, fonctions SQL (ingestion atomique, popularité, nettoyage, notation), catégories et sources. Appliquées automatiquement par `.github/workflows/migrate.yml` à chaque push. |
 | `src/app` | Site Next.js (fil, filtres, 👍/👎, page Réglages), protégé par mot de passe. |
 
 Modèle de données : une **news** (`clusters`) regroupe des **articles** (une URL unique chacun),
@@ -20,8 +20,9 @@ plafonnée à 100.
 
 ## Mise en route
 
-1. **Supabase** : dans *SQL Editor*, exécuter `supabase/schema.sql`, puis `supabase/seed.sql`,
-   puis `supabase/scorer-token.sql` (après y avoir mis un jeton).
+1. **Supabase** : ajouter le secret GitHub `SUPABASE_DB_URL` (Supabase > Connect > Session pooler, avec le mot de passe de la base) ;
+   les migrations s'appliquent toutes seules. Puis lancer `supabase/scorer-token.sql` à la main (après y avoir mis un jeton).
+   Pour changer la base : ajouter un fichier `supabase/migrations/NNNN_nom.sql`, jamais modifier un fichier déjà appliqué.
 2. **GitHub** : *Settings > Secrets and variables > Actions*, ajouter `SUPABASE_URL`,
    `SUPABASE_SERVICE_ROLE_KEY`, `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`. Lancer une première
    collecte depuis l'onglet *Actions* (« Collecte des news » > *Run workflow*).
