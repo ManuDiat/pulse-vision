@@ -1,27 +1,27 @@
 name: Migrations de la base
 
 on:
-  push:
-    branches: [main]
-    paths: ["supabase/migrations/**", "supabase/migrate.sh"]
   workflow_dispatch: {}
 
 permissions:
   contents: read
-
-concurrency:
-  group: migrate
-  cancel-in-progress: false
 
 jobs:
   migrate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-          sparse-checkout: supabase
-      - run: bash supabase/migrate.sh
+      - name: Mesure de la base (lecture seule)
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -X <<'SQL'
+          set default_transaction_read_only = on;
+          select pg_size_pretty(pg_database_size(current_database())) as base_totale;
+          select relname, n_live_tup as lignes, pg_size_pretty(pg_total_relation_size(relid)) as total, pg_size_pretty(pg_relation_size(relid)) as donnees
+            from pg_stat_user_tables where schemaname = 'public' order by pg_total_relation_size(relid) desc limit 12;
+          select date_trunc('day', first_seen_at)::date as jour, count(*) as articles,
+                 round(avg(length(title) + coalesce(length(excerpt), 0))) as octets_texte_moyen
+            from articles group by 1 order by 1 desc limit 10;
+          select min(first_seen_at), count(*) from articles;
+          SQL
