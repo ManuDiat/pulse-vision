@@ -197,6 +197,7 @@ async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
       quotes: p.quotes,
       replies: p.replies,
       bookmarks: p.bookmarks,
+      links: p.links.slice(0, 10),
       score: it.points ?? 0,
       method: p.method,
       updated_at: now,
@@ -217,6 +218,42 @@ async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
       .eq("id", a.id);
     if (error) console.warn(`Texte du post X ${it.x!.id} : ${error.message}`);
   }
+}
+
+/**
+ * Rattache après coup un post X à la news qu'il cite, quand cette news a été enregistrée après le post.
+ * Seuls les posts encore « seuls » (news faite uniquement de posts X) sont déplacés.
+ * Renvoie les news touchées (ancienne et nouvelle), à recalculer.
+ */
+async function reattachXPosts(): Promise<number[]> {
+  const since = new Date(Date.now() - 72 * 3600_000).toISOString();
+  const posts = must(
+    await supabase
+      .from("x_posts")
+      .select("tweet_id, links, article_id, articles!inner(id, cluster_id, clusters!inner(x_only))")
+      .gt("posted_at", since)
+      .not("article_id", "is", null)
+      .neq("links", "{}")
+      .eq("articles.clusters.x_only", true)
+      .limit(2000),
+    "posts X à rattacher",
+  ) as unknown as { tweet_id: string; links: string[]; article_id: number; articles: { id: number; cluster_id: number } }[];
+  if (!posts.length) return [];
+  const target = await clustersOfLinks(posts.flatMap((p) => p.links));
+  const touched = new Set<number>();
+  for (const p of posts) {
+    const dest = p.links.map((l) => target.get(normalizeUrl(l))).find((c) => c != null && c !== p.articles.cluster_id);
+    if (dest == null) continue;
+    const { error } = await supabase.from("articles").update({ cluster_id: dest }).eq("id", p.article_id).eq("cluster_id", p.articles.cluster_id);
+    if (error) {
+      console.warn(`Post X ${p.tweet_id} non rattaché : ${error.message}`);
+      continue;
+    }
+    touched.add(p.articles.cluster_id);
+    touched.add(dest);
+  }
+  if (touched.size) console.log(`Posts X rattachés après coup : ${touched.size / 2} environ`);
+  return [...touched];
 }
 
 type SourceResult = { status: "ok" | "not_modified"; fetched: number; added: number };
@@ -399,9 +436,22 @@ async function main() {
     }
   }
 
+  // Posts X publiés avant la news qu'ils citent : rattachés maintenant (non bloquant)
+  if (ONLY_X) {
+    try {
+      for (const id of await reattachXPosts()) touched.add(id);
+    } catch (e) {
+      console.warn(`Rattachement des posts X : ${e instanceof Error ? e.message : e}`);
+    }
+  }
   const ids = [...touched];
   for (let i = 0; i < ids.length; i += 500) {
     must(await supabase.rpc("refresh_clusters", { p_ids: ids.slice(i, i + 500) }), "recalcul des clusters");
+  }
+  // Résumé X des news (posts, vues, pépites), fusions de l'IA comprises (non bloquant)
+  if (ONLY_X) {
+    const { error } = await supabase.rpc("refresh_x_stats", { p_days: 4 });
+    if (error) console.warn(`Résumé X des news non recalculé : ${error.message}`);
   }
   // Sujets suivis : rattache les news touchées aux sujets d'Emmanuel (non bloquant)
   for (let i = 0; i < ids.length; i += 500) {
