@@ -5,7 +5,8 @@
   "scripts": {
     "collect": "tsx collect.ts",
     "pending": "tsx ai/pending.ts",
-    "apply": "tsx ai/apply.ts"
+    "apply": "tsx ai/apply.ts",
+    "weekly": "tsx ai/weekly.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",

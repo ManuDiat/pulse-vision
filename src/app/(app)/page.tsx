@@ -6,7 +6,8 @@ import { getTopics, topicMap, type TopicMap } from "@/lib/topics";
 import { CardText } from "@/components/CardText";
 import { IconEmpty, IconError } from "@/components/Icons";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
-import { getTrends } from "@/lib/trends";
+import { formatWeek, getTrends } from "@/lib/trends";
+import { getBrief, paragraphs } from "@/lib/briefs";
 import { TrendsSection } from "@/components/Trends";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 
@@ -60,7 +61,7 @@ export default async function Briefing() {
   const prevVisit = previousVisit(Date.now(), jar.get(VISIT_LAST)?.value, jar.get(VISIT_PREV)?.value);
   const since = new Date(Date.now() - WINDOW_HOURS * 3600_000).toISOString();
 
-  const [{ data, error }, { data: categories }, status, topicList, trends] = await Promise.all([
+  const [{ data, error }, { data: categories }, status, topicList, trends, brief] = await Promise.all([
     supabase
       .from("clusters")
       .select(CLUSTER_SELECT)
@@ -74,6 +75,7 @@ export default async function Briefing() {
     getCollectStatus(),
     getTopics(),
     getTrends(),
+    getBrief(),
   ]);
   const tMap = topicMap(topicList);
   const topicSlugs = new Map(topicList.map((t) => [String(t.id), t.slug]));
@@ -111,6 +113,11 @@ export default async function Briefing() {
       {hot.length > 0 && (
         <a href="#chaud" className={tocItem}>
           Chaud en ce moment <span className="text-subtle">{hot.length}</span>
+        </a>
+      )}
+      {brief && (
+        <a href="#bilan" className={tocItem}>
+          Bilan de la semaine
         </a>
       )}
       <a href="#tendances" className={tocItem}>
@@ -222,6 +229,20 @@ export default async function Briefing() {
                   <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
                 </div>
               ))}
+            </div>
+          </section>
+        )}
+
+        {lead && brief && (
+          <section id="bilan" aria-labelledby="h-bilan" className="flex scroll-mt-24 flex-col gap-3">
+            <h2 id="h-bilan" className={sectionTitle}>Bilan de la semaine</h2>
+            <div className="flex flex-col gap-3 rounded-xl border border-line bg-card p-6">
+              <p className="m-0 text-sm font-semibold uppercase tracking-widest text-accent">Semaine du {formatWeek(brief.week_start)}</p>
+              <h3 className="m-0 font-serif text-2xl/8 font-bold">{brief.title}</h3>
+              <p className="m-0 font-serif text-base/7 text-body">{paragraphs(brief.summary)[0]}</p>
+              <Link href={`/bilans?semaine=${brief.week_start}`} className={`w-fit text-sm ${link}`}>
+                Lire le bilan complet{brief.highlights.length ? ` et ses ${brief.highlights.length} temps forts` : ""}
+              </Link>
             </div>
           </section>
         )}

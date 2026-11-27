@@ -111,6 +111,11 @@ export default async function Archives({ searchParams }: { searchParams: Promise
                 Revenir aux dernières 72 h du sujet
               </Link>
             )}
+            {!topic && !liked && (
+              <Link href="/bilans" className={`w-fit text-sm ${link}`}>
+                Lire les bilans de la semaine
+              </Link>
+            )}
           </div>
 
           {topic && milestones && (

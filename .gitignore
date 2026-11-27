@@ -46,3 +46,6 @@ ai-pending.json
 ai-results.json
 collector/ai-pending.json
 collector/ai-results.json
+collector/weekly-*.json
+weekly-pending.json
+weekly-result.json
