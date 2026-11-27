@@ -305,10 +305,13 @@ async function fetchHfPapers(): Promise<RawItem[]> {
   }));
 }
 
-/** X : un post = un article, titré par son texte ; le score de popularité est calculé par la collecte */
-async function fetchX(src: Source): Promise<RawItem[]> {
-  const posts = await fetchXPosts(src.url);
-  return posts.map((p) => {
+/**
+ * X : un post = un article, titré par son texte ; le score de popularité est calculé par la collecte.
+ * L'identifiant X du compte est gardé dans la colonne etag de la source (inutilisée pour X) : une requête de moins par compte.
+ */
+async function fetchX(src: SourceWithCache): Promise<FetchOutcome> {
+  const { posts, userId } = await fetchXPosts(src.url, src.etag);
+  const items = posts.map((p) => {
     const flat = p.text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
     return {
       url: p.url,
@@ -322,6 +325,7 @@ async function fetchX(src: Source): Promise<RawItem[]> {
       x: p,
     };
   });
+  return { items, etag: userId, lastModified: null };
 }
 
 const isHttp = (u: string | null | undefined) => !!u && /^https?:\/\//i.test(u);
@@ -362,7 +366,7 @@ export async function fetchSource(src: SourceWithCache, ctx: FetchContext): Prom
       out = { items: await fetchHfPapers() };
       break;
     case "x":
-      out = { items: await fetchX(src) };
+      out = await fetchX(src);
       break;
     default:
       throw new Error(`type de source inconnu : ${(src as Source).kind}`);
