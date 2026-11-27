@@ -136,7 +136,7 @@ async function clustersOfLinks(links: string[]): Promise<Map<string, number>> {
 }
 
 /** Habitude de chaque compte X : médiane des interactions de ses posts de 1 à 30 jours (au moins 3 posts) */
-async function loadXBaselines(): Promise<Map<number, number>> {
+async function loadXBaselines(sourceIds: number[]): Promise<Map<number, number>> {
   const by = new Map<number, number[]>();
   const now = Date.now();
   for (let from = 0; ; from += 1000) {
@@ -144,6 +144,7 @@ async function loadXBaselines(): Promise<Map<number, number>> {
       await supabase
         .from("x_posts")
         .select("source_id, likes, reposts, quotes, replies")
+        .in("source_id", sourceIds)
         .lt("posted_at", new Date(now - 86400_000).toISOString())
         .gt("posted_at", new Date(now - 30 * 86400_000).toISOString())
         .order("tweet_id")
@@ -161,14 +162,17 @@ async function loadXBaselines(): Promise<Map<number, number>> {
   for (const [id, list] of by) {
     if (list.length < 3) continue;
     list.sort((a, b) => a - b);
-    out.set(id, list[Math.floor(list.length / 2)]);
+    const m = list.length >> 1;
+    out.set(id, list.length % 2 ? list[m] : (list[m - 1] + list[m]) / 2);
   }
   return out;
 }
 
 /** Après l'enregistrement : compteurs dans x_posts, texte du post comme texte complet de l'article */
 async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
-  const posts = items.filter((it) => it.x);
+  const byId = new Map<string, RawItem>();
+  for (const it of items) if (it.x) byId.set(it.x.id, it); // un même post en double ferait échouer tout l'envoi
+  const posts = [...byId.values()];
   if (!posts.length) return;
   const norms = posts.map((it) => normalizeUrl(it.url));
   const arts = new Map<string, { id: number; content_status: string | null }>();
@@ -182,7 +186,7 @@ async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
   const now = new Date().toISOString();
   const rows = posts.map((it) => {
     const p = it.x!;
-    return {
+    const row = {
       tweet_id: p.id,
       source_id: src.id,
       article_id: arts.get(normalizeUrl(it.url))?.id ?? null,
@@ -197,14 +201,19 @@ async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
       method: p.method,
       updated_at: now,
     };
+    return row;
   });
-  must(await supabase.from("x_posts").upsert(rows, { onConflict: "tweet_id" }), "compteurs des posts X");
+  // Lecture sans compteur de vues : on n'écrase pas le dernier chiffre connu
+  const withViews = rows.filter((r) => r.views != null);
+  const noViews = rows.filter((r) => r.views == null).map(({ views: _v, ...r }) => r);
+  if (withViews.length) must(await supabase.from("x_posts").upsert(withViews, { onConflict: "tweet_id" }), "compteurs des posts X");
+  if (noViews.length) must(await supabase.from("x_posts").upsert(noViews, { onConflict: "tweet_id" }), "compteurs des posts X");
   for (const it of posts) {
     const a = arts.get(normalizeUrl(it.url));
-    if (!a || a.content_status) continue;
+    if (!a || (a.content_status && a.content_status !== "vide") || !it.x!.text) continue;
     const { error } = await supabase
       .from("articles")
-      .update({ content: it.x!.text.slice(0, 12000), content_source: "flux", content_status: it.x!.text ? "ok" : "vide", content_at: now })
+      .update({ content: it.x!.text.slice(0, 12000), content_source: "flux", content_status: "ok", content_at: now })
       .eq("id", a.id);
     if (error) console.warn(`Texte du post X ${it.x!.id} : ${error.message}`);
   }
@@ -306,10 +315,12 @@ async function main() {
   const startedAt = Date.now();
   const query = supabase.from("sources").select("*").eq("active", true);
   const sources = must(
-    await (ONLY_X ? query.eq("kind", "x") : query.neq("kind", "x")).order("id"),
+    await (ONLY_X
+      ? query.eq("kind", "x").order("last_fetched_at", { ascending: true, nullsFirst: true }) // les moins récemment lus d'abord
+      : query.neq("kind", "x").order("id")),
     "lecture des sources",
   ) as SourceWithCache[];
-  const baselines = ONLY_X ? await loadXBaselines() : new Map<number, number>();
+  const baselines = ONLY_X && sources.length ? await loadXBaselines(sources.map((s) => s.id)) : new Map<number, number>();
 
   const index = await loadRecentIndex();
   const touched = new Set<number>();
@@ -321,9 +332,17 @@ async function main() {
   const fetches = new Map<number, Promise<FetchOutcome>>();
   const CONCURRENCY = 8;
   let next = 0;
+  // Comptes X : au-delà de 14 min, on ne lance plus de nouvelle lecture (le job est coupé à 20 min) ;
+  // les comptes restants passent en tête au tour suivant
+  const skipped = new Set<number>();
   const startOne = () => {
     if (next >= sources.length) return;
     const src = sources[next++];
+    if (ONLY_X && Date.now() - startedAt > 14 * 60_000) {
+      skipped.add(src.id);
+      fetches.set(src.id, Promise.resolve({ items: [] }));
+      return startOne();
+    }
     const p = fetchSource(src, { known: knownNorms });
     fetches.set(src.id, p);
     p.catch(() => {}).finally(startOne);
@@ -337,6 +356,10 @@ async function main() {
   for (const src of sources) {
     try {
       const outcome = await outcomeOf(src.id);
+      if (skipped.has(src.id)) {
+        report[src.name] = "reporté (temps écoulé)";
+        continue;
+      }
       if (src.kind === "x") {
         // Score X du post rangé dans points : refresh_clusters s'en sert pour la popularité
         for (const it of outcome.items) if (it.x) it.points = xScore(it.x, baselines.get(src.id) ?? null);

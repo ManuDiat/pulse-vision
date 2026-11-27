@@ -78,29 +78,38 @@ async function viaFx(handle: string): Promise<XPost[] | null> {
   } catch {
     return null;
   }
-  if (!results.length) return null; // FxTwitter renvoie parfois un fil vide au hasard : on passe au secours
+  if (!Array.isArray(results) || !results.length) return null; // FxTwitter renvoie parfois un fil vide au hasard : on passe au secours
   const me = handle.toLowerCase();
-  return results
-    .filter((s) => !s.reposted_by && !s.replying_to && (s.author?.screen_name ?? "").toLowerCase() === me)
-    .filter((s) => s.id && s.created_timestamp)
-    .map((s) => ({
-      id: String(s.id),
-      handle: s.author?.screen_name ?? handle,
-      url: `https://x.com/${s.author?.screen_name ?? handle}/status/${s.id}`,
-      text: (s.text ?? s.raw_text?.text ?? "").trim(),
-      posted_at: new Date(s.created_timestamp! * 1000).toISOString(),
-      views: typeof s.views === "number" ? n(s.views) : null,
-      likes: n(s.likes),
-      reposts: n(s.reposts),
-      quotes: n(s.quotes),
-      replies: n(s.replies),
-      bookmarks: n(s.bookmarks),
-      links: externalLinks([
-        ...(s.raw_text?.facets ?? []).filter((f) => f.type === "url").map((f) => f.replacement || f.original),
-        s.embed_card?.url,
-      ]),
-      method: "fx" as const,
-    }));
+  const posts: XPost[] = [];
+  for (const s of results) {
+    try {
+      if (!s || s.reposted_by || s.replying_to || (s.author?.screen_name ?? "").toLowerCase() !== me) continue;
+      const d = new Date((s.created_timestamp ?? NaN) * 1000);
+      if (!s.id || !/^\d+$/.test(String(s.id)) || isNaN(d.getTime())) continue;
+      const author = s.author?.screen_name ?? handle;
+      posts.push({
+        id: String(s.id),
+        handle: author,
+        url: `https://x.com/${author}/status/${s.id}`,
+        text: (s.text ?? s.raw_text?.text ?? "").trim(),
+        posted_at: d.toISOString(),
+        views: typeof s.views === "number" ? n(s.views) : null,
+        likes: n(s.likes),
+        reposts: n(s.reposts),
+        quotes: n(s.quotes),
+        replies: n(s.replies),
+        bookmarks: n(s.bookmarks),
+        links: externalLinks([
+          ...(s.raw_text?.facets ?? []).filter((f) => f.type === "url").map((f) => f.replacement || f.original),
+          s.embed_card?.url,
+        ]),
+        method: "fx",
+      });
+    } catch {
+      // post mal formé : ignoré
+    }
+  }
+  return posts; // peut être vide : le compte a répondu mais n'a posté que des réponses ou des reposts
 }
 
 // ───────────────────────── Lecture invité ─────────────────────────
@@ -220,12 +229,15 @@ function collectTweets(node: unknown, out: GqlTweet[]) {
   for (const v of Object.values(o)) collectTweets(v, out);
 }
 
-async function viaGuest(handle: string): Promise<XPost[] | null> {
+/** null : lecture impossible (panne, bridage) ; "absent" : X dit que le compte n'existe pas ou plus */
+async function viaGuest(handle: string): Promise<XPost[] | null | "absent"> {
   try {
-    const u = await gql<{ data?: { user?: { result?: { rest_id?: string } } } }>("UserByScreenName", {
+    const u = await gql<{ data?: { user?: { result?: { rest_id?: string; __typename?: string } } } }>("UserByScreenName", {
       screen_name: handle,
     });
-    const uid = u.data?.user?.result?.rest_id;
+    const res = u.data?.user?.result;
+    if (u.data && (!u.data.user || res?.__typename === "UserUnavailable")) return "absent";
+    const uid = res?.rest_id;
     if (!uid) return null;
     const t = await gql<unknown>("UserTweets", {
       userId: uid,
@@ -270,18 +282,27 @@ async function viaGuest(handle: string): Promise<XPost[] | null> {
   }
 }
 
+// Coupe-circuit : si FxTwitter échoue sur plusieurs comptes de suite (panne, bridage fort), on ne lui
+// fait plus qu'un essai par compte, sans pause, pour que le tour tienne dans le temps du job.
+let fxFailStreak = 0;
+
 /** Posts originaux récents du compte (sans reposts ni réponses). Erreur si aucune méthode ne répond. */
 export async function fetchXPosts(handle: string): Promise<XPost[]> {
   // Un fil vide de FxTwitter est le plus souvent passager (bridage) : un second essai quelques
   // secondes plus tard en rattrape la majorité, avant de passer à la lecture sans compte.
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const attempts = fxFailStreak >= 6 ? 1 : 2;
+  let fx: XPost[] | null = null;
+  for (let attempt = 0; attempt < attempts && !fx; attempt++) {
     if (attempt) await new Promise((r) => setTimeout(r, 4000));
-    const fx = await viaFx(handle);
-    if (fx) return fx;
+    fx = await viaFx(handle);
   }
+  fxFailStreak = fx ? 0 : fxFailStreak + 1;
+  if (fx?.length) return fx;
   const inv = await viaGuest(handle);
-  if (inv) return inv;
-  throw new Error("aucun post récupéré (FxTwitter et lecture sans compte)");
+  if (Array.isArray(inv)) return inv;
+  if (fx) return []; // FxTwitter a répondu : le compte vit, il n'a simplement rien posté de neuf
+  if (inv === "absent") throw new Error("compte introuvable sur X (renommé, suspendu ou supprimé ?)");
+  throw new Error("aucun post récupéré (FxTwitter et lecture sans compte) : souvent passager");
 }
 
 // ───────────────────────── Score de popularité ─────────────────────────
@@ -301,7 +322,8 @@ export const interactions = (p: Pick<XPost, "likes" | "reposts" | "quotes" | "re
 export function xScore(p: XPost, baseline: number | null, now = Date.now()): number {
   const spreadN = p.reposts + p.quotes;
   const reach = p.views ?? p.likes * 25; // vues absentes : estimation grossière
-  if (reach < 20_000 && spreadN < 100) return 0;
+  // Le plancher se juge sur des vues mesurées ; sans compteur de vues, seule la diffusion compte
+  if ((p.views == null || p.views < 20_000) && spreadN < 100) return 0;
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
   const base = clamp(6 * (Math.log10(Math.max(1, reach)) - 4.3), 0, 12);
   const spread = clamp(2 * Math.log10(1 + spreadN) - 2, 0, 4);

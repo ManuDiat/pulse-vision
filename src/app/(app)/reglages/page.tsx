@@ -37,8 +37,8 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
     supabase.from("sources").select("*").order("kind").order("name"),
     supabase.rpc("db_size_bytes"),
   ]);
-  // Comptes X actifs qui n'ont rien renvoyé à la dernière collecte (ni FxTwitter ni lecture sans compte)
-  const silentX = (sources ?? []).filter((s) => s.kind === "x" && s.active && s.last_status === "error");
+  // Comptes X actifs en échec sur 3 collectes de suite (un échec isolé est presque toujours passager)
+  const silentX = (sources ?? []).filter((s) => s.kind === "x" && s.active && s.last_status === "error" && s.consecutive_errors >= 3);
   const dbMb = typeof dbBytes === "number" ? Math.round(dbBytes / 1_000_000) : null;
 
   const catOptions = () => (
@@ -64,9 +64,8 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
           <IconWarning size={16} className="mt-0.5 shrink-0" />
           <span>
             {silentX.length === 1 ? "1 compte X ne renvoie plus rien" : `${silentX.length} comptes X ne renvoient plus rien`} :{" "}
-            {silentX.slice(0, 12).map((s) => `@${s.url}`).join(", ")}
-            {silentX.length > 12 ? "…" : ""}. Un échec isolé se rattrape souvent à l&apos;heure suivante ; au-delà de quelques
-            échecs de suite, le compte a peut-être changé de nom ou été suspendu.
+            {silentX.slice(0, 12).map((s) => `@${s.url} (${s.consecutive_errors} échecs, ${String(s.last_error ?? "").split(" (")[0]})`).join(", ")}
+            {silentX.length > 12 ? "…" : ""}. Le détail de chaque erreur est dans la liste des sources ci-dessous.
           </span>
         </p>
       )}
