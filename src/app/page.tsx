@@ -49,7 +49,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   let q = supabase
     .from("clusters")
     .select(
-      "id, title, title_fr, summary_fr, category, relevance, popularity, source_count, published_at, first_seen_at, scored_at, verdict, articles(url, mentions(discussion_url, sources(name, reliability)))",
+      "id, title, title_fr, summary_fr, category, relevance, popularity, source_count, published_at, first_seen_at, scored_at, verdict, articles(url, excerpt, mentions(discussion_url, sources(name, reliability)))",
     )
     .gte("last_seen_at", since)
     .gt("source_count", 0)

@@ -1,3 +1,4 @@
+import { CardText } from "./CardText";
 import { FeedbackButtons } from "./FeedbackButtons";
 
 type Mention = {
@@ -5,7 +6,7 @@ type Mention = {
   sources: { name: string; reliability: number } | null;
 };
 
-export type Article = { url: string; mentions: Mention[] };
+export type Article = { url: string; excerpt: string | null; mentions: Mention[] };
 
 export type Cluster = {
   id: number;
@@ -24,6 +25,13 @@ export type Cluster = {
 };
 
 const safeHref = (u: string | null | undefined) => (u && /^https?:\/\//i.test(u) ? u : undefined);
+
+/** Extrait d'origine : le premier non vide parmi les articles, raccourci. */
+function excerptOf(articles: Article[]): string | null {
+  const raw = articles.map((a) => a.excerpt?.trim()).find((e) => e && e.length > 20);
+  if (!raw) return null;
+  return raw.length > 320 ? `${raw.slice(0, 320).replace(/\s+\S*$/, "")}…` : raw;
+}
 
 function timeAgo(iso: string): string {
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -78,12 +86,13 @@ export function NewsCard({ c, categoryName }: { c: Cluster; categoryName?: strin
         {!c.scored_at && <span className="italic">en attente de résumé</span>}
       </div>
 
-      <h2 className="text-base font-semibold leading-snug">
-        <a href={safeHref(main?.url)} target="_blank" rel="noreferrer noopener" className="hover:text-violet-300">
-          {c.title_fr || c.title}
-        </a>
-      </h2>
-      {c.summary_fr && <p className="mt-1.5 text-sm leading-relaxed text-neutral-300">{c.summary_fr}</p>}
+      <CardText
+        href={safeHref(main?.url)}
+        title={c.title}
+        excerpt={excerptOf(c.articles)}
+        titleFr={c.title_fr}
+        summaryFr={c.summary_fr}
+      />
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4">
