@@ -13,9 +13,9 @@ type Mention = {
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind)), x_posts(views, likes, reposts, quotes)), cluster_topics(topic_id)";
+  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
 
-type XStats = { views: number | null; likes: number; reposts: number; quotes: number };
+type XStats = { views: number | null; likes: number; reposts: number; quotes: number; posted_at?: string | null };
 export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[]; x_posts?: XStats[] };
 
 export type Cluster = {
@@ -58,7 +58,7 @@ const compact = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFra
 /** 1234567 → « 1,2 M » */
 export const fmtCount = (n: number) => compact.format(n);
 
-type XPostLine = { name: string; url: string; text: string; views: number | null; likes: number; reposts: number };
+type XPostLine = { name: string; url: string; text: string; views: number | null; likes: number; reposts: number; posted_at: string | null };
 
 /** Posts X d'une news, les plus vus d'abord */
 function xPostsOf(articles: Article[]): XPostLine[] {
@@ -74,6 +74,7 @@ function xPostsOf(articles: Article[]): XPostLine[] {
       views: st.views,
       likes: st.likes,
       reposts: st.reposts + st.quotes,
+      posted_at: st.posted_at ?? null,
     });
   }
   return out.sort((x, y) => (y.views ?? 0) - (x.views ?? 0) || y.likes - x.likes);
@@ -214,7 +215,7 @@ export function MetaLine({ d, category, isNew, topics }: { d: Info; category?: s
 
 /** Panneau repliable : toutes les sources (avec leur fiabilité), discussions et dates. */
 export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
-  const discussions = d.sources.filter((s) => safeHref(s.discussion));
+  const discussions = d.sources.filter((s) => !s.name.startsWith("X · ") && safeHref(s.discussion)); // un post X est déjà listé, avec ses chiffres
   const fmt = (iso: string) =>
     new Date(iso).toLocaleString("fr-FR", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return (
@@ -240,6 +241,7 @@ export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
                 Sur X, {x.name}
               </a>
               <span className="text-xs text-subtle">
+                {x.posted_at && <time dateTime={x.posted_at}>{fmt(x.posted_at)} · </time>}
                 {[x.views != null && `${fmtCount(x.views)} vues`, `${fmtCount(x.likes)} j'aime`, `${fmtCount(x.reposts)} partages`].filter(Boolean).join(" · ")}
               </span>
               {d.xPosts.length > 1 && <span className="line-clamp-2 text-xs text-muted">{x.text}</span>}

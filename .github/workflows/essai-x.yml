@@ -1,8 +1,8 @@
-name: Comparaison lecture X (temporaire)
+name: Essai lecture X connectée (temporaire)
 on:
   push:
     branches: [claude/project-thread-hamvv4]
-    paths: [".github/workflows/comparer-x.yml"]
+    paths: [".github/workflows/essai-x.yml"]
 permissions:
   contents: read
 jobs:
@@ -21,6 +21,6 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --omit=dev --no-audit --no-fund
-      - run: npx tsx scripts/comparer-x.ts OpenAI AnthropicAI GoogleDeepMind huggingface karpathy _akhaliq testingcatalog rohanpaul_ai
+      - run: npx tsx scripts/essai-x.ts --court OpenAI AnthropicAI GoogleDeepMind huggingface karpathy _akhaliq testingcatalog rohanpaul_ai sama ylecun simonw Teknium mervenoyann ActuIAFr Numerama
         env:
           X_COMPTE_1: ${{ secrets.X_COMPTE_1 }}

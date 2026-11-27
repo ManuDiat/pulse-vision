@@ -5,7 +5,7 @@ import { db, must } from "./lib/db";
 import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
 import { articleText, htmlToText } from "./lib/fulltext";
-import { interactions, xAccountsReport, xScore } from "./lib/x";
+import { interactions, xAccountsReport, xReadsPaused, xScore } from "./lib/x";
 
 const supabase = db();
 /** COLLECT_KIND=x : seulement les comptes X (job à part, plus lent à cause des délais entre requêtes) */
@@ -375,7 +375,8 @@ async function main() {
   const startOne = () => {
     if (next >= sources.length) return;
     const src = sources[next++];
-    if (ONLY_X && Date.now() - startedAt > 14 * 60_000) {
+    // Compte X en pause (limite de X atteinte, jeton refusé) : on ne lit plus rien pendant ce passage
+    if (ONLY_X && (Date.now() - startedAt > 14 * 60_000 || xReadsPaused())) {
       skipped.add(src.id);
       fetches.set(src.id, Promise.resolve({ items: [] }));
       return startOne();
@@ -394,7 +395,7 @@ async function main() {
     try {
       const outcome = await outcomeOf(src.id);
       if (skipped.has(src.id)) {
-        report[src.name] = "reporté (temps écoulé)";
+        report[src.name] = xReadsPaused() ? "reporté (compte X en pause)" : "reporté (temps écoulé)";
         continue;
       }
       if (src.kind === "x") {
@@ -418,8 +419,13 @@ async function main() {
         "statut de la source",
       );
     } catch (e) {
-      failures++;
       const msg = e instanceof Error ? e.message : String(e);
+      // Refus de X qui vise le compte connecté, pas ce compte-là : simplement reporté au passage suivant
+      if (src.kind === "x" && xReadsPaused()) {
+        report[src.name] = `reporté (compte X en pause : ${msg.slice(0, 120)})`;
+        continue;
+      }
+      failures++;
       report[src.name] = `ERREUR : ${msg}`;
       must(
         await supabase
@@ -474,7 +480,8 @@ async function main() {
   }
   const pruned = ONLY_X ? 0 : must(await supabase.rpc("prune", { p_days: RETENTION_DAYS }), "nettoyage");
 
-  const status = failures === 0 ? "ok" : failures === sources.length ? "error" : "partial";
+  const xPaused = ONLY_X && xReadsPaused();
+  const status = xPaused ? "partial" : failures === 0 ? "ok" : failures === sources.length ? "error" : "partial";
   must(
     await supabase.from("runs").insert({
       kind: ONLY_X ? "collect_x" : "collect",
@@ -488,6 +495,11 @@ async function main() {
   console.table(report);
   console.log(`Statut : ${status}, ${failures} source(s) en erreur sur ${sources.length}.`);
   if (status === "error") process.exit(1);
+  // Le compte X connecté a été freiné ou refusé : job en rouge pour que ça se voie tout de suite
+  if (xPaused) {
+    console.error(`Compte X en pause : ${JSON.stringify(xAccountsReport())}`);
+    process.exit(1);
+  }
 }
 
 main().catch((e) => {

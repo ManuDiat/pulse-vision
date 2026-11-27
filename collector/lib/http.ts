@@ -97,7 +97,7 @@ export type FetchResult = { status: number; text: string; headers: Headers };
 /** GET (ou POST) sûr. Renvoie aussi les 304 (requêtes conditionnelles). */
 export async function safeFetch(
   url: string,
-  init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+  init: { method?: string; headers?: Record<string, string>; body?: string; retries?: number } = {},
 ): Promise<FetchResult> {
   let current = url;
   for (let redirects = 0; ; redirects++) {
@@ -113,7 +113,7 @@ export async function safeFetch(
         redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-      if ((res.status === 429 || res.status >= 500) && attempt < MAX_RETRIES) {
+      if ((res.status === 429 || res.status >= 500) && attempt < (init.retries ?? MAX_RETRIES)) {
         const retryAfter = Number(res.headers.get("retry-after"));
         const delay = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 30_000) : 2000 * 2 ** attempt;
         await res.body?.cancel();
