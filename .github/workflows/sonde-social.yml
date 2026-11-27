@@ -1,0 +1,11 @@
+name: sonde-social (test temporaire)
+on:
+  push:
+    branches: [claude/project-thread-hamvv4]
+jobs:
+  comparer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comparer jeton invite et FxTwitter
+        run: python3 -u outils/sonde/compare.py
