@@ -6,6 +6,10 @@ type Mention = {
   sources: { name: string; reliability: number; kind: string } | null;
 };
 
+/** Colonnes à lire pour afficher une carte. */
+export const CLUSTER_SELECT =
+  "id, title, title_fr, summary_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, articles(url, excerpt, mentions(discussion_url, sources(name, reliability, kind)))";
+
 export type Article = { url: string; excerpt: string | null; mentions: Mention[] };
 
 export type Cluster = {

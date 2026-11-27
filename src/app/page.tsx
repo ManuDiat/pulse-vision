@@ -2,7 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { requireAuth } from "@/lib/session";
 import { db } from "@/lib/supabase";
-import { NewsCard, type Cluster } from "@/components/NewsCard";
+import { CLUSTER_SELECT, NewsCard, type Cluster } from "@/components/NewsCard";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 
 export const dynamic = "force-dynamic";
@@ -56,9 +56,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   const since = new Date(Date.now() - PERIODS[period] * 3600_000).toISOString();
   let q = supabase
     .from("clusters")
-    .select(
-      "id, title, title_fr, summary_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, articles(url, excerpt, mentions(discussion_url, sources(name, reliability, kind)))",
-    )
+    .select(CLUSTER_SELECT)
     .gte("latest_at", since)
     .gt("source_count", 0)
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE); // un de plus pour savoir s'il y a une page suivante
