@@ -221,6 +221,11 @@ async function main() {
     const { error } = await supabase.rpc("refresh_topic_matches", { p_topic: null, p_ids: ids.slice(i, i + 500), p_days: 14 });
     if (error) console.warn(`Sujets suivis non recalculés : ${error.message}`);
   }
+  // Tendances : compte des news par semaine terminée (non bloquant)
+  {
+    const { error } = await supabase.rpc("refresh_weekly_counts", { p_recent: 2 });
+    if (error) console.warn(`Tendances non recalculées : ${error.message}`);
+  }
   const pruned = must(await supabase.rpc("prune", { p_days: RETENTION_DAYS }), "nettoyage");
 
   const status = failures === 0 ? "ok" : failures === sources.length ? "error" : "partial";

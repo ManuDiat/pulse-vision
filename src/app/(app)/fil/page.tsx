@@ -7,6 +7,8 @@ import { CollectAlerts, formatTime, getCollectStatus } from "@/components/Collec
 import { FilterSelect } from "@/components/FilterSelect";
 import { IconEmpty, IconError, IconFollow, IconNext, IconPrev } from "@/components/Icons";
 import { getTopics, topicMap } from "@/lib/topics";
+import { getSeries } from "@/lib/trends";
+import { Sparkline } from "@/components/Trends";
 import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
 
 export const dynamic = "force-dynamic";
@@ -100,10 +102,13 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     return { rows: (data ?? []) as unknown as Cluster[], error };
   };
 
-  const [{ rows, error }, { data: categories }, status] = await Promise.all([
+  // Courbe par semaine sur une page de sujet, ou à défaut de thème
+  const trend = topic ? (["topic", String(topic.id)] as const) : p.cat ? (["category", p.cat] as const) : null;
+  const [{ rows, error }, { data: categories }, status, series] = await Promise.all([
     loadClusters(),
     supabase.from("categories").select("slug, name").eq("active", true).order("position"),
     getCollectStatus(),
+    trend ? getSeries(trend[0], trend[1]) : Promise.resolve(null),
   ]);
 
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
@@ -147,6 +152,11 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
               <Link href={`/archives?sujet=${encodeURIComponent(topic.slug)}`} className="w-fit text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
                 Voir la chronologie sur 90 jours
               </Link>
+            )}
+            {series && (topic || catLabel) && (
+              <div className="mt-2">
+                <Sparkline points={series} label={topic?.name ?? catLabel ?? ""} />
+              </div>
             )}
           </div>
           {status.lastAt && <span className="text-[13px] text-subtle">Dernière collecte à {formatTime(status.lastAt)}</span>}

@@ -26,6 +26,8 @@ import {
   TriangleAlert,
   Wrench,
   type LucideIcon,
+  TrendingUp,
+  TrendingDown,
 } from "lucide-react";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
@@ -87,6 +89,8 @@ export const IconSearch = lucide(Search);
 /** Sujet suivi */
 export const IconFollow = lucide(Radar);
 export const IconDelete = lucide(Trash2);
+export const IconTrendUp = lucide(TrendingUp);
+export const IconTrendDown = lucide(TrendingDown);
 
 const CATEGORY: Record<string, LucideIcon> = {
   llm: Cpu,

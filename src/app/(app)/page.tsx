@@ -6,6 +6,8 @@ import { getTopics, topicMap, type TopicMap } from "@/lib/topics";
 import { CardText } from "@/components/CardText";
 import { IconEmpty, IconError } from "@/components/Icons";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
+import { getTrends } from "@/lib/trends";
+import { TrendsSection } from "@/components/Trends";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +60,7 @@ export default async function Briefing() {
   const prevVisit = previousVisit(Date.now(), jar.get(VISIT_LAST)?.value, jar.get(VISIT_PREV)?.value);
   const since = new Date(Date.now() - WINDOW_HOURS * 3600_000).toISOString();
 
-  const [{ data, error }, { data: categories }, status, topicList] = await Promise.all([
+  const [{ data, error }, { data: categories }, status, topicList, trends] = await Promise.all([
     supabase
       .from("clusters")
       .select(CLUSTER_SELECT)
@@ -71,8 +73,10 @@ export default async function Briefing() {
     supabase.from("categories").select("slug, name").eq("active", true).order("position"),
     getCollectStatus(),
     getTopics(),
+    getTrends(),
   ]);
   const tMap = topicMap(topicList);
+  const topicSlugs = new Map(topicList.map((t) => [String(t.id), t.slug]));
 
   const all = (data ?? []) as unknown as Cluster[];
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
@@ -109,6 +113,9 @@ export default async function Briefing() {
           Chaud en ce moment <span className="text-subtle">{hot.length}</span>
         </a>
       )}
+      <a href="#tendances" className={tocItem}>
+        Tendances de la semaine
+      </a>
       {themes.map((t) => (
         <a key={t.slug} href={`#theme-${t.slug}`} className={tocItem}>
           {t.name} <span className="text-subtle">{t.items.length}</span>
@@ -218,6 +225,8 @@ export default async function Briefing() {
             </div>
           </section>
         )}
+
+        {lead && <TrendsSection t={trends} topicSlugs={topicSlugs} id="tendances" titleClass={sectionTitle} />}
 
         {themes.length > 0 && (
           <section id="themes" aria-labelledby="h-themes" className="flex scroll-mt-24 flex-col gap-6">

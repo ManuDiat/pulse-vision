@@ -159,6 +159,8 @@ async function matchTopic(id: number, name: string): Promise<string> {
   const { data, error } = await db().rpc("refresh_topic_matches", { p_topic: id, p_ids: null, p_days: 90 });
   if (error) return `Sujet « ${name} » enregistré, mais la recherche des news a échoué : ${error.message}`;
   const n = Number(data ?? 0);
+  // Les tendances des semaines passées sont recalculées avec les nouvelles variantes (non bloquant)
+  await db().rpc("refresh_weekly_counts", { p_recent: 12 });
   return `Sujet « ${name} » enregistré : ${n} news trouvée${n > 1 ? "s" : ""} sur les 90 derniers jours.`;
 }
 
