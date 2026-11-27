@@ -27,6 +27,9 @@ import {
   Wrench,
   type LucideIcon,
   TrendingUp,
+  Milestone,
+  CalendarPlus,
+  Pencil,
   TrendingDown,
 } from "lucide-react";
 
@@ -89,6 +92,9 @@ export const IconSearch = lucide(Search);
 /** Sujet suivi */
 export const IconFollow = lucide(Radar);
 export const IconDelete = lucide(Trash2);
+export const IconMilestone = lucide(Milestone);
+export const IconKeyDate = lucide(CalendarPlus);
+export const IconEdit = lucide(Pencil);
 export const IconTrendUp = lucide(TrendingUp);
 export const IconTrendDown = lucide(TrendingDown);
 

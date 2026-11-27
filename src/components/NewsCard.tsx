@@ -3,7 +3,7 @@ import { FeedbackButtons } from "./FeedbackButtons";
 import { ScoreBars } from "./ScoreBars";
 import { isFrench } from "@/lib/lang";
 import Link from "next/link";
-import { IconChevron, IconClock, IconFollow, IconHot, IconNew, IconSources } from "./Icons";
+import { IconChevron, IconClock, IconFollow, IconHot, IconKeyDate, IconNew, IconSources } from "./Icons";
 import type { TopicMap } from "@/lib/topics";
 
 type Mention = {
@@ -223,7 +223,17 @@ export function CardFooter({ c, d, details = true }: { c: Cluster; d: Info; deta
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <ScoreBars relevance={c.relevance} popularity={c.popularity} />
-        <FeedbackButtons clusterId={c.id} verdict={c.verdict} />
+        <div className="flex flex-wrap items-center gap-2">
+          <FeedbackButtons clusterId={c.id} verdict={c.verdict} />
+          <Link
+            href={`/frise?ajout=${c.id}#ajout`}
+            title="Garder cette news dans la frise des dates clés"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-sm text-muted transition-colors hover:border-control hover:text-fg motion-reduce:transition-none"
+          >
+            <IconKeyDate size={16} />
+            Date clé
+          </Link>
+        </div>
       </div>
       {details && <SourceDetails c={c} d={d} />}
     </div>

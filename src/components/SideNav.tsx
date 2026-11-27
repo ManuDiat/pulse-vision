@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { CategoryIcon, IconAdd, IconArchive, IconFollow, IconBrand, IconInteresting, IconBriefing, IconFeed, IconSettings } from "./Icons";
+import { CategoryIcon, IconAdd, IconArchive, IconFollow, IconBrand, IconInteresting, IconMilestone, IconBriefing, IconFeed, IconSettings } from "./Icons";
 
 type Category = { slug: string; name: string };
 type Topic = { slug: string; name: string };
@@ -11,6 +11,7 @@ const MAIN = [
   { href: "/fil", label: "Fil", Icon: IconFeed },
   { href: "/archives", label: "Archives", Icon: IconArchive },
   { href: "/archives?avis=interessant", label: "Mes intéressants", Icon: IconInteresting },
+  { href: "/frise", label: "Dates clés", Icon: IconMilestone },
   { href: "/reglages", label: "Réglages", Icon: IconSettings },
 ];
 

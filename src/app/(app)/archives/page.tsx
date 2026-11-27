@@ -3,8 +3,9 @@ import { db } from "@/lib/supabase";
 import { CLUSTER_SELECT, NewsCard, type Cluster } from "@/components/NewsCard";
 import { FilterSelect } from "@/components/FilterSelect";
 import { FilLink, FilResults, FilTransition } from "@/components/FilTransition";
-import { IconArchive, IconEmpty, IconError, IconFollow, IconInteresting, IconNext, IconPrev, IconSearch } from "@/components/Icons";
+import { IconArchive, IconEmpty, IconError, IconFollow, IconInteresting, IconMilestone, IconNext, IconPrev, IconSearch } from "@/components/Icons";
 import { getTopics, topicMap } from "@/lib/topics";
+import { formatDay, getMilestones } from "@/lib/milestones";
 
 export const dynamic = "force-dynamic";
 
@@ -66,9 +67,10 @@ export default async function Archives({ searchParams }: { searchParams: Promise
     ? q.order("relevance", { ascending: false, nullsFirst: false }).order("first_at", { ascending: false })
     : q.order("first_at", { ascending: false });
 
-  const [{ data, error }, { data: categories }] = await Promise.all([
+  const [{ data, error }, { data: categories }, milestones] = await Promise.all([
     q.order("id", { ascending: false }).range((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
     supabase.from("categories").select("slug, name").eq("active", true).order("position"),
+    topic ? getMilestones(topic.id, 3) : Promise.resolve(null),
   ]);
   const rows = (data ?? []) as unknown as Cluster[];
   const hasNext = rows.length > PAGE_SIZE;
@@ -110,6 +112,32 @@ export default async function Archives({ searchParams }: { searchParams: Promise
               </Link>
             )}
           </div>
+
+          {topic && milestones && (
+            <section aria-labelledby="h-dates" className="flex flex-col gap-2 rounded-xl border border-line px-4 py-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id="h-dates" className="m-0 inline-flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wider text-muted">
+                  <IconMilestone size={16} className="text-accent" />
+                  Dates clés
+                </h2>
+                <Link href={`/frise?sujet=${encodeURIComponent(topic.slug)}`} className={`text-sm ${link}`}>
+                  {milestones.rows.length ? "Toute la frise du sujet" : "Ajouter une date clé"}
+                </Link>
+              </div>
+              {milestones.rows.length === 0 ? (
+                <p className="m-0 text-sm text-muted">Aucune pour l&apos;instant. Le bouton « Date clé » d&apos;une news l&apos;ajoute ici.</p>
+              ) : (
+                <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
+                  {milestones.rows.map((m) => (
+                    <li key={m.id} className="flex gap-3">
+                      <time dateTime={m.event_date} className="w-24 shrink-0 text-accent">{formatDay(m.event_date, { day: "numeric", month: "short", year: "numeric" })}</time>
+                      <span className="min-w-0 text-fg">{m.title}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
 
           <form action="/archives" role="search" className="flex gap-2">
             {Object.entries({ sujet: p.sujet, cat: p.cat, tri: p.tri, periode: p.periode, avis: p.avis })

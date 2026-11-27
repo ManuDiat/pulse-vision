@@ -2,6 +2,9 @@
 -- Nombre de news par semaine (lundi à dimanche, heure de Dubaï), par sujet suivi,
 -- par thème et au total. Calculé seulement pour les semaines terminées et gardé
 -- sans limite de durée, même quand les news elles-mêmes sont effacées après 90 jours.
+-- Un sujet archivé (voir 0013) garde son historique mais n'est plus compté
+alter table topics add column if not exists archived_at timestamptz;
+
 create table if not exists weekly_counts (
   week_start date not null,
   dimension text not null check (dimension in ('topic', 'category', 'total')),
@@ -74,6 +77,7 @@ begin
     from topics t
     left join cluster_topics ct on ct.topic_id = t.id
     left join clusters c on c.id = ct.cluster_id and c.first_at >= w_from and c.first_at < w_to
+    where t.archived_at is null
     group by t.id, t.name;
 
     done := done + 1;

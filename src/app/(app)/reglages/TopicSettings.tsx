@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/supabase";
 import { IconAdd, IconDelete, IconFollow } from "@/components/Icons";
-import { addTopic, deleteTopic, updateTopic } from "./actions";
+import { addTopic, deleteTopic, purgeTopic, restoreTopic, updateTopic } from "./actions";
 
 type TopicRow = {
   id: number;
@@ -12,6 +12,8 @@ type TopicRow = {
   context: string[];
   excludes: string[];
   position: number;
+  ai_key_dates?: boolean;
+  archived_at?: string | null;
 };
 
 const field = "w-full rounded-lg border border-line-strong bg-bg px-3 py-2 text-sm text-fg placeholder:text-subtle focus:border-accent";
@@ -48,6 +50,15 @@ function Fields({ t }: { t?: TopicRow }) {
         <input name="excludes" defaultValue={join(t?.excludes)} placeholder="ex. horoscope, Monet" className={field} />
         <span className={hint}>Si l&apos;un de ces mots apparaît, la news n&apos;est pas rattachée à ce sujet.</span>
       </label>
+      <label className="flex items-start gap-2.5 text-sm text-muted sm:col-span-2">
+        <input type="checkbox" name="ai_key_dates" defaultChecked={t?.ai_key_dates ?? true} className="mt-0.5 size-4 accent-[var(--color-accent)]" />
+        <span>
+          Dates clés proposées par l&apos;IA
+          <span className={`${hint} block`}>
+            Chaque lundi, l&apos;IA ajoute à la frise de ce sujet jusqu&apos;à 3 moments marquants de la semaine. Tu peux les modifier ou les retirer.
+          </span>
+        </span>
+      </label>
     </div>
   );
 }
@@ -61,7 +72,7 @@ export async function TopicSettings() {
   const supabase = db();
   const since = new Date(Date.now() - PREVIEW_HOURS * 3600_000).toISOString();
   const [{ data: topics, error }, { data: matches }] = await Promise.all([
-    supabase.from("topics").select("id, slug, name, terms, ambiguous, context, excludes, position").order("position").order("name"),
+    supabase.from("topics").select("*").order("position").order("name"),
     supabase
       .from("cluster_topics")
       .select("topic_id, matched, clusters!inner(id, title, first_at)")
@@ -69,6 +80,9 @@ export async function TopicSettings() {
       .limit(2000),
   ]);
 
+  const all = (topics ?? []) as TopicRow[];
+  const active = all.filter((t) => !t.archived_at);
+  const archived = all.filter((t) => t.archived_at);
   type Match = { topic_id: number; matched: string | null; clusters: { id: number; title: string; first_at: string } };
   const byTopic = new Map<number, Match[]>();
   for (const m of (matches ?? []) as unknown as Match[]) {
@@ -91,7 +105,7 @@ export async function TopicSettings() {
       {error && <p className="text-sm text-rose-300">Sujets indisponibles : la base n&apos;est pas encore à jour.</p>}
 
       <div className="flex flex-col gap-4">
-        {((topics ?? []) as TopicRow[]).map((t) => {
+        {active.map((t) => {
           const found = (byTopic.get(t.id) ?? []).sort((a, b) => b.clusters.first_at.localeCompare(a.clusters.first_at));
           return (
             <details key={t.id} className="group rounded-xl border border-line bg-card">
@@ -137,11 +151,37 @@ export async function TopicSettings() {
                       Retirer ce sujet
                     </button>
                   </div>
+                  <p className={hint}>
+                    Un sujet qui a des dates clés est archivé plutôt que supprimé : sa frise reste consultable.
+                  </p>
                 </form>
               </div>
             </details>
           );
         })}
+
+        {archived.length > 0 && (
+          <div className="flex flex-col gap-2 rounded-xl border border-line px-4 py-3">
+            <p className="m-0 text-xs font-semibold uppercase tracking-widest text-subtle">Sujets archivés</p>
+            {archived.map((t) => (
+              <form key={t.id} action={restoreTopic} className="flex flex-wrap items-center justify-between gap-2">
+                <input type="hidden" name="id" value={t.id} />
+                <Link href={`/frise?sujet=${encodeURIComponent(t.slug)}`} className="text-sm text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent">
+                  {t.name}
+                </Link>
+                <span className="flex flex-wrap gap-2">
+                  <button className="inline-flex min-h-9 items-center rounded-lg border border-line-strong px-3 text-sm text-fg hover:border-accent">
+                    Restaurer
+                  </button>
+                  <button formAction={purgeTopic} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm text-rose-300 hover:bg-rose-500/10">
+                    <IconDelete size={16} />
+                    Supprimer avec ses dates clés
+                  </button>
+                </span>
+              </form>
+            ))}
+          </div>
+        )}
 
         <form action={addTopic} className="flex flex-col gap-4 rounded-xl border border-dashed border-line-strong p-4">
           <p className="m-0 inline-flex items-center gap-2 font-semibold text-fg">

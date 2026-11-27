@@ -144,6 +144,7 @@ function topicFields(form: FormData) {
     context: list(form.get("context")),
     excludes: list(form.get("excludes")),
     position: int(form.get("position"), 0, 9999, 100),
+    ai_key_dates: form.get("ai_key_dates") === "on",
   };
 }
 
@@ -192,6 +193,39 @@ export async function updateTopic(form: FormData) {
 
 export async function deleteTopic(form: FormData) {
   await requireAuth();
-  const { error } = await db().from("topics").delete().eq("id", int(form.get("id"), 1, 2 ** 31 - 1, 0));
+  const id = int(form.get("id"), 1, 2 ** 31 - 1, 0);
+  const supabase = db();
+  // Un sujet qui a des dates clés est archivé : sa frise reste consultable, il ne reçoit plus de news
+  const { count } = await supabase
+    .from("topic_milestones")
+    .select("id", { count: "exact", head: true })
+    .eq("topic_id", id)
+    .is("removed_at", null);
+  if (count) {
+    const { error } = await supabase.from("topics").update({ archived_at: new Date().toISOString() }).eq("id", id);
+    if (!error) await supabase.from("cluster_topics").delete().eq("topic_id", id);
+    done(
+      error
+        ? `Erreur : ${error.message}`
+        : `Sujet archivé : ses ${count} date${count > 1 ? "s" : ""} clé${count > 1 ? "s" : ""} restent dans la frise. Tu peux le restaurer plus bas.`,
+    );
+  }
+  const { error } = await supabase.from("topics").delete().eq("id", id);
   done(error ? `Erreur : ${error.message}` : "Sujet retiré. Les news restent dans le fil, tes votes sont conservés.");
+}
+
+export async function restoreTopic(form: FormData) {
+  await requireAuth();
+  const id = int(form.get("id"), 1, 2 ** 31 - 1, 0);
+  const { data, error } = await db().from("topics").update({ archived_at: null }).eq("id", id).select("name").single();
+  if (error || !data) done(`Erreur : ${error?.message ?? "sujet introuvable"}`);
+  done(await matchTopic(id, data.name));
+}
+
+/** Suppression définitive d'un sujet archivé, avec sa frise. */
+export async function purgeTopic(form: FormData) {
+  await requireAuth();
+  const id = int(form.get("id"), 1, 2 ** 31 - 1, 0);
+  const { error } = await db().from("topics").delete().eq("id", id).not("archived_at", "is", null);
+  done(error ? `Erreur : ${error.message}` : "Sujet et dates clés supprimés définitivement.");
 }
