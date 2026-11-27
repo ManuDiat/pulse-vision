@@ -15,30 +15,36 @@ export function FeedbackButtons({ clusterId, verdict }: { clusterId: number; ver
         const res = await setFeedback(clusterId, v);
         if (!res.ok) setError(res.error ?? "Échec");
       } catch {
-        setError("Session expirée, reconnecte-toi");
+        setError("Avis non enregistré, réessaie");
       }
     });
 
-  const base = "min-h-9 rounded-lg border px-3 text-[13px] transition disabled:opacity-50";
+  const btn = (active: boolean, tone: "yes" | "no") =>
+    `inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-sm transition-colors motion-reduce:transition-none disabled:opacity-50 ${
+      active
+        ? tone === "yes"
+          ? "border-fresh/50 bg-fresh-soft font-semibold text-fresh"
+          : "border-control bg-raised font-semibold text-fg"
+        : "border-line-strong text-muted hover:border-control hover:text-fg"
+    }`;
+  const check = (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5">
+      <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
   return (
-    <div className="flex items-center gap-2">
-      {error && <span className="text-xs text-rose-400">{error}</span>}
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() => click(1)}
-        aria-pressed={current === 1}
-        className={`${base} ${current === 1 ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200" : "border-line-strong bg-card text-fg hover:border-subtle"}`}
-      >
+    <div className="flex flex-wrap items-center gap-2">
+      {error && (
+        <span role="alert" className="text-sm text-rose-300">
+          {error}
+        </span>
+      )}
+      <button type="button" disabled={pending} onClick={() => click(1)} aria-pressed={current === 1} className={btn(current === 1, "yes")}>
+        {current === 1 && check}
         Intéressant
       </button>
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() => click(-1)}
-        aria-pressed={current === -1}
-        className={`${base} ${current === -1 ? "border-rose-400/60 bg-rose-400/15 text-rose-200" : "border-line-strong bg-card text-muted hover:border-subtle"}`}
-      >
+      <button type="button" disabled={pending} onClick={() => click(-1)} aria-pressed={current === -1} className={btn(current === -1, "no")}>
+        {current === -1 && check}
         Pas pour moi
       </button>
     </div>

@@ -1,5 +1,7 @@
 import { CardText } from "./CardText";
 import { FeedbackButtons } from "./FeedbackButtons";
+import { ScoreBars } from "./ScoreBars";
+import { isFrench } from "@/lib/lang";
 
 type Mention = {
   discussion_url: string | null;
@@ -8,9 +10,9 @@ type Mention = {
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, articles(url, excerpt, mentions(discussion_url, sources(name, reliability, kind)))";
+  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind)))";
 
-export type Article = { url: string; excerpt: string | null; mentions: Mention[] };
+export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[] };
 
 export type Cluster = {
   id: number;
@@ -32,14 +34,15 @@ export type Cluster = {
 
 const safeHref = (u: string | null | undefined) => (u && /^https?:\/\//i.test(u) ? u : undefined);
 
-/** Extrait d'origine : le premier non vide parmi les articles, raccourci. */
-function excerptOf(articles: Article[]): string | null {
-  const raw = articles.map((a) => a.excerpt?.trim()).find((e) => e && e.length > 20);
-  if (!raw) return null;
-  return raw.length > 320 ? `${raw.slice(0, 320).replace(/\s+\S*$/, "")}…` : raw;
+/** Extrait nettoyé : sans le titre répété en tête, raccourci. */
+function cleanExcerpt(excerpt: string | null | undefined, title: string): string | null {
+  let e = excerpt?.trim() ?? "";
+  if (e.toLowerCase().startsWith(title.trim().toLowerCase())) e = e.slice(title.trim().length).replace(/^[\s:.\-–—]+/, "");
+  if (e.length < 20) return null;
+  return e.length > 320 ? `${e.slice(0, 320).replace(/\s+\S*$/, "")}…` : e;
 }
 
-function ago(iso: string): string {
+export function ago(iso: string): string {
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
   if (min < 60) return `${Math.max(min, 1)} min`;
   const h = Math.round(min / 60);
@@ -50,126 +53,161 @@ function ago(iso: string): string {
 const TRENDING_KINDS = new Set(["github", "hf_models"]);
 
 const RELIABILITY = ["", "Très peu fiable", "Peu fiable", "Moyenne", "Fiable", "Très fiable"];
-const RELIABILITY_COLOR = ["", "text-rose-400", "text-orange-400", "text-yellow-300", "text-emerald-400", "text-emerald-300"];
+const RELIABILITY_COLOR = ["", "text-rose-300", "text-orange-300", "text-yellow-200", "text-emerald-300", "text-emerald-200"];
 
 /** Chaud : repris par au moins 3 sources, sujet apparu il y a moins de 24 h. */
 const HOT_SOURCES = 3;
 const HOT_HOURS = 24;
+/** En dessous, une publication plus récente n'est pas comptée comme une reprise. */
+const RELAY_MIN_MS = 3600_000;
 
 type SourceLink = { name: string; url: string; reliability: number; discussion: string | null };
 
-/** Ce qu'on affiche d'un sujet, partagé entre le fil et le Briefing. */
+/**
+ * Ce qu'on affiche d'un sujet, partagé entre le fil et le Briefing.
+ * L'article principal est le premier enregistré : il fournit le lien, la source principale,
+ * l'extrait et la langue d'origine.
+ */
 export function describe(c: Cluster) {
-  const main = c.articles[0];
-  // Une entrée par source, avec le lien de l'article qu'elle a publié
+  const articles = [...c.articles].sort((a, b) => a.id - b.id);
+  const main = articles[0];
   const bySource = new Map<string, SourceLink>();
-  for (const a of c.articles) {
+  for (const a of articles) {
     for (const m of a.mentions) {
       if (!m.sources || bySource.has(m.sources.name)) continue;
       bySource.set(m.sources.name, { name: m.sources.name, url: a.url, reliability: m.sources.reliability, discussion: m.discussion_url });
     }
   }
-  const sources = [...bySource.values()].sort((x, y) => y.reliability - x.reliability);
-  // Uniquement vu dans les tendances GitHub / Hugging Face : on date l'entrée en tendance
-  const kinds = c.articles.flatMap((a) => a.mentions.map((m) => m.sources?.kind));
-  const trendingOnly = kinds.length > 0 && kinds.every((k) => k && TRENDING_KINDS.has(k));
-  const published = c.published_at ?? c.first_seen_at;
-  const when = trendingOnly
-    ? `En tendance depuis ${ago(c.first_seen_at)}`
-    : Math.abs(new Date(c.latest_at).getTime() - new Date(published).getTime()) > 3600_000
-      ? `Dernière reprise il y a ${ago(c.latest_at)}`
-      : `Publié il y a ${ago(published)}`;
-  const hot = c.source_count >= HOT_SOURCES && Date.now() - new Date(published).getTime() < HOT_HOURS * 3600_000;
-  const names = sources.map((x) => x.name);
-  const sourceLine = names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ");
-  return { href: safeHref(main?.url), excerpt: excerptOf(c.articles), sources, when, hot, sourceLine };
+  const sources = [...bySource.values()];
+  const mainSource = main?.mentions.find((m) => m.sources)?.sources?.name ?? sources[0]?.name ?? null;
+  const others = sources.length - (mainSource ? 1 : 0);
+
+  const kinds = articles.flatMap((a) => a.mentions.map((m) => m.sources?.kind));
+  const trending = kinds.length > 0 && kinds.every((k) => k && TRENDING_KINDS.has(k));
+  const firstAt = c.published_at ?? c.first_seen_at;
+  const relayed = new Date(c.latest_at).getTime() - new Date(firstAt).getTime() > RELAY_MIN_MS;
+  const hot = c.source_count >= HOT_SOURCES && Date.now() - new Date(firstAt).getTime() < HOT_HOURS * 3600_000;
+  const excerpt = cleanExcerpt(main?.excerpt, c.title) ?? cleanExcerpt(articles.find((a) => cleanExcerpt(a.excerpt, a.title))?.excerpt, c.title);
+
+  return {
+    href: safeHref(main?.url),
+    excerpt,
+    originalIsFrench: isFrench(c.title),
+    sources: [...sources].sort((x, y) => y.reliability - x.reliability),
+    mainSource,
+    others,
+    hot,
+    // Chronologie : toujours la première apparition, et la dernière reprise si elle existe
+    first: trending
+      ? `En tendance depuis ${ago(c.first_seen_at)}`
+      : c.published_at
+        ? `Publié il y a ${ago(c.published_at)}`
+        : `Repéré il y a ${ago(c.first_seen_at)}`,
+    relay: !trending && relayed ? `repris il y a ${ago(c.latest_at)}` : null,
+  };
 }
 
-export function Badges({ hot, isNew }: { hot: boolean; isNew?: boolean }) {
+type Info = ReturnType<typeof describe>;
+
+/** Ligne d'infos, toujours dans le même ordre : thème · chronologie · sources · état. */
+export function MetaLine({ d, category, isNew }: { d: Info; category?: string | null; isNew?: boolean }) {
   return (
-    <>
-      {hot && (
-        <span className="rounded-full bg-accent-soft px-2.5 py-0.5 font-semibold text-accent-fg" title="Reprise par au moins 3 sources en moins de 24 h">
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted">
+      {category && <span className="font-semibold text-accent">{category}</span>}
+      <span className="whitespace-nowrap">
+        {d.first}
+        {d.relay && <span className="text-subtle"> · {d.relay}</span>}
+      </span>
+      {d.mainSource && (
+        <span>
+          {d.mainSource}
+          {d.others > 0 && <span className="text-subtle"> +{d.others}</span>}
+        </span>
+      )}
+      {d.hot && (
+        <span className="rounded-full bg-accent-soft px-2 py-px text-xs font-semibold text-accent-fg" title="Reprise par au moins 3 sources en moins de 24 h">
           Chaud
         </span>
       )}
-      {isNew && <span className="rounded-full bg-fresh-soft px-2.5 py-0.5 font-semibold text-fresh">Nouveau</span>}
-    </>
+      {isNew && <span className="text-xs font-semibold text-fresh">Nouveau</span>}
+    </div>
   );
 }
 
-/** Ligne d'infos : badges puis éléments séparés par des points. */
-export function MetaLine({ hot, isNew, parts }: { hot: boolean; isNew?: boolean; parts: (React.ReactNode | null | undefined | false)[] }) {
-  const items = parts.filter(Boolean);
+/** Panneau repliable : toutes les sources (avec leur fiabilité), discussions et dates. */
+export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
+  const discussions = d.sources.filter((s) => safeHref(s.discussion));
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleString("fr-FR", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
-      <Badges hot={hot} isNew={isNew} />
-      {items.map((x, i) => (
-        <span key={i} className="flex items-center gap-x-2">
-          {i > 0 && <span aria-hidden="true">·</span>}
-          {x}
-        </span>
-      ))}
-    </div>
+    <details className="group text-sm">
+      <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-md text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+        {d.sources.length > 1 ? `${d.sources.length} sources` : "Source"} et détails
+        <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 transition-transform group-open:rotate-180 motion-reduce:transition-none">
+          <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </summary>
+      <div className="mt-3 grid gap-4 rounded-xl border border-line bg-bg/60 p-4 sm:grid-cols-2">
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {d.sources.map((s) => (
+            <li key={s.name} className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <a href={safeHref(s.url)} target="_blank" rel="noreferrer noopener" className="text-fg underline-offset-4 hover:underline">
+                {s.name}
+              </a>
+              {s.reliability > 0 && <span className={`text-xs ${RELIABILITY_COLOR[s.reliability]}`}>{RELIABILITY[s.reliability]}</span>}
+            </li>
+          ))}
+          {discussions.slice(0, 3).map((s) => (
+            <li key={`d-${s.name}`}>
+              <a href={safeHref(s.discussion)} target="_blank" rel="noreferrer noopener" className="text-muted underline-offset-4 hover:text-fg hover:underline">
+                Discussion sur {s.name}
+              </a>
+            </li>
+          ))}
+        </ul>
+        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-muted">
+          {c.published_at && (
+            <>
+              <dt>Publié</dt>
+              <dd className="m-0 text-fg"><time dateTime={c.published_at}>{fmt(c.published_at)}</time></dd>
+            </>
+          )}
+          <dt>Repéré</dt>
+          <dd className="m-0 text-fg"><time dateTime={c.first_seen_at}>{fmt(c.first_seen_at)}</time></dd>
+          <dt>Dernière reprise</dt>
+          <dd className="m-0 text-fg"><time dateTime={c.latest_at}>{fmt(c.latest_at)}</time></dd>
+          <dt>Pertinence</dt>
+          <dd className="m-0 text-fg">{c.relevance ?? "non évaluée"}{c.relevance !== null && "/100, pour toi"}</dd>
+          <dt>Popularité</dt>
+          <dd className="m-0 text-fg">{c.popularity}/100, sources et votes</dd>
+        </dl>
+      </div>
+    </details>
   );
 }
 
 export function NewsCard({ c, categoryName, isNew }: { c: Cluster; categoryName?: string; isNew?: boolean }) {
   const d = describe(c);
-  const discussions = d.sources.filter((s) => safeHref(s.discussion));
-
   return (
-    <article className="border-b border-line py-6">
+    <article className="border-b border-line py-7">
       <CardText
         href={d.href}
         title={c.title}
         excerpt={d.excerpt}
         titleFr={c.title_fr}
         summaryFr={c.summary_fr}
+        originalIsFrench={d.originalIsFrench}
         why={c.why_fr}
-        whyOnlyInFr
-        meta={
-          <MetaLine
-            hot={d.hot}
-            isNew={isNew}
-            parts={[
-              categoryName && <span className="font-semibold text-accent">{categoryName}</span>,
-              d.when,
-              d.sourceLine,
-              !c.scored_at && <span className="italic text-subtle">résumé en attente</span>,
-            ]}
-          />
-        }
+        whyMode="fr"
+        meta={<MetaLine d={d} category={categoryName} isNew={isNew} />}
       >
-        <span>
-          Pertinence <strong className="font-semibold text-fg tabular-nums">{c.relevance ?? "–"}</strong>
-        </span>
-        <span>
-          Popularité <strong className="font-semibold text-fg tabular-nums">{c.popularity}</strong>
-        </span>
-        <details className="group">
-          <summary className="flex min-h-9 cursor-pointer list-none items-center text-muted hover:text-fg">Sources et détails</summary>
-          <ul className="mt-2 space-y-1.5 text-[13px]">
-            {d.sources.map((s) => (
-              <li key={s.name} className="flex flex-wrap gap-x-2">
-                <a href={safeHref(s.url)} target="_blank" rel="noreferrer noopener" className="text-fg hover:text-accent-fg">
-                  {s.name}
-                </a>
-                {s.reliability > 0 && <span className={RELIABILITY_COLOR[s.reliability]}>{RELIABILITY[s.reliability]}</span>}
-              </li>
-            ))}
-            {discussions.slice(0, 3).map((s) => (
-              <li key={`d-${s.name}`}>
-                <a href={safeHref(s.discussion)} target="_blank" rel="noreferrer noopener" className="text-muted hover:text-fg">
-                  Discussion sur {s.name}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </details>
-        <span className="ml-auto">
-          <FeedbackButtons clusterId={c.id} verdict={c.verdict} />
-        </span>
+        <div className="flex flex-col gap-3">
+          <ScoreBars relevance={c.relevance} popularity={c.popularity} />
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <SourceDetails c={c} d={d} />
+            <FeedbackButtons clusterId={c.id} verdict={c.verdict} />
+          </div>
+        </div>
       </CardText>
     </article>
   );

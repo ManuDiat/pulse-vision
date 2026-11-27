@@ -14,6 +14,7 @@ const PERIOD_LABELS: Record<Period, string> = { "1h": "Dernière heure", "6h": "
 const PERIODS = { "1h": 1, "6h": 6, "24h": 24, "72h": 72 } as const;
 const DEFAULT_PERIOD: Period = "6h";
 const PAGE_SIZE = 40;
+const MAX_AGE_HOURS = 72;
 type Sort = keyof typeof SORTS;
 type Period = keyof typeof PERIODS;
 type Params = { cat?: string; tri?: string; periode?: string; masquer?: string; vus?: string; page?: string };
@@ -53,10 +54,12 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const hideSeen = p.vus === "non" && prevIso !== null;
 
   const since = new Date(Date.now() - PERIODS[period] * 3600_000).toISOString();
+  const maxAge = new Date(Date.now() - MAX_AGE_HOURS * 3600_000).toISOString();
   // Filtres communs à toutes les requêtes du fil
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const filtered = <Q extends { gte: any; gt: any; eq: any; or: any }>(q: Q): Q => {
-    let r = q.gte("latest_at", since).gt("source_count", 0);
+    // Fenêtre sur la dernière activité, mais jamais un sujet apparu il y a plus de 72 h
+    let r = q.gte("latest_at", since).gte("first_at", maxAge).gt("source_count", 0);
     if (p.cat) r = r.eq("category", p.cat);
     if (hideDisliked) r = r.or("verdict.is.null,verdict.eq.1");
     if (hideSeen) r = r.gt("first_seen_at", prevIso);
