@@ -1,6 +1,8 @@
 // Envoie les notes et résumés d'un lot. La base valide chaque entrée et refuse
 // tout id qui n'appartient pas au lot réservé par pending.
 // Usage : npm run apply -- [fichier_resultats] [fichier_lot]
+// Plusieurs fichiers de résultats (notation en parallèle) : les séparer par des virgules,
+// ex. npm run apply -- ai-results-1.json,ai-results-2.json ai-pending.json
 import { readFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
 
@@ -12,7 +14,7 @@ type Result = {
   category: string | null;
   relevance: number;
   title_fr: string;
-  summary_fr: string;
+  summary_fr?: string | null;
   why_fr?: string | null;
   reason?: string;
   kind?: string | null;
@@ -22,7 +24,7 @@ type Result = {
 const KINDS = new Set(["annonce", "etude", "outil", "depot", "opinion", "tutoriel", "autre"]);
 const HIDES = new Set(["promo", "spam", "vide"]);
 
-function validate(raw: unknown, allowed: Set<number>, candidates: Map<number, Set<number>>): Result[] {
+function validate(raw: unknown, allowed: Set<number>, candidates: Map<number, Set<number>>, light: Set<number>): Result[] {
   if (!Array.isArray(raw)) throw new Error("ai-results.json doit contenir un tableau JSON.");
   const errors: string[] = [];
   raw.forEach((r, i) => {
@@ -32,7 +34,10 @@ function validate(raw: unknown, allowed: Set<number>, candidates: Map<number, Se
     if (!Number.isInteger(o.id) || !allowed.has(o.id as number)) errors.push(`${where} : id ${String(o.id)} absent du lot`);
     if (typeof o.relevance !== "number" || o.relevance < 0 || o.relevance > 100) errors.push(`${where} : relevance invalide`);
     if (typeof o.title_fr !== "string" || !o.title_fr.trim() || o.title_fr.length > 300) errors.push(`${where} : title_fr invalide`);
-    if (typeof o.summary_fr !== "string" || !o.summary_fr.trim() || o.summary_fr.length > 2000) errors.push(`${where} : summary_fr invalide`);
+    // Post X seul (light) : résumé facultatif
+    const optional = light.has(o.id as number) && (o.summary_fr === undefined || o.summary_fr === null);
+    if (!optional && (typeof o.summary_fr !== "string" || !o.summary_fr.trim() || o.summary_fr.length > 2000))
+      errors.push(`${where} : summary_fr invalide`);
     if (o.why_fr !== undefined && o.why_fr !== null && (typeof o.why_fr !== "string" || o.why_fr.length > 400))
       errors.push(`${where} : why_fr invalide`);
     if (o.category !== null && typeof o.category !== "string") errors.push(`${where} : category invalide`);
@@ -51,10 +56,21 @@ async function main() {
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
   const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as {
     batch_id: string;
-    items: { id: number; candidates?: { id: number }[] }[];
+    items: { id: number; light?: boolean; candidates?: { id: number }[] }[];
   };
   const candidates = new Map(pending.items.map((i) => [i.id, new Set((i.candidates ?? []).map((c) => c.id))]));
-  const results = validate(JSON.parse(readFileSync(resultsFile, "utf8")), new Set(pending.items.map((i) => i.id)), candidates);
+  const light = new Set(pending.items.filter((i) => i.light).map((i) => i.id));
+  const raw = resultsFile.split(",").flatMap((f) => {
+    const part = JSON.parse(readFileSync(f.trim(), "utf8")) as unknown;
+    if (!Array.isArray(part)) throw new Error(`${f} doit contenir un tableau JSON.`);
+    return part;
+  });
+  const seen = new Set<number>();
+  for (const r of raw as { id?: number }[]) {
+    if (typeof r?.id === "number" && seen.has(r.id)) throw new Error(`id ${r.id} présent deux fois dans les résultats.`);
+    if (typeof r?.id === "number") seen.add(r.id);
+  }
+  const results = validate(raw, new Set(pending.items.map((i) => i.id)), candidates, light);
 
   const res = must(
     await publicDb().rpc("scoring_apply", { p_token: token, p_batch: pending.batch_id, p_results: results }),

@@ -6,6 +6,7 @@
     "collect": "tsx collect.ts",
     "pending": "tsx ai/pending.ts",
     "apply": "tsx ai/apply.ts",
+    "split": "tsx ai/split.ts",
     "weekly": "tsx ai/weekly.ts"
   },
   "dependencies": {
