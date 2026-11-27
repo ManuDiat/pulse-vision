@@ -1,0 +1,33 @@
+name: sonde-social (test temporaire)
+on:
+  push:
+    branches: [claude/project-thread-hamvv4]
+jobs:
+  sonde:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sonder
+        run: |
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
+          t(){ echo "===== $1"; code=$(curl -sL -m 20 -A "$UA" -o out.txt -w '%{http_code} %{size_download}' "$1"); echo "HTTP $code"; head -c 600 out.txt | tr '\n' ' '; echo; echo; }
+          t 'https://api.fxtwitter.com/OpenAI'
+          t 'https://api.fxtwitter.com/OpenAI/status/1859322474591633738'
+          t 'https://api.fxtwitter.com/2/profile/OpenAI/statuses'
+          t 'https://api.vxtwitter.com/OpenAI/status/1859322474591633738'
+          t 'https://cdn.syndication.twimg.com/tweet-result?id=1859322474591633738&token=4'
+          t 'https://syndication.twitter.com/srv/timeline-profile/screen-name/OpenAI'
+          t 'https://xcancel.com/OpenAI/rss'
+          t 'https://nitter.net/OpenAI/rss'
+          t 'https://nitter.poast.org/OpenAI/rss'
+          t 'https://nitter.privacydev.net/OpenAI/rss'
+          t 'https://rsshub.app/twitter/user/OpenAI'
+          t 'https://www.reddit.com/r/LocalLLaMA/top.json?t=day&limit=3'
+          t 'https://old.reddit.com/r/LocalLLaMA/top.json?t=day&limit=3'
+          t 'https://www.reddit.com/r/LocalLLaMA/.rss'
+          t 'https://old.reddit.com/r/LocalLLaMA/top/.rss?t=day'
+          t 'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=LocalLLaMA&limit=3&sort=desc'
+          t 'https://api.pullpush.io/reddit/search/submission/?subreddit=LocalLLaMA&size=3'
+          t 'https://redlib.catsarch.com/r/LocalLLaMA'
+          t 'https://safereddit.com/r/LocalLLaMA'
+          t 'https://rsshub.app/reddit/subreddit/LocalLLaMA'
+          t 'https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=openai&limit=3'
