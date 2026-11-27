@@ -1,0 +1,251 @@
+// Un « fetcher » par type de source. Chacun renvoie une liste d'items bruts.
+import Parser from "rss-parser";
+import { stripHtml } from "./text";
+
+export type Source = {
+  id: number;
+  name: string;
+  kind: "rss" | "arxiv" | "hn" | "reddit" | "github" | "hf_models" | "hf_papers";
+  url: string;
+  config: Record<string, unknown>;
+  reliability: number;
+  default_category: string | null;
+  needs_ai_filter: boolean;
+};
+
+export type RawItem = {
+  url: string;
+  title: string;
+  excerpt?: string | null;
+  author?: string | null;
+  published_at?: string | null;
+  points?: number;
+  comments?: number;
+  discussion_url?: string | null;
+};
+
+const UA = "PulseVision/0.1 (agrégateur de veille IA personnel)";
+const parser = new Parser({ timeout: 20000, headers: { "User-Agent": UA } });
+
+async function getJson<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(url, {
+    headers: { "User-Agent": UA, Accept: "application/json", ...headers },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} sur ${url}`);
+  return (await res.json()) as T;
+}
+
+function iso(d: string | number | undefined | null): string | null {
+  if (d === undefined || d === null || d === "") return null;
+  const date = typeof d === "number" ? new Date(d * 1000) : new Date(d);
+  return isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+const MAX_AGE_DAYS = 10;
+function recentEnough(published: string | null): boolean {
+  if (!published) return true;
+  return Date.now() - new Date(published).getTime() < MAX_AGE_DAYS * 86400_000;
+}
+
+async function fetchRss(src: Source): Promise<RawItem[]> {
+  const feed = await parser.parseURL(src.url);
+  return feed.items
+    .filter((it) => it.link && it.title)
+    .map((it) => ({
+      url: it.link!,
+      title: it.title!.trim(),
+      excerpt: stripHtml(it.contentSnippet || it.summary || it.content),
+      author: (it.creator as string | undefined) || (it.author as string | undefined) || null,
+      published_at: iso(it.isoDate || it.pubDate),
+    }))
+    .filter((it) => recentEnough(it.published_at))
+    .slice(0, Number(src.config.max ?? 30));
+}
+
+async function fetchArxiv(src: Source): Promise<RawItem[]> {
+  const max = Number(src.config.max ?? 20);
+  const url =
+    `https://export.arxiv.org/api/query?search_query=cat:${encodeURIComponent(src.url)}` +
+    `&sortBy=submittedDate&sortOrder=descending&max_results=${max}`;
+  const feed = await parser.parseURL(url);
+  return feed.items
+    .filter((it) => it.link && it.title)
+    .map((it) => ({
+      url: it.link!,
+      title: it.title!.replace(/\s+/g, " ").trim(),
+      excerpt: stripHtml(it.summary || it.contentSnippet || it.content),
+      author: (it.author as string | undefined) || null,
+      published_at: iso(it.isoDate || it.pubDate),
+    }));
+}
+
+type HnHit = {
+  objectID: string;
+  title: string;
+  url: string | null;
+  author: string;
+  points: number;
+  num_comments: number;
+  created_at_i: number;
+};
+
+async function fetchHn(src: Source): Promise<RawItem[]> {
+  let url: string;
+  if (src.url === "front_page") {
+    url = "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=60";
+  } else {
+    const min = Number(src.config.min_points ?? 50);
+    const since = Math.floor(Date.now() / 1000) - 2 * 86400;
+    url =
+      `https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=200` +
+      `&numericFilters=points>${min},created_at_i>${since}`;
+  }
+  const data = await getJson<{ hits: HnHit[] }>(url);
+  return data.hits.map((h) => ({
+    url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
+    title: h.title,
+    author: h.author,
+    points: h.points ?? 0,
+    comments: h.num_comments ?? 0,
+    published_at: iso(h.created_at_i),
+    discussion_url: `https://news.ycombinator.com/item?id=${h.objectID}`,
+  }));
+}
+
+type RedditListing = {
+  data: {
+    children: {
+      data: {
+        title: string;
+        url: string;
+        permalink: string;
+        author: string;
+        score: number;
+        num_comments: number;
+        created_utc: number;
+        selftext?: string;
+        stickied: boolean;
+        is_self: boolean;
+      };
+    }[];
+  };
+};
+
+async function fetchReddit(src: Source): Promise<RawItem[]> {
+  const data = await getJson<RedditListing>(
+    `https://www.reddit.com/r/${encodeURIComponent(src.url)}/top.json?t=day&limit=30`,
+  );
+  return data.data.children
+    .map((c) => c.data)
+    .filter((p) => !p.stickied)
+    .map((p) => {
+      const discussion = `https://www.reddit.com${p.permalink}`;
+      return {
+        url: p.is_self ? discussion : p.url,
+        title: p.title,
+        excerpt: stripHtml(p.selftext, 400),
+        author: p.author,
+        points: p.score ?? 0,
+        comments: p.num_comments ?? 0,
+        published_at: iso(p.created_utc),
+        discussion_url: discussion,
+      };
+    });
+}
+
+type GhSearch = {
+  items: {
+    html_url: string;
+    full_name: string;
+    description: string | null;
+    stargazers_count: number;
+    forks_count: number;
+    created_at: string;
+    owner: { login: string };
+  }[];
+};
+
+async function fetchGithub(src: Source): Promise<RawItem[]> {
+  const since = new Date(Date.now() - 14 * 86400_000).toISOString().slice(0, 10);
+  const q = encodeURIComponent(`topic:${src.url} created:>${since} stars:>30`);
+  const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
+  if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  const data = await getJson<GhSearch>(
+    `https://api.github.com/search/repositories?q=${q}&sort=stars&order=desc&per_page=15`,
+    headers,
+  );
+  return data.items.map((r) => ({
+    url: r.html_url,
+    title: r.description ? `${r.full_name} : ${r.description}` : r.full_name,
+    excerpt: r.description,
+    author: r.owner.login,
+    points: r.stargazers_count,
+    comments: r.forks_count,
+    published_at: iso(r.created_at),
+  }));
+}
+
+type HfModel = {
+  id: string;
+  likes?: number;
+  downloads?: number;
+  trendingScore?: number;
+  createdAt?: string;
+  pipeline_tag?: string;
+};
+
+async function fetchHfModels(src: Source): Promise<RawItem[]> {
+  const limit = Number(src.config.limit ?? 20);
+  const data = await getJson<HfModel[]>(
+    `https://huggingface.co/api/models?sort=trendingScore&direction=-1&limit=${limit}`,
+  );
+  return data.map((m) => ({
+    url: `https://huggingface.co/${m.id}`,
+    title: `Modèle ${m.id}${m.pipeline_tag ? ` (${m.pipeline_tag})` : ""} en tendance sur Hugging Face`,
+    excerpt: `${m.likes ?? 0} likes, ${m.downloads ?? 0} téléchargements.`,
+    author: m.id.split("/")[0],
+    points: m.likes ?? 0,
+    comments: 0,
+    published_at: iso(m.createdAt),
+  }));
+}
+
+type HfPaper = {
+  paper: { id: string; title: string; summary?: string; upvotes?: number; publishedAt?: string };
+  numComments?: number;
+  publishedAt?: string;
+};
+
+async function fetchHfPapers(): Promise<RawItem[]> {
+  const data = await getJson<HfPaper[]>("https://huggingface.co/api/daily_papers?limit=50");
+  return data.map((p) => ({
+    // On pointe vers arXiv pour fusionner avec la source arXiv quand c'est le même papier
+    url: `https://arxiv.org/abs/${p.paper.id}`,
+    title: p.paper.title.replace(/\s+/g, " ").trim(),
+    excerpt: stripHtml(p.paper.summary, 600),
+    points: p.paper.upvotes ?? 0,
+    comments: p.numComments ?? 0,
+    published_at: iso(p.publishedAt || p.paper.publishedAt),
+    discussion_url: `https://huggingface.co/papers/${p.paper.id}`,
+  }));
+}
+
+export async function fetchSource(src: Source): Promise<RawItem[]> {
+  switch (src.kind) {
+    case "rss":
+      return fetchRss(src);
+    case "arxiv":
+      return fetchArxiv(src);
+    case "hn":
+      return fetchHn(src);
+    case "reddit":
+      return fetchReddit(src);
+    case "github":
+      return fetchGithub(src);
+    case "hf_models":
+      return fetchHfModels(src);
+    case "hf_papers":
+      return fetchHfPapers();
+  }
+}

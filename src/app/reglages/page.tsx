@@ -1,0 +1,139 @@
+import { db } from "@/lib/supabase";
+import {
+  addCategory,
+  addSource,
+  deleteCategory,
+  deleteSource,
+  updateCategory,
+  updateSource,
+} from "./actions";
+
+export const dynamic = "force-dynamic";
+
+const KIND_LABELS: Record<string, string> = {
+  rss: "Flux RSS / Atom (URL du flux)",
+  arxiv: "arXiv (catégorie, ex. cs.CV)",
+  hn: "Hacker News (front_page ou recent)",
+  reddit: "Reddit (nom du subreddit)",
+  github: "GitHub (sujet, ex. llm)",
+  hf_models: "Hugging Face modèles (trending)",
+  hf_papers: "Hugging Face Daily Papers (daily)",
+};
+
+const input = "rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-sm outline-none focus:border-violet-500";
+const btn = "rounded-md border border-neutral-700 px-2 py-1 text-xs hover:border-neutral-500";
+const danger = "rounded-md px-2 py-1 text-xs text-rose-400 hover:bg-rose-500/10";
+
+export default async function Reglages() {
+  const supabase = db();
+  const [{ data: categories }, { data: sources }] = await Promise.all([
+    supabase.from("categories").select("*").order("position"),
+    supabase.from("sources").select("*").order("kind").order("name"),
+  ]);
+
+  const catOptions = () => (
+    <>
+      <option value="">(aucune)</option>
+      {(categories ?? []).map((c) => (
+        <option key={c.slug} value={c.slug}>
+          {c.name}
+        </option>
+      ))}
+    </>
+  );
+
+  return (
+    <div className="space-y-10">
+      <section>
+        <h1 className="mb-1 text-xl font-semibold">Catégories</h1>
+        <p className="mb-4 text-sm text-neutral-500">
+          La description aide la notation IA à bien classer les news.
+        </p>
+        <div className="space-y-2">
+          {(categories ?? []).map((c) => (
+            <form key={c.id} action={updateCategory} className="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="id" value={c.id} />
+              <input name="position" defaultValue={c.position} className={`${input} w-14`} title="Ordre" />
+              <input name="name" defaultValue={c.name} className={`${input} w-56`} />
+              <input name="description" defaultValue={c.description ?? ""} className={`${input} min-w-0 flex-1`} />
+              <label className="flex items-center gap-1 text-xs text-neutral-400">
+                <input type="checkbox" name="active" defaultChecked={c.active} /> active
+              </label>
+              <button className={btn}>Enregistrer</button>
+              <button formAction={deleteCategory} className={danger}>Supprimer</button>
+            </form>
+          ))}
+          <form action={addCategory} className="flex flex-wrap items-center gap-2 border-t border-neutral-900 pt-3">
+            <input name="position" defaultValue={100} className={`${input} w-14`} />
+            <input name="name" placeholder="Nouvelle catégorie" className={`${input} w-56`} required />
+            <input name="description" placeholder="Description" className={`${input} min-w-0 flex-1`} />
+            <button className={btn}>Ajouter</button>
+          </form>
+        </div>
+      </section>
+
+      <section>
+        <h1 className="mb-1 text-xl font-semibold">Sources ({sources?.length ?? 0})</h1>
+        <p className="mb-4 text-sm text-neutral-500">
+          Fiabilité de 1 (peu fiable) à 5 (très fiable). « Filtre IA » ne garde que les articles qui parlent
+          d&apos;IA, utile pour les médias généralistes.
+        </p>
+
+        <form action={addSource} className="mb-6 grid gap-2 rounded-xl border border-neutral-900 p-3 sm:grid-cols-6">
+          <select name="kind" className={`${input} sm:col-span-2`}>
+            {Object.entries(KIND_LABELS).map(([k, l]) => (
+              <option key={k} value={k}>{l}</option>
+            ))}
+          </select>
+          <input name="name" placeholder="Nom" className={input} required />
+          <input name="url" placeholder="URL ou identifiant" className={`${input} sm:col-span-3`} required />
+          <select name="reliability" defaultValue={3} className={input}>
+            {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>Fiabilité {n}</option>)}
+          </select>
+          <select name="default_category" defaultValue="" className={`${input} sm:col-span-2`}>{catOptions()}</select>
+          <label className="flex items-center gap-1 text-xs text-neutral-400">
+            <input type="checkbox" name="needs_ai_filter" /> Filtre IA
+          </label>
+          <button className={`${btn} sm:col-span-2`}>Ajouter la source</button>
+        </form>
+
+        <div className="space-y-1.5">
+          {(sources ?? []).map((s) => (
+            <form key={s.id} action={updateSource} className={`flex flex-wrap items-center gap-2 rounded-lg px-2 py-1.5 ${s.active ? "" : "opacity-50"}`}>
+              <input type="hidden" name="id" value={s.id} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm">
+                  {s.name} <span className="text-xs text-neutral-500">· {s.kind}</span>
+                </div>
+                <div className="truncate text-xs text-neutral-500" title={s.url}>{s.url}</div>
+                <div className="text-xs">
+                  {s.last_error ? (
+                    <span className="text-rose-400" title={s.last_error}>⚠ {s.last_error.slice(0, 90)}</span>
+                  ) : s.last_fetched_at ? (
+                    <span className="text-neutral-500">
+                      OK · {s.last_item_count ?? 0} items · {new Date(s.last_fetched_at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}
+                    </span>
+                  ) : (
+                    <span className="text-neutral-600">jamais collectée</span>
+                  )}
+                </div>
+              </div>
+              <select name="reliability" defaultValue={s.reliability} className={input}>
+                {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+              <select name="default_category" defaultValue={s.default_category ?? ""} className={`${input} w-40`}>{catOptions()}</select>
+              <label className="flex items-center gap-1 text-xs text-neutral-400">
+                <input type="checkbox" name="needs_ai_filter" defaultChecked={s.needs_ai_filter} /> Filtre IA
+              </label>
+              <label className="flex items-center gap-1 text-xs text-neutral-400">
+                <input type="checkbox" name="active" defaultChecked={s.active} /> active
+              </label>
+              <button className={btn}>OK</button>
+              <button formAction={deleteSource} className={danger}>Supprimer</button>
+            </form>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

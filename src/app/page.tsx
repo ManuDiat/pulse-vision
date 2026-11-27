@@ -1,103 +1,109 @@
-import Image from "next/image";
+import Link from "next/link";
+import { db } from "@/lib/supabase";
+import { NewsCard, type Cluster } from "@/components/NewsCard";
 
-export default function Home() {
+export const dynamic = "force-dynamic";
+
+const SORTS = { pertinence: "Pertinence", popularite: "Popularité", recent: "Récent" } as const;
+const PERIODS = { "24h": 1, "3j": 3, "7j": 7, "30j": 30 } as const;
+type Sort = keyof typeof SORTS;
+type Period = keyof typeof PERIODS;
+
+type Params = { cat?: string; tri?: string; periode?: string; masquer?: string };
+
+function href(p: Params, change: Partial<Params>) {
+  const next = { ...p, ...change };
+  const qs = new URLSearchParams(
+    Object.entries(next).filter(([, v]) => v !== undefined && v !== "") as [string, string][],
+  );
+  const s = qs.toString();
+  return s ? `/?${s}` : "/";
+}
+
+function Chip({ active, to, children }: { active: boolean; to: string; children: React.ReactNode }) {
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <Link
+      href={to}
+      className={`rounded-full border px-3 py-1 text-sm transition ${active ? "border-violet-500 bg-violet-500/15 text-violet-200" : "border-neutral-800 text-neutral-400 hover:border-neutral-600 hover:text-neutral-200"}`}
+    >
+      {children}
+    </Link>
+  );
+}
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+export default async function Home({ searchParams }: { searchParams: Promise<Params> }) {
+  const p = await searchParams;
+  const sort: Sort = p.tri && p.tri in SORTS ? (p.tri as Sort) : "pertinence";
+  const period: Period = p.periode && p.periode in PERIODS ? (p.periode as Period) : "3j";
+  const hideDisliked = p.masquer !== "non";
+  const supabase = db();
+
+  const since = new Date(Date.now() - PERIODS[period] * 86400_000).toISOString();
+  let q = supabase
+    .from("clusters")
+    .select(
+      "id, title, title_fr, summary_fr, category, relevance, popularity, source_count, published_at, first_seen_at, scored_at, articles(url, title, discussion_url, points, comments, sources(name, reliability)), feedback(verdict)",
+    )
+    .gte("last_seen_at", since)
+    .limit(80);
+  if (p.cat) q = q.eq("category", p.cat);
+  if (sort === "pertinence")
+    q = q.order("relevance", { ascending: false, nullsFirst: false }).order("popularity", { ascending: false });
+  else if (sort === "popularite") q = q.order("popularity", { ascending: false });
+  else q = q.order("first_seen_at", { ascending: false });
+
+  const [{ data: clusters, error }, { data: categories }, { data: lastRun }] = await Promise.all([
+    q,
+    supabase.from("categories").select("slug, name").eq("active", true).order("position"),
+    supabase.from("runs").select("finished_at").eq("kind", "collect").order("id", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+
+  const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
+  let list = (clusters ?? []) as unknown as Cluster[];
+  if (hideDisliked) list = list.filter((c) => c.feedback?.verdict !== -1);
+
+  return (
+    <div className="space-y-5">
+      <div className="space-y-3">
+        <div className="flex flex-wrap gap-2">
+          <Chip active={!p.cat} to={href(p, { cat: undefined })}>Tout</Chip>
+          {(categories ?? []).map((c) => (
+            <Chip key={c.slug} active={p.cat === c.slug} to={href(p, { cat: c.slug })}>
+              {c.name}
+            </Chip>
+          ))}
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-neutral-500">
+          <div className="flex gap-2">
+            {(Object.keys(SORTS) as Sort[]).map((s) => (
+              <Chip key={s} active={sort === s} to={href(p, { tri: s })}>{SORTS[s]}</Chip>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            {(Object.keys(PERIODS) as Period[]).map((d) => (
+              <Chip key={d} active={period === d} to={href(p, { periode: d })}>{d}</Chip>
+            ))}
+          </div>
+          <Link href={href(p, { masquer: hideDisliked ? "non" : undefined })} className="hover:text-neutral-300">
+            {hideDisliked ? "Afficher les 👎" : "Masquer les 👎"}
+          </Link>
+          {lastRun?.finished_at && (
+            <span className="ml-auto text-xs">
+              Dernière collecte : {new Date(lastRun.finished_at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {error && <p className="text-red-400">Erreur de lecture de la base : {error.message}</p>}
+      {list.length === 0 && !error && (
+        <p className="py-16 text-center text-neutral-500">Aucune news pour ces filtres pour l&apos;instant.</p>
+      )}
+      <div className="grid gap-3">
+        {list.map((c) => (
+          <NewsCard key={c.id} c={c} categoryName={c.category ? catName.get(c.category) : undefined} />
+        ))}
+      </div>
     </div>
   );
 }

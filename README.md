@@ -1,36 +1,30 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Pulse Vision
 
-## Getting Started
+Fil de veille personnel sur l'IA, les LLM et la robotique : collecte horaire de dizaines
+de sources, regroupement des doublons, popularité et pertinence notées séparément,
+résumés en français, et apprentissage des goûts via 👍 / 👎.
 
-First, run the development server:
+## Architecture
+
+| Élément | Rôle |
+|---|---|
+| `scripts/collect.ts` | Collecte toutes les sources actives, dédoublonne, regroupe, calcule la popularité. Lancé toutes les heures par `.github/workflows/collect.yml`. |
+| `scripts/ai/pending.ts` / `apply.ts` | Entrée et sortie de la tâche planifiée Claude qui note la pertinence et écrit les résumés FR (voir `docs/tache-notation.md`). |
+| `supabase/schema.sql`, `seed.sql` | Tables, catégories et sources de départ. |
+| `src/app` | Site Next.js (fil, filtres, 👍/👎, page Réglages), protégé par mot de passe. |
+
+## Mise en route
+
+1. **Supabase** : créer un projet gratuit, puis dans *SQL Editor* exécuter `supabase/schema.sql`, puis `supabase/seed.sql`.
+2. **GitHub** : *Settings > Secrets and variables > Actions*, ajouter `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY`.
+   Lancer une première collecte depuis l'onglet *Actions* (« Collecte des news » > *Run workflow*).
+3. **Vercel** : importer le repo, ajouter les variables de `.env.example`, déployer.
+
+## Développement local
 
 ```bash
+cp .env.example .env.local   # puis remplir
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npx tsx --env-file=.env.local scripts/collect.ts
 ```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
