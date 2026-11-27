@@ -7,17 +7,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Sonder
+        shell: bash
         run: |
+          set +e
           UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
-          t(){ echo "===== $1"; code=$(curl -sL -m 20 -A "$UA" -o out.txt -w '%{http_code} %{size_download}' "$1"); echo "HTTP $code"; head -c 600 out.txt | tr '\n' ' '; echo; echo; }
-          t 'https://api.fxtwitter.com/OpenAI'
-          t 'https://api.fxtwitter.com/OpenAI/status/1859322474591633738'
-          t 'https://api.fxtwitter.com/2/profile/OpenAI/statuses'
-          t 'https://api.vxtwitter.com/OpenAI/status/1859322474591633738'
-          t 'https://cdn.syndication.twimg.com/tweet-result?id=1859322474591633738&token=4'
-          t 'https://syndication.twitter.com/srv/timeline-profile/screen-name/OpenAI'
-          t 'https://xcancel.com/OpenAI/rss'
-          t 'https://nitter.net/OpenAI/rss'
+          t(){ echo "===== $1"; code=$(curl -sL -m 20 -A "$UA" -o out.txt -w '%{http_code} %{size_download}' "$1"); echo "HTTP $code"; head -c 400 out.txt | tr '\n' ' '; echo; echo; }
+          echo '##### FxTwitter : champs de popularite du 1er tweet'
+          curl -s -m 20 -A "$UA" 'https://api.fxtwitter.com/2/profile/OpenAI/statuses' > fx.json
+          jq -c '{n:(.results|length), cursor:.cursor, first:(.results[0]|{id,created_at,likes,reposts,replies,quotes,views,bookmarks,text:(.text[0:80])})}' fx.json
+          jq -c '.results[0] | keys' fx.json
+          for u in AnthropicAI GoogleDeepMind karpathy sama ylecun; do curl -s -m 20 -A "$UA" "https://api.fxtwitter.com/2/profile/$u/statuses" | jq -c "{u:\"$u\", n:(.results|length), newest:(.results[0].created_at), likes:(.results[0].likes), views:(.results[0].views)}"; done
+          echo '##### Syndication : tweets dans __NEXT_DATA__ ?'
+          curl -s -m 20 -A "$UA" 'https://syndication.twitter.com/srv/timeline-profile/screen-name/OpenAI' > syn.html
+          grep -o '<script id="__NEXT_DATA__"[^>]*>[^<]*' syn.html | sed 's/^[^>]*>//' > syn.json
+          jq -c '[.props.pageProps.timeline.entries[]?.content.tweet | {id:.id_str, created_at, favorite_count, retweet_count, reply_count, quote_count}] | {n:length, first:.[0], last:.[-1]}' syn.json
           t 'https://nitter.poast.org/OpenAI/rss'
           t 'https://nitter.privacydev.net/OpenAI/rss'
           t 'https://rsshub.app/twitter/user/OpenAI'
@@ -25,9 +28,12 @@ jobs:
           t 'https://old.reddit.com/r/LocalLLaMA/top.json?t=day&limit=3'
           t 'https://www.reddit.com/r/LocalLLaMA/.rss'
           t 'https://old.reddit.com/r/LocalLLaMA/top/.rss?t=day'
-          t 'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=LocalLLaMA&limit=3&sort=desc'
+          echo '##### Arctic Shift : fraicheur et scores'
+          curl -s -m 20 -A "$UA" 'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=LocalLLaMA&limit=5&sort=desc' | jq -c '.data[]? | {created_utc, retrieved_on, score, num_comments, title:(.title[0:60])}' || true
+          t 'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=LocalLLaMA&limit=2&sort=desc'
           t 'https://api.pullpush.io/reddit/search/submission/?subreddit=LocalLLaMA&size=3'
           t 'https://redlib.catsarch.com/r/LocalLLaMA'
           t 'https://safereddit.com/r/LocalLLaMA'
           t 'https://rsshub.app/reddit/subreddit/LocalLLaMA'
           t 'https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=openai&limit=3'
+          echo FIN
