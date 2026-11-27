@@ -52,11 +52,18 @@ export async function assertPublicUrl(raw: string): Promise<URL> {
   return u;
 }
 
-async function throttle(host: string) {
+// File d'attente par domaine : fonctionne aussi quand plusieurs sources sont lues en parallèle
+const hostQueue = new Map<string, Promise<void>>();
+function throttle(host: string): Promise<void> {
   const gap = MIN_GAP_MS[host] ?? DEFAULT_GAP_MS;
-  const wait = (lastHit.get(host) ?? 0) + gap - Date.now();
-  if (wait > 0) await sleep(wait);
-  lastHit.set(host, Date.now());
+  const prev = hostQueue.get(host) ?? Promise.resolve();
+  const next = prev.then(async () => {
+    const wait = (lastHit.get(host) ?? 0) + gap - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastHit.set(host, Date.now());
+  });
+  hostQueue.set(host, next);
+  return next;
 }
 
 async function readCapped(res: Response): Promise<string> {

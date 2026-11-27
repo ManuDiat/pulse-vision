@@ -2,7 +2,7 @@
 // les articles qui parlent de la même news et calcule la popularité.
 // Lancement : npm run collect   (variables SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY)
 import { db, must } from "./lib/db";
-import { fetchSource, type RawItem, type SourceWithCache } from "./lib/fetchers";
+import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
 
 const supabase = db();
@@ -64,10 +64,10 @@ type SourceResult = { status: "ok" | "not_modified"; fetched: number; added: num
 
 async function processSource(
   src: SourceWithCache,
+  outcome: FetchOutcome,
   index: IndexedArticle[],
   touched: Set<number>,
 ): Promise<SourceResult> {
-  const outcome = await fetchSource(src, { known: knownNorms });
   if (outcome.notModified) return { status: "not_modified", fetched: 0, added: 0 };
 
   let items: RawItem[] = outcome.items;
@@ -146,10 +146,27 @@ async function main() {
   const report: Record<string, string> = {};
   let failures = 0;
 
-  // Séquentiel : simple, respecte les cadences, et évite les doublons de clusters entre sources
+  // Téléchargement en parallèle (cadence respectée par domaine), enregistrement ensuite
+  // source par source, pour éviter les doublons de clusters entre sources.
+  const fetches = new Map<number, Promise<FetchOutcome>>();
+  const CONCURRENCY = 8;
+  let next = 0;
+  const startOne = () => {
+    if (next >= sources.length) return;
+    const src = sources[next++];
+    const p = fetchSource(src, { known: knownNorms });
+    fetches.set(src.id, p);
+    p.catch(() => {}).finally(startOne);
+  };
+  for (let i = 0; i < CONCURRENCY; i++) startOne();
+  const outcomeOf = async (id: number) => {
+    while (!fetches.has(id)) await new Promise((r) => setTimeout(r, 50));
+    return fetches.get(id)!;
+  };
+
   for (const src of sources) {
     try {
-      const r = await processSource(src, index, touched);
+      const r = await processSource(src, await outcomeOf(src.id), index, touched);
       report[src.name] = r.status === "not_modified" ? "inchangé" : `${r.added} nouveaux / ${r.fetched}`;
       must(
         await supabase

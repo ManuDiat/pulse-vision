@@ -43,6 +43,16 @@ export type SourceWithCache = Source & { etag: string | null; last_modified: str
 
 const parser = new Parser();
 
+/** Analyse un flux ; en cas de XML mal formé (« & » non échappé), on corrige puis on réessaie. */
+async function parseFeed(xml: string) {
+  try {
+    return await parser.parseString(xml);
+  } catch {
+    const fixed = xml.replace(/&(?!(?:[a-zA-Z][a-zA-Z0-9]*|#[0-9]+|#x[0-9a-fA-F]+);)/g, "&amp;");
+    return await parser.parseString(fixed);
+  }
+}
+
 function iso(d: string | number | undefined | null): string | null {
   if (d === undefined || d === null || d === "") return null;
   const date = typeof d === "number" ? new Date(d * 1000) : new Date(d);
@@ -61,7 +71,7 @@ async function fetchRss(src: SourceWithCache): Promise<FetchOutcome> {
   if (src.last_modified) headers["If-Modified-Since"] = src.last_modified;
   const res = await safeFetch(src.url, { headers });
   if (res.status === 304) return { items: [], notModified: true, etag: src.etag, lastModified: src.last_modified };
-  const feed = await parser.parseString(res.text);
+  const feed = await parseFeed(res.text);
   const items = feed.items
     .filter((it) => it.link && it.title)
     .map((it) => ({
