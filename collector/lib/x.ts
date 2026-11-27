@@ -331,6 +331,45 @@ export async function viaAccount(handle: string): Promise<XPost[] | null | "abse
   }
 }
 
+/** Diagnostic : ce que le compte secondaire n°i voit d'un compte (suivi ou non, protégé, etc.) */
+export async function xAccountView(handle: string, i = 1): Promise<unknown> {
+  const acc = accounts.find((a) => a.label === `compte ${i}`);
+  if (!acc) throw new Error(`X_COMPTE_${i} absent`);
+  const u = await gql<{ data?: { user?: { result?: { legacy?: Record<string, unknown>; relationship_perspectives?: unknown } } }; errors?: unknown }>(
+    "UserByScreenName",
+    { screen_name: handle },
+    acc,
+  );
+  const r = u.data?.user?.result;
+  return {
+    handle,
+    following: r?.legacy?.following ?? (r?.relationship_perspectives as { following?: boolean } | undefined)?.following ?? null,
+    follow_request_sent: r?.legacy?.follow_request_sent ?? null,
+    perspectives: r?.relationship_perspectives ?? null,
+    errors: u.errors ?? null,
+  };
+}
+
+/** S'abonne à un compte avec le compte secondaire n°i (action d'écriture : à n'utiliser qu'avec parcimonie) */
+export async function xAccountFollow(handle: string, i = 1): Promise<void> {
+  const acc = accounts.find((a) => a.label === `compte ${i}`);
+  if (!acc) throw new Error(`X_COMPTE_${i} absent`);
+  await safeFetch("https://api.x.com/1.1/friendships/create.json", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${WEB_BEARER}`,
+      Cookie: `auth_token=${acc.token}; ct0=${acc.ct0}`,
+      "x-csrf-token": acc.ct0,
+      "x-twitter-auth-type": "OAuth2Session",
+      "x-twitter-active-user": "yes",
+      "Content-Type": "application/x-www-form-urlencoded",
+      "User-Agent": BROWSER_UA,
+      Referer: `https://x.com/${handle}`,
+    },
+    body: new URLSearchParams({ screen_name: handle, include_profile_interstitial_type: "1", skip_status: "1" }).toString(),
+  });
+}
+
 const isRecent = (p: XPost) => Date.now() - new Date(p.posted_at).getTime() < 72 * 3600_000;
 
 // Coupe-circuit : si FxTwitter échoue sur plusieurs comptes de suite (panne, bridage fort), on ne lui
