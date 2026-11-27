@@ -33,6 +33,7 @@ import {
   TrendingDown,
   Check,
   MessagesSquare,
+  Newspaper,
   Globe,
   AtSign,
   FlaskConical,
@@ -111,6 +112,7 @@ export const IconTrendUp = lucide(TrendingUp);
 export const IconTrendDown = lucide(TrendingDown);
 /** Posts X (réseau social) */
 export const IconSocial = lucide(MessagesSquare);
+export const IconArticle = lucide(Newspaper);
 
 const CATEGORY: Record<string, LucideIcon> = {
   llm: Cpu,

@@ -3,17 +3,20 @@ import { FeedbackButtons } from "./FeedbackButtons";
 import { ScoreBars } from "./ScoreBars";
 import { isFrench } from "@/lib/lang";
 import Link from "next/link";
-import { IconChevron, IconClock, IconFollow, IconHot, IconKeyDate, IconNew, IconSocial, IconSources } from "./Icons";
+import { IconAccount, IconArticle, IconChevron, IconClock, IconFollow, IconHot, IconKeyDate, IconNew, IconSocial, IconSources } from "./Icons";
 import type { TopicMap } from "@/lib/topics";
 
 type Mention = {
   discussion_url: string | null;
+  points?: number;
+  comments?: number;
+  first_seen_at?: string;
   sources: { name: string; reliability: number; kind: string } | null;
 };
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
+  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
 
 type XStats = { views: number | null; likes: number; reposts: number; quotes: number; posted_at?: string | null };
 export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[]; x_posts?: XStats[] };
@@ -91,7 +94,6 @@ export function ago(iso: string): string {
 const TRENDING_KINDS = new Set(["github", "hf_models"]);
 
 const RELIABILITY = ["", "Très peu fiable", "Peu fiable", "Moyenne", "Fiable", "Très fiable"];
-const RELIABILITY_COLOR = ["", "text-rose-300", "text-orange-300", "text-yellow-200", "text-emerald-300", "text-emerald-200"];
 
 /** Chaud : repris par au moins 3 sources, sujet apparu il y a moins de 24 h. */
 /** « Chaud » : popularité ≥ 50, soit au moins 3 rédactions, ou 2 avec une vraie discussion (Hacker News…) */
@@ -213,68 +215,195 @@ export function MetaLine({ d, category, isNew, topics }: { d: Info; category?: s
   );
 }
 
-/** Panneau repliable : toutes les sources (avec leur fiabilité), discussions et dates. */
+const DISCUSSION_KINDS = new Set(["hn", "reddit"]);
+const TZ = "Asia/Dubai";
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { timeZone: TZ, day: "numeric", month: "short" });
+const plural = (n: number, one: string, many: string) => `${fmtCount(n)} ${n > 1 ? many : one}`;
+
+/** Écart entre deux moments de la frise : « +14 min », « +1 h 39 », « +3 j ». */
+function gapLabel(ms: number): string {
+  const min = Math.max(0, Math.round(ms / 60000));
+  if (min < 60) return `+${min} min`;
+  if (min < 48 * 60) return `+${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}`;
+  return `+${Math.round(min / 1440)} j`;
+}
+
+type TimelineEvent = {
+  key: string;
+  at: string;
+  /** true : heure de repérage par Pulse Vision, faute d'heure de publication */
+  seen: boolean;
+  kind: "article" | "x" | "discussion";
+  label: string;
+  url: string | undefined;
+  reliability: number;
+  detail: string | null;
+  discussion: string | undefined;
+  quote: string | null;
+};
+
+/**
+ * Chronologie d'une news : une ligne par source (la première fois qu'elle en parle),
+ * les 3 posts X les plus vus et les discussions (Hacker News, Reddit), dans l'ordre du temps.
+ */
+function timelineOf(c: Cluster, d: Info): TimelineEvent[] {
+  const bySource = new Map<string, TimelineEvent>();
+  for (const a of c.articles) {
+    for (const m of a.mentions) {
+      const s = m.sources;
+      if (!s || s.kind === "x") continue; // les posts X ont leurs propres lignes, avec leurs chiffres
+      const isDiscussion = DISCUSSION_KINDS.has(s.kind);
+      // Une discussion (Hacker News, Reddit) date du moment où on l'a vue, pas de l'article qu'elle commente
+      const published = isDiscussion ? null : a.published_at;
+      const at = published ?? m.first_seen_at ?? c.first_seen_at;
+      const prev = bySource.get(s.name);
+      if (prev && new Date(prev.at) <= new Date(at)) continue;
+      const stats = [m.points ? plural(m.points, "point", "points") : null, m.comments ? plural(m.comments, "commentaire", "commentaires") : null].filter(Boolean).join(" · ");
+      bySource.set(s.name, {
+        key: `s-${s.name}`,
+        at,
+        seen: !isDiscussion && !published,
+        kind: isDiscussion ? "discussion" : "article",
+        label: isDiscussion ? `Discussion sur ${s.name}` : s.name,
+        url: safeHref(isDiscussion ? (m.discussion_url ?? a.url) : a.url),
+        reliability: isDiscussion ? 0 : s.reliability,
+        detail: stats || null,
+        discussion: isDiscussion ? undefined : safeHref(m.discussion_url),
+        quote: null,
+      });
+    }
+  }
+  const events = [...bySource.values()];
+  for (const x of d.xPosts.slice(0, 3)) {
+    const art = c.articles.find((a) => a.url === x.url);
+    const at = x.posted_at ?? art?.published_at ?? art?.mentions.find((m) => m.sources?.kind === "x")?.first_seen_at ?? c.first_seen_at;
+    events.push({
+      key: `x-${x.url}`,
+      at,
+      seen: !x.posted_at && !art?.published_at,
+      kind: "x",
+      label: `Sur X, ${x.name}`,
+      url: safeHref(x.url),
+      reliability: 0,
+      detail: [x.views != null && `${fmtCount(x.views)} vues`, `${fmtCount(x.likes)} j'aime`, plural(x.reposts, "partage", "partages")].filter(Boolean).join(" · "),
+      discussion: undefined,
+      quote: d.xPosts.length > 1 ? x.text : null,
+    });
+  }
+  return events.sort((p, q) => new Date(p.at).getTime() - new Date(q.at).getTime());
+}
+
+/** Jauge de fiabilité en 5 crans, discrète ; le mot est lisible au survol, au clavier et (sur téléphone) en clair. */
+function Reliability({ value }: { value: number }) {
+  if (!value) return null;
+  return (
+    <span className="inline-flex gap-0.5 align-middle" role="img" tabIndex={0} title={`Fiabilité : ${RELIABILITY[value]}`} aria-label={`Fiabilité : ${RELIABILITY[value]}`}>
+      {[1, 2, 3, 4, 5].map((i) => (
+        <span key={i} className={`h-2.5 w-1 rounded-[1px] ${i <= value ? "bg-subtle" : "bg-line-strong"}`} />
+      ))}
+    </span>
+  );
+}
+
+/** Grande carte de score : chiffre sur 100 et barre. */
+function ScoreCard({ label, hint, value, fill }: { label: string; hint: string; value: number | null; fill: string }) {
+  return (
+    <div className="rounded-lg bg-raised px-3 py-2.5">
+      <div className="flex justify-between gap-2 text-[13px] text-muted">
+        <span>{label}</span>
+        <span className="hidden text-right sm:inline">{hint}</span>
+      </div>
+      {value === null ? (
+        <div className="mt-1 text-sm italic text-subtle">non évaluée</div>
+      ) : (
+        <>
+          <div className="text-2xl font-semibold tabular-nums leading-tight text-fg">
+            {value}
+            <span className="text-[13px] font-normal text-subtle"> /100</span>
+          </div>
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line-strong" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}>
+            <div className={`h-full rounded-full ${fill}`} style={{ width: `${Math.max(4, value)}%` }} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+const EVENT_ICON = { article: IconArticle, x: IconAccount, discussion: IconSocial } as const;
+
+/** Panneau repliable : les deux scores en tête, puis la frise des sources avec l'heure de chacune. */
 export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
-  const discussions = d.sources.filter((s) => !s.name.startsWith("X · ") && safeHref(s.discussion)); // un post X est déjà listé, avec ses chiffres
-  const fmt = (iso: string) =>
-    new Date(iso).toLocaleString("fr-FR", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const events = timelineOf(c, d);
+  const nSources = events.filter((e) => e.kind !== "discussion").length;
+  const nTalks = events.length - nSources;
+  const title = [nSources > 1 ? `${nSources} sources` : nSources === 1 ? "Source" : null, nTalks > 0 ? (nTalks > 1 ? `${nTalks} discussions` : "1 discussion") : null].filter(Boolean).join(" et ") || "Détails";
   return (
     <details className="group text-sm">
       <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-md text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
         <IconSources size={16} />
-        {d.sources.length > 1 ? `${d.sources.length} sources` : "Source"} et détails
+        {title}
         <IconChevron size={14} className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />
       </summary>
-      <div className="mt-3 grid gap-4 rounded-xl border border-line bg-bg/60 p-4 sm:grid-cols-2">
-        <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {d.sources.filter((s) => !s.name.startsWith("X · ")).map((s) => (
-            <li key={s.name} className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <a href={safeHref(s.url)} target="_blank" rel="noreferrer noopener" className="text-fg underline-offset-4 hover:underline">
-                {s.name}
-              </a>
-              {s.reliability > 0 && <span className={`text-xs ${RELIABILITY_COLOR[s.reliability]}`}>{RELIABILITY[s.reliability]}</span>}
-            </li>
-          ))}
-          {d.xPosts.slice(0, 3).map((x) => (
-            <li key={`x-${x.url}`} className="flex flex-col gap-0.5">
-              <a href={safeHref(x.url)} target="_blank" rel="noreferrer noopener" className="text-fg underline-offset-4 hover:underline">
-                Sur X, {x.name}
-              </a>
-              <span className="text-xs text-subtle">
-                {x.posted_at && <time dateTime={x.posted_at}>{fmt(x.posted_at)} · </time>}
-                {[x.views != null && `${fmtCount(x.views)} vues`, `${fmtCount(x.likes)} j'aime`, `${fmtCount(x.reposts)} partages`].filter(Boolean).join(" · ")}
-              </span>
-              {d.xPosts.length > 1 && <span className="line-clamp-2 text-xs text-muted">{x.text}</span>}
-            </li>
-          ))}
-          {discussions.slice(0, 3).map((s) => (
-            <li key={`d-${s.name}`}>
-              <a href={safeHref(s.discussion)} target="_blank" rel="noreferrer noopener" className="text-muted underline-offset-4 hover:text-fg hover:underline">
-                Discussion sur {s.name}
-              </a>
-            </li>
-          ))}
-        </ul>
-        <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-muted">
-          {c.published_at && (
-            <>
-              <dt>Publié</dt>
-              <dd className="m-0 text-fg"><time dateTime={c.published_at}>{fmt(c.published_at)}</time></dd>
-            </>
-          )}
-          <dt>Repéré</dt>
-          <dd className="m-0 text-fg"><time dateTime={c.first_seen_at}>{fmt(c.first_seen_at)}</time></dd>
-          {d.relayed && (
-            <>
-              <dt>Dernière reprise</dt>
-              <dd className="m-0 text-fg"><time dateTime={c.latest_at}>{fmt(c.latest_at)}</time></dd>
-            </>
-          )}
-          <dt>Pertinence</dt>
-          <dd className="m-0 text-fg">{c.relevance ?? "non évaluée"}{c.relevance !== null && "/100, pour toi"}</dd>
-          <dt>Popularité</dt>
-          <dd className="m-0 text-fg">{c.popularity}/100, sources et votes</dd>
-        </dl>
+      <div className="mt-3 flex flex-col gap-4 rounded-xl border border-line bg-bg/60 p-4">
+        <div className="grid grid-cols-2 gap-3">
+          <ScoreCard label="Pertinence" hint="pour toi" value={c.relevance} fill="bg-accent" />
+          <ScoreCard label="Popularité" hint="sources et votes" value={c.popularity} fill="bg-muted" />
+        </div>
+        <ol className="m-0 list-none p-0">
+          {events.map((e, i) => {
+            const prev = events[i - 1];
+            const newDay = i > 0 && dayOf(e.at) !== dayOf(prev.at);
+            const Icon = EVENT_ICON[e.kind];
+            const last = i === events.length - 1;
+            return (
+              <li key={e.key} className="relative grid grid-cols-[3rem_0.875rem_minmax(0,1fr)] gap-x-2.5 pb-3">
+                {!last && <span aria-hidden className="absolute bottom-0 left-[calc(3rem+0.625rem+0.4375rem)] top-4 w-px -translate-x-1/2 bg-line-strong" />}
+                <time dateTime={e.at} className="pt-px tabular-nums text-fg">
+                  {hhmm(e.at)}
+                </time>
+                <span aria-hidden className={`relative z-10 mt-1.5 h-2.5 w-2.5 justify-self-center rounded-full border-[1.5px] ${i === 0 ? "border-accent bg-accent" : "border-subtle bg-bg"}`} />
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <Icon size={14} className="shrink-0 text-subtle" />
+                    <a href={e.url} target="_blank" rel="noreferrer noopener" className="text-fg underline-offset-4 hover:underline">
+                      {e.label}
+                    </a>
+                    <Reliability value={e.reliability} />
+                    {e.discussion && (
+                      <a href={e.discussion} target="_blank" rel="noreferrer noopener" className="text-xs text-muted underline-offset-4 hover:text-fg hover:underline">
+                        discussion
+                      </a>
+                    )}
+                  </span>
+                  <span className="text-xs text-subtle">
+                    {(
+                      [
+                        [i === 0 ? `${dayOf(e.at)} · première apparition` : `${gapLabel(new Date(e.at).getTime() - new Date(prev.at).getTime())}${newDay ? ` · ${dayOf(e.at)}` : ""}`, ""],
+                        [e.seen ? "heure de repérage" : null, ""],
+                        // Sur téléphone, pas de survol : le mot de la jauge est écrit en clair
+                        [e.reliability > 0 ? RELIABILITY[e.reliability] : null, "sm:hidden"],
+                        [e.detail, ""],
+                      ] as const
+                    )
+                      .filter(([text]) => text)
+                      .map(([text, cls], j) => (
+                        <span key={j} className={cls}>
+                          {j > 0 && " · "}
+                          {text}
+                        </span>
+                      ))}
+                  </span>
+                  {e.quote && <span className="line-clamp-2 text-xs text-muted">{e.quote}</span>}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+        <p className="m-0 text-xs text-subtle">
+          Repérée par Pulse Vision le {dayOf(c.first_seen_at)} à {hhmm(c.first_seen_at)} · heures de Dubaï
+        </p>
       </div>
     </details>
   );
