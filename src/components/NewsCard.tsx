@@ -8,7 +8,7 @@ type Mention = {
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, articles(url, excerpt, mentions(discussion_url, sources(name, reliability, kind)))";
+  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, articles(url, excerpt, mentions(discussion_url, sources(name, reliability, kind)))";
 
 export type Article = { url: string; excerpt: string | null; mentions: Mention[] };
 
@@ -17,6 +17,7 @@ export type Cluster = {
   title: string;
   title_fr: string | null;
   summary_fr: string | null;
+  why_fr: string | null;
   category: string | null;
   relevance: number | null;
   popularity: number;
@@ -125,6 +126,8 @@ export function NewsCard({ c, categoryName, isNew }: { c: Cluster; categoryName?
         excerpt={d.excerpt}
         titleFr={c.title_fr}
         summaryFr={c.summary_fr}
+        why={c.why_fr}
+        whyOnlyInFr
         meta={
           <MetaLine
             hot={d.hot}

@@ -7,7 +7,7 @@ import { must, publicDb } from "../lib/db";
 const resultsFile = process.argv[2] ?? "ai-results.json";
 const pendingFile = process.argv[3] ?? "ai-pending.json";
 
-type Result = { id: number; category: string | null; relevance: number; title_fr: string; summary_fr: string; reason?: string };
+type Result = { id: number; category: string | null; relevance: number; title_fr: string; summary_fr: string; why_fr?: string | null; reason?: string };
 
 function validate(raw: unknown, allowed: Set<number>): Result[] {
   if (!Array.isArray(raw)) throw new Error("ai-results.json doit contenir un tableau JSON.");
@@ -20,6 +20,8 @@ function validate(raw: unknown, allowed: Set<number>): Result[] {
     if (typeof o.relevance !== "number" || o.relevance < 0 || o.relevance > 100) errors.push(`${where} : relevance invalide`);
     if (typeof o.title_fr !== "string" || !o.title_fr.trim() || o.title_fr.length > 300) errors.push(`${where} : title_fr invalide`);
     if (typeof o.summary_fr !== "string" || !o.summary_fr.trim() || o.summary_fr.length > 2000) errors.push(`${where} : summary_fr invalide`);
+    if (o.why_fr !== undefined && o.why_fr !== null && (typeof o.why_fr !== "string" || o.why_fr.length > 400))
+      errors.push(`${where} : why_fr invalide`);
     if (o.category !== null && typeof o.category !== "string") errors.push(`${where} : category invalide`);
     if (o.reason !== undefined && o.reason !== null && typeof o.reason !== "string") errors.push(`${where} : reason invalide`);
   });

@@ -36,6 +36,7 @@ function Brief({ c, isNew, size = "sm" }: { c: Cluster; isNew: boolean; size?: "
       excerpt={firstSentence(d.excerpt)}
       titleFr={c.title_fr}
       summaryFr={firstSentence(c.summary_fr, 220)}
+      why={c.why_fr}
       size={size}
       meta={<MetaLine hot={d.hot} isNew={isNew} parts={[d.when, d.sourceLine]} />}
     />
@@ -125,6 +126,7 @@ export default async function Briefing() {
                 excerpt={leadInfo.excerpt}
                 titleFr={lead.title_fr}
                 summaryFr={lead.summary_fr}
+                why={lead.why_fr}
                 size="lg"
                 meta={
                   <MetaLine

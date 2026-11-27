@@ -8,6 +8,10 @@ type Props = {
   titleFr: string | null;
   summaryFr: string | null;
   size?: "lg" | "md" | "sm";
+  /** Phrase « Pourquoi ça compte » (en français) */
+  why?: string | null;
+  /** N'afficher « Pourquoi ça compte » qu'en mode français (le fil reste dans la langue d'origine) */
+  whyOnlyInFr?: boolean;
   /** Ligne d'infos sous le titre (badges, catégorie, âge, sources) */
   meta?: React.ReactNode;
   /** Reste de la ligne d'actions, après le bouton de langue */
@@ -21,9 +25,10 @@ const TITLE = {
 };
 
 /** Titre et texte dans la langue d'origine, avec bascule vers la version française. */
-export function CardText({ href, title, excerpt, titleFr, summaryFr, size = "md", meta, children }: Props) {
+export function CardText({ href, title, excerpt, titleFr, summaryFr, size = "md", why, whyOnlyInFr, meta, children }: Props) {
   const [fr, setFr] = useState(false);
   const hasFr = Boolean(titleFr || summaryFr);
+  const showWhy = Boolean(why) && (!whyOnlyInFr || fr);
   const shownTitle = fr ? titleFr || title : title;
   // Sans extrait fourni par la source (Hacker News, GitHub…), on montre le résumé IA
   const shownText = fr ? summaryFr : excerpt || summaryFr;
@@ -45,6 +50,12 @@ export function CardText({ href, title, excerpt, titleFr, summaryFr, size = "md"
         <p className="m-0 text-[15px] leading-relaxed text-body">
           {isAiText && <span className="mr-1.5 text-xs font-semibold uppercase tracking-wide text-subtle">Résumé IA</span>}
           {shownText}
+        </p>
+      )}
+      {showWhy && (
+        <p className="m-0 text-[15px] leading-relaxed text-body">
+          <strong className="font-semibold text-fg">Pourquoi ça compte : </strong>
+          {why}
         </p>
       )}
       {(hasFr || children) && (
