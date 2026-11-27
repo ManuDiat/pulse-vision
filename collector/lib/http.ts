@@ -10,7 +10,13 @@ const MAX_RETRIES = 2;
 const TIMEOUT_MS = 20_000;
 
 // Délai minimal entre deux requêtes vers le même domaine
-const MIN_GAP_MS: Record<string, number> = { "export.arxiv.org": 3100, "oauth.reddit.com": 1100 };
+// FxTwitter se bride si on enchaîne (testé le 2026-11-27) ; X en lecture invité : une requête par seconde au plus
+const MIN_GAP_MS: Record<string, number> = {
+  "export.arxiv.org": 3100,
+  "oauth.reddit.com": 1100,
+  "api.fxtwitter.com": 2500,
+  "api.x.com": 1200,
+};
 const DEFAULT_GAP_MS = 300;
 const lastHit = new Map<string, number>();
 

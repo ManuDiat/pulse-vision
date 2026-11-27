@@ -2,11 +2,12 @@
 import Parser from "rss-parser";
 import { UA, getJson, safeFetch } from "./http";
 import { normalizeUrl, stripHtml } from "./text";
+import { fetchXPosts, type XPost } from "./x";
 
 export type Source = {
   id: number;
   name: string;
-  kind: "rss" | "arxiv" | "hn" | "reddit" | "github" | "hf_models" | "hf_papers";
+  kind: "rss" | "arxiv" | "hn" | "reddit" | "github" | "hf_models" | "hf_papers" | "x";
   url: string;
   config: Record<string, unknown>;
   reliability: number;
@@ -27,6 +28,8 @@ export type RawItem = {
   discussion_url?: string | null;
   /** false = ne jamais regrouper par similarité de titre (titres générés) */
   fuzzy?: boolean;
+  /** Post X : compteurs bruts et liens cités (pour rattacher le post à la news qu'il partage) */
+  x?: XPost;
 };
 
 export type FetchContext = {
@@ -302,6 +305,25 @@ async function fetchHfPapers(): Promise<RawItem[]> {
   }));
 }
 
+/** X : un post = un article, titré par son texte ; le score de popularité est calculé par la collecte */
+async function fetchX(src: Source): Promise<RawItem[]> {
+  const posts = await fetchXPosts(src.url);
+  return posts.map((p) => {
+    const flat = p.text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
+    return {
+      url: p.url,
+      title: `@${p.handle} : ${flat.slice(0, 200) || "(post sans texte)"}`,
+      excerpt: p.text.slice(0, 1000),
+      author: `@${p.handle}`,
+      published_at: p.posted_at,
+      points: 0,
+      comments: p.replies,
+      discussion_url: p.url,
+      x: p,
+    };
+  });
+}
+
 const isHttp = (u: string | null | undefined) => !!u && /^https?:\/\//i.test(u);
 
 function clean(items: RawItem[]): RawItem[] {
@@ -338,6 +360,9 @@ export async function fetchSource(src: SourceWithCache, ctx: FetchContext): Prom
       break;
     case "hf_papers":
       out = { items: await fetchHfPapers() };
+      break;
+    case "x":
+      out = { items: await fetchX(src) };
       break;
     default:
       throw new Error(`type de source inconnu : ${(src as Source).kind}`);

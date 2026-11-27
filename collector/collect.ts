@@ -5,8 +5,11 @@ import { db, must } from "./lib/db";
 import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
 import { articleText, htmlToText } from "./lib/fulltext";
+import { interactions, xScore } from "./lib/x";
 
 const supabase = db();
+/** COLLECT_KIND=x : seulement les comptes X (job à part, plus lent à cause des délais entre requêtes) */
+const ONLY_X = process.env.COLLECT_KIND === "x";
 const CLUSTER_WINDOW_DAYS = 4;
 const SIMILARITY_THRESHOLD = 0.55;
 const MIN_TOKENS_FOR_FUZZY = 4;
@@ -118,6 +121,104 @@ async function fillTexts(startedAt: number): Promise<Record<string, number>> {
   return stats;
 }
 
+/** Cluster des articles déjà connus pour ces liens, par url_norm */
+async function clustersOfLinks(links: string[]): Promise<Map<string, number>> {
+  const norms = [...new Set(links.map(normalizeUrl))];
+  const out = new Map<string, number>();
+  for (let i = 0; i < norms.length; i += 100) {
+    const data = must(
+      await supabase.from("articles").select("url_norm, cluster_id").in("url_norm", norms.slice(i, i + 100)),
+      "liens cités par les posts X",
+    );
+    for (const a of data) out.set(a.url_norm, a.cluster_id);
+  }
+  return out;
+}
+
+/** Habitude de chaque compte X : médiane des interactions de ses posts de 1 à 30 jours (au moins 3 posts) */
+async function loadXBaselines(sourceIds: number[]): Promise<Map<number, number>> {
+  const by = new Map<number, number[]>();
+  const now = Date.now();
+  for (let from = 0; ; from += 1000) {
+    const data = must(
+      await supabase
+        .from("x_posts")
+        .select("source_id, likes, reposts, quotes, replies")
+        .in("source_id", sourceIds)
+        .lt("posted_at", new Date(now - 86400_000).toISOString())
+        .gt("posted_at", new Date(now - 30 * 86400_000).toISOString())
+        .order("tweet_id")
+        .range(from, from + 999),
+      "habitudes des comptes X",
+    ) as { source_id: number; likes: number; reposts: number; quotes: number; replies: number }[];
+    for (const r of data) {
+      const list = by.get(r.source_id) ?? [];
+      list.push(interactions(r));
+      by.set(r.source_id, list);
+    }
+    if (data.length < 1000) break;
+  }
+  const out = new Map<number, number>();
+  for (const [id, list] of by) {
+    if (list.length < 3) continue;
+    list.sort((a, b) => a - b);
+    const m = list.length >> 1;
+    out.set(id, list.length % 2 ? list[m] : (list[m - 1] + list[m]) / 2);
+  }
+  return out;
+}
+
+/** Après l'enregistrement : compteurs dans x_posts, texte du post comme texte complet de l'article */
+async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
+  const byId = new Map<string, RawItem>();
+  for (const it of items) if (it.x) byId.set(it.x.id, it); // un même post en double ferait échouer tout l'envoi
+  const posts = [...byId.values()];
+  if (!posts.length) return;
+  const norms = posts.map((it) => normalizeUrl(it.url));
+  const arts = new Map<string, { id: number; content_status: string | null }>();
+  for (let i = 0; i < norms.length; i += 100) {
+    const data = must(
+      await supabase.from("articles").select("id, url_norm, content_status").in("url_norm", norms.slice(i, i + 100)),
+      "articles des posts X",
+    );
+    for (const a of data) arts.set(a.url_norm, a);
+  }
+  const now = new Date().toISOString();
+  const rows = posts.map((it) => {
+    const p = it.x!;
+    const row = {
+      tweet_id: p.id,
+      source_id: src.id,
+      article_id: arts.get(normalizeUrl(it.url))?.id ?? null,
+      posted_at: p.posted_at,
+      views: p.views,
+      likes: p.likes,
+      reposts: p.reposts,
+      quotes: p.quotes,
+      replies: p.replies,
+      bookmarks: p.bookmarks,
+      score: it.points ?? 0,
+      method: p.method,
+      updated_at: now,
+    };
+    return row;
+  });
+  // Lecture sans compteur de vues : on n'écrase pas le dernier chiffre connu
+  const withViews = rows.filter((r) => r.views != null);
+  const noViews = rows.filter((r) => r.views == null).map(({ views: _v, ...r }) => r);
+  if (withViews.length) must(await supabase.from("x_posts").upsert(withViews, { onConflict: "tweet_id" }), "compteurs des posts X");
+  if (noViews.length) must(await supabase.from("x_posts").upsert(noViews, { onConflict: "tweet_id" }), "compteurs des posts X");
+  for (const it of posts) {
+    const a = arts.get(normalizeUrl(it.url));
+    if (!a || (a.content_status && a.content_status !== "vide") || !it.x!.text) continue;
+    const { error } = await supabase
+      .from("articles")
+      .update({ content: it.x!.text.slice(0, 12000), content_source: "flux", content_status: "ok", content_at: now })
+      .eq("id", a.id);
+    if (error) console.warn(`Texte du post X ${it.x!.id} : ${error.message}`);
+  }
+}
+
 type SourceResult = { status: "ok" | "not_modified"; fetched: number; added: number };
 
 async function processSource(
@@ -136,6 +237,8 @@ async function processSource(
   for (const it of items) byNorm.set(normalizeUrl(it.url), it);
   const known = await knownNorms([...byNorm.keys()]);
   for (const [norm, it] of byNorm) if (it.content_html) feedHtml.set(norm, it.content_html);
+  // Posts X : rattachés à la news dont ils partagent le lien, si elle est déjà connue
+  const linkCluster = await clustersOfLinks([...byNorm.values()].flatMap((it) => it.x?.links ?? []));
 
   // On propose un cluster existant aux nouveaux articles dont le titre est très proche.
   // Si un titre ressemble à un article du même lot pas encore enregistré, on enregistre
@@ -183,7 +286,9 @@ async function processSource(
         points: it.points ?? 0,
         comments: it.comments ?? 0,
         discussion_url: it.discussion_url ?? null,
-        cluster_id: isNew ? findCluster(index, tokens) : null,
+        cluster_id: known.has(urlNorm)
+          ? null
+          : (it.x?.links.map((l) => linkCluster.get(normalizeUrl(l))).find((c) => c != null) ?? (isNew ? findCluster(index, tokens) : null)),
       },
       tokens,
       fuzzy,
@@ -208,10 +313,14 @@ async function processSource(
 async function main() {
   const started = new Date().toISOString();
   const startedAt = Date.now();
+  const query = supabase.from("sources").select("*").eq("active", true);
   const sources = must(
-    await supabase.from("sources").select("*").eq("active", true).order("id"),
+    await (ONLY_X
+      ? query.eq("kind", "x").order("last_fetched_at", { ascending: true, nullsFirst: true }) // les moins récemment lus d'abord
+      : query.neq("kind", "x").order("id")),
     "lecture des sources",
   ) as SourceWithCache[];
+  const baselines = ONLY_X && sources.length ? await loadXBaselines(sources.map((s) => s.id)) : new Map<number, number>();
 
   const index = await loadRecentIndex();
   const touched = new Set<number>();
@@ -223,9 +332,17 @@ async function main() {
   const fetches = new Map<number, Promise<FetchOutcome>>();
   const CONCURRENCY = 8;
   let next = 0;
+  // Comptes X : au-delà de 14 min, on ne lance plus de nouvelle lecture (le job est coupé à 20 min) ;
+  // les comptes restants passent en tête au tour suivant
+  const skipped = new Set<number>();
   const startOne = () => {
     if (next >= sources.length) return;
     const src = sources[next++];
+    if (ONLY_X && Date.now() - startedAt > 14 * 60_000) {
+      skipped.add(src.id);
+      fetches.set(src.id, Promise.resolve({ items: [] }));
+      return startOne();
+    }
     const p = fetchSource(src, { known: knownNorms });
     fetches.set(src.id, p);
     p.catch(() => {}).finally(startOne);
@@ -238,7 +355,17 @@ async function main() {
 
   for (const src of sources) {
     try {
-      const r = await processSource(src, await outcomeOf(src.id), index, touched);
+      const outcome = await outcomeOf(src.id);
+      if (skipped.has(src.id)) {
+        report[src.name] = "reporté (temps écoulé)";
+        continue;
+      }
+      if (src.kind === "x") {
+        // Score X du post rangé dans points : refresh_clusters s'en sert pour la popularité
+        for (const it of outcome.items) if (it.x) it.points = xScore(it.x, baselines.get(src.id) ?? null);
+      }
+      const r = await processSource(src, outcome, index, touched);
+      if (src.kind === "x") await saveXPosts(src, outcome.items);
       report[src.name] = r.status === "not_modified" ? "inchangé" : `${r.added} nouveaux / ${r.fetched}`;
       must(
         await supabase
@@ -283,7 +410,7 @@ async function main() {
   }
   // Texte complet des nouveaux articles (non bloquant : une erreur n'arrête pas la collecte)
   let texts: Record<string, number> | string = {};
-  try {
+  if (!ONLY_X) try {
     texts = await fillTexts(startedAt);
     console.log(`Texte complet : ${JSON.stringify(texts)}`);
   } catch (e) {
@@ -291,16 +418,16 @@ async function main() {
     console.warn(`Texte complet non récupéré : ${texts}`);
   }
   // Tendances : compte des news par semaine terminée (non bloquant)
-  {
+  if (!ONLY_X) {
     const { error } = await supabase.rpc("refresh_weekly_counts", { p_recent: 2 });
     if (error) console.warn(`Tendances non recalculées : ${error.message}`);
   }
-  const pruned = must(await supabase.rpc("prune", { p_days: RETENTION_DAYS }), "nettoyage");
+  const pruned = ONLY_X ? 0 : must(await supabase.rpc("prune", { p_days: RETENTION_DAYS }), "nettoyage");
 
   const status = failures === 0 ? "ok" : failures === sources.length ? "error" : "partial";
   must(
     await supabase.from("runs").insert({
-      kind: "collect",
+      kind: ONLY_X ? "collect_x" : "collect",
       status,
       started_at: started,
       finished_at: new Date().toISOString(),
