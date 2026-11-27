@@ -21,7 +21,7 @@ const KIND_LABELS: Record<string, string> = {
   hf_papers: "Hugging Face Daily Papers (daily)",
 };
 
-const input = "rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-sm outline-none focus:border-violet-500";
+const input = "rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-sm outline-none focus:border-amber-500";
 const btn = "rounded-md border border-neutral-700 px-2 py-1 text-xs hover:border-neutral-500";
 const danger = "rounded-md px-2 py-1 text-xs text-rose-400 hover:bg-rose-500/10";
 
@@ -48,7 +48,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
   return (
     <div className="space-y-10">
       {msg && (
-        <p className="rounded-lg border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-sm text-violet-200">
+        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
           {msg.slice(0, 300)}
         </p>
       )}

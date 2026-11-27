@@ -1,18 +1,19 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { requireAuth } from "@/lib/session";
 import { db } from "@/lib/supabase";
 import { CLUSTER_SELECT, NewsCard, type Cluster } from "@/components/NewsCard";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
+import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
+import { FilterSelect } from "@/components/FilterSelect";
 
 export const dynamic = "force-dynamic";
 
 const SORTS = { recent: "Récent", pourmoi: "Pour moi", pertinence: "Pertinence", popularite: "Popularité" } as const;
+const PERIOD_LABELS: Record<Period, string> = { "1h": "Dernière heure", "6h": "6 dernières heures", "24h": "24 heures", "72h": "72 heures" };
 // Fenêtre en heures, sur la date de la publication la plus récente du sujet
 const PERIODS = { "1h": 1, "6h": 6, "24h": 24, "72h": 72 } as const;
 const DEFAULT_PERIOD: Period = "6h";
 const PAGE_SIZE = 40;
-const STALE_HOURS = 3;
 type Sort = keyof typeof SORTS;
 type Period = keyof typeof PERIODS;
 type Params = { cat?: string; tri?: string; periode?: string; masquer?: string; vus?: string; page?: string };
@@ -36,22 +37,10 @@ function href(p: Params, change: Partial<Params>) {
     Object.entries(next).filter(([, v]) => v !== undefined && v !== "") as [string, string][],
   );
   const s = qs.toString();
-  return s ? `/?${s}` : "/";
+  return s ? `/fil?${s}` : "/fil";
 }
 
-function Chip({ active, to, children }: { active: boolean; to: string; children: React.ReactNode }) {
-  return (
-    <Link
-      href={to}
-      className={`rounded-full border px-3 py-1 text-sm transition ${active ? "border-violet-500 bg-violet-500/15 text-violet-200" : "border-neutral-800 text-neutral-400 hover:border-neutral-600 hover:text-neutral-200"}`}
-    >
-      {children}
-    </Link>
-  );
-}
-
-export default async function Home({ searchParams }: { searchParams: Promise<Params> }) {
-  await requireAuth();
+export default async function Fil({ searchParams }: { searchParams: Promise<Params> }) {
   const p = await searchParams;
   const sort = pick(SORTS, p.tri, "recent") as Sort;
   const period = pick(PERIODS, p.periode, DEFAULT_PERIOD) as Period;
@@ -103,88 +92,69 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
     return { rows: (data ?? []) as unknown as Cluster[], error };
   };
 
-  const [{ rows, error }, { data: categories }, { data: lastRun }, { data: lastOk }, { count: failing }] = await Promise.all([
+  const [{ rows, error }, { data: categories }, status] = await Promise.all([
     loadClusters(),
     supabase.from("categories").select("slug, name").eq("active", true).order("position"),
-    supabase.from("runs").select("finished_at, status").eq("kind", "collect").order("id", { ascending: false }).limit(1).maybeSingle(),
-    supabase
-      .from("runs")
-      .select("finished_at")
-      .eq("kind", "collect")
-      .in("status", ["ok", "partial"])
-      .order("id", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    supabase.from("sources").select("id", { count: "exact", head: true }).eq("active", true).eq("last_status", "error"),
+    getCollectStatus(),
   ]);
 
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
   const hasNext = rows.length > PAGE_SIZE;
   const list = rows.slice(0, PAGE_SIZE);
-  // Le retard se mesure depuis la dernière collecte réussie, pas la dernière tentative
-  const lastAt = lastOk?.finished_at ? new Date(lastOk.finished_at) : null;
-  const stale = !lastAt || Date.now() - lastAt.getTime() > STALE_HOURS * 3600_000;
-  const lastFailed = lastRun?.status === "error";
+  const catLabel = p.cat ? catName.get(p.cat) : null;
+  const chip = (active: boolean) =>
+    `flex min-h-9 items-center whitespace-nowrap rounded-full border px-3.5 text-sm transition ${
+      active ? "border-accent/50 bg-accent-soft font-semibold text-accent-fg" : "border-line text-muted hover:border-line-strong hover:text-fg"
+    }`;
 
   return (
-    <div className="space-y-5">
-      {stale && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
-          {lastAt
-            ? `Aucune collecte réussie depuis plus de ${STALE_HOURS} h. Vérifie l'onglet Actions du repo GitHub.`
-            : "Aucune collecte pour l'instant. Lance « Collecte des news » dans l'onglet Actions du repo GitHub."}
-        </div>
-      )}
-      {lastFailed && !stale && (
-        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
-          La dernière collecte a échoué. Le fil date de la précédente collecte réussie.
-        </div>
-      )}
-      {(failing ?? 0) > 0 && (
-        <Link href="/reglages" className="block rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
-          {failing} source(s) en erreur à la dernière collecte : voir les Réglages.
-        </Link>
-      )}
+    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+      <CollectAlerts s={status} />
 
-      <div className="space-y-3">
+      <header className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h1 className="m-0 font-serif text-4xl font-bold">{catLabel ?? "Le fil"}</h1>
+          {status.lastAt && <span className="text-[13px] text-subtle">Dernière collecte à {formatTime(status.lastAt)}</span>}
+        </div>
         <div className="flex flex-wrap gap-2">
-          <Chip active={!p.cat} to={href(p, { cat: undefined })}>Tout</Chip>
+          <Link href={href(p, { cat: undefined })} className={chip(!p.cat)} aria-current={!p.cat ? "page" : undefined}>
+            Tout
+          </Link>
           {(categories ?? []).map((c) => (
-            <Chip key={c.slug} active={p.cat === c.slug} to={href(p, { cat: c.slug })}>{c.name}</Chip>
+            <Link key={c.slug} href={href(p, { cat: c.slug })} className={chip(p.cat === c.slug)} aria-current={p.cat === c.slug ? "page" : undefined}>
+              {c.name}
+            </Link>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-neutral-500">
-          <div className="flex gap-2">
-            {(Object.keys(SORTS) as Sort[]).map((s) => (
-              <Chip key={s} active={sort === s} to={href(p, { tri: s })}>{SORTS[s]}</Chip>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            {(Object.keys(PERIODS) as Period[]).map((d) => (
-              <Chip key={d} active={period === d} to={href(p, { periode: d })}>{d}</Chip>
-            ))}
-          </div>
-          <Link href={href(p, { masquer: hideDisliked ? "non" : undefined })} className="hover:text-neutral-300">
-            {hideDisliked ? "Afficher les 👎" : "Masquer les 👎"}
-          </Link>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm text-muted">
+          <FilterSelect
+            label="Tri"
+            value={sort}
+            options={(Object.keys(SORTS) as Sort[]).map((s) => ({ value: s, label: SORTS[s], href: href(p, { tri: s }) }))}
+          />
+          <FilterSelect
+            label="Période"
+            value={period}
+            options={(Object.keys(PERIODS) as Period[]).map((d) => ({ value: d, label: PERIOD_LABELS[d], href: href(p, { periode: d }) }))}
+          />
           {prevIso && (
-            <Link href={href(p, { vus: hideSeen ? undefined : "non" })} className="hover:text-neutral-300">
-              {hideSeen ? "Afficher le déjà vu" : "Nouveaux sujets"}
+            <Link href={href(p, { vus: hideSeen ? undefined : "non" })} className={chip(hideSeen)} aria-pressed={hideSeen}>
+              Nouveaux sujets
             </Link>
           )}
-          {lastAt && (
-            <span className="ml-auto text-xs">
-              Dernière collecte réussie : {lastAt.toLocaleString("fr-FR", { timeZone: "Asia/Dubai" })}
-            </span>
-          )}
+          <Link href={href(p, { masquer: hideDisliked ? "non" : undefined })} className="text-subtle hover:text-fg">
+            {hideDisliked ? "Afficher les sujets écartés" : "Masquer les sujets écartés"}
+          </Link>
         </div>
-      </div>
+      </header>
 
-      {error && <p className="text-red-400">Erreur de lecture de la base : {error.message}</p>}
+      {error && <p className="text-rose-300">Erreur de lecture de la base : {error.message}</p>}
       {list.length === 0 && !error && (
-        <p className="py-16 text-center text-neutral-500">Aucune news pour ces filtres pour l&apos;instant.</p>
+        <p className="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
+          {hideSeen ? "Tu as tout vu depuis ta dernière visite." : "Aucune news pour ces filtres pour l'instant."}
+        </p>
       )}
-      <div className="grid gap-3">
+      <div>
         {list.map((c) => (
           <NewsCard
             key={c.id}
@@ -196,10 +166,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
       </div>
 
       {(page > 1 || hasNext) && (
-        <div className="flex justify-between pt-2 text-sm">
-          {page > 1 ? <Link href={href(p, { page: String(page - 1) })} className="text-neutral-400 hover:text-neutral-100">← Précédentes</Link> : <span />}
-          {hasNext && <Link href={href(p, { page: String(page + 1) })} className="text-neutral-400 hover:text-neutral-100">Suite →</Link>}
-        </div>
+        <nav className="flex justify-between text-sm" aria-label="Pages">
+          {page > 1 ? <Link href={href(p, { page: String(page - 1) })} className="text-muted hover:text-fg">← Précédentes</Link> : <span />}
+          {hasNext && <Link href={href(p, { page: String(page + 1) })} className="text-muted hover:text-fg">Suite →</Link>}
+        </nav>
+      )}
+      {!hasNext && list.length > 0 && hideSeen && (
+        <p className="text-center text-sm text-subtle">
+          Tu as tout vu depuis ta dernière visite. <Link href={href(p, { vus: undefined })} className="text-accent hover:text-accent-fg">Afficher tous les sujets</Link>
+        </p>
       )}
     </div>
   );

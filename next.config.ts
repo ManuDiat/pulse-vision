@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // L'ancienne page « Top du jour » est remplacée par le Briefing (page d'accueil)
+  async redirects() {
+    return [{ source: "/top", destination: "/", permanent: false }];
+  },
 };
 
 export default nextConfig;

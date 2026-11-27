@@ -55,10 +55,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           placeholder="Mot de passe"
           autoFocus
           required
-          className="w-full rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 outline-none focus:border-violet-500"
+          className="w-full rounded-lg border border-line-strong bg-card px-3 py-2 outline-none focus:border-amber-500"
         />
         {msg && <p className="text-sm text-red-400">{msg}</p>}
-        <button className="w-full rounded-lg bg-violet-600 px-3 py-2 font-medium hover:bg-violet-500">Entrer</button>
+        <button className="w-full rounded-lg bg-amber-600 px-3 py-2 font-medium hover:bg-amber-500">Entrer</button>
       </form>
     </div>
   );

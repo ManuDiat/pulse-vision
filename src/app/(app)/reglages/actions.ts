@@ -20,7 +20,7 @@ const ID_PATTERNS: Record<Exclude<Kind, "rss">, RegExp> = {
 
 function done(message?: string): never {
   revalidatePath("/reglages");
-  revalidatePath("/");
+  revalidatePath("/", "layout");
   redirect(message ? `/reglages?msg=${encodeURIComponent(message)}` : "/reglages");
 }
 

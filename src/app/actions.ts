@@ -16,6 +16,6 @@ export async function setFeedback(clusterId: number, verdict: 1 | -1): Promise<{
     .update({ verdict: next, verdict_at: next === null ? null : new Date().toISOString() })
     .eq("id", clusterId);
   if (upd.error) return { ok: false, error: upd.error.message };
-  revalidatePath("/");
+  revalidatePath("/", "layout");
   return { ok: true };
 }

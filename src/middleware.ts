@@ -12,7 +12,7 @@ export async function middleware(req: NextRequest) {
   if (ok) {
     const res = NextResponse.next();
     // Suivi des visites sur le fil (pour le marqueur « Nouveau »)
-    if (req.nextUrl.pathname === "/" && req.method === "GET" && !req.headers.get("next-router-prefetch")) {
+    if ((req.nextUrl.pathname === "/" || req.nextUrl.pathname === "/fil") && req.method === "GET" && !req.headers.get("next-router-prefetch")) {
       const now = Date.now();
       const prev = previousVisit(now, req.cookies.get(VISIT_LAST)?.value, req.cookies.get(VISIT_PREV)?.value);
       const opts = { httpOnly: true, secure: true, sameSite: "lax" as const, path: "/", maxAge: 400 * 86400 };
