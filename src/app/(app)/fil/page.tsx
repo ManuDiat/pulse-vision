@@ -68,7 +68,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     let r = q.gte("first_at", since).gt("source_count", 0);
     if (p.sujet) r = r.eq("ft.topic_id", topic?.id ?? -1);
     if (p.cat) r = r.eq("category", p.cat);
-    if (hideDisliked) r = r.or("verdict.is.null,verdict.eq.1");
+    if (hideDisliked) r = r.or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
     if (hideSeen) r = r.gt("first_seen_at", prevIso);
     return r;
   };

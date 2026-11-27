@@ -13,7 +13,7 @@ type Mention = {
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind))), cluster_topics(topic_id)";
+  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind))), cluster_topics(topic_id)";
 
 export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[] };
 
@@ -33,6 +33,8 @@ export type Cluster = {
   scored_at: string | null;
   verdict: number | null;
   verdict_reason: string | null;
+  kind: string | null;
+  ai_hidden: string | null;
   articles: Article[];
   cluster_topics?: { topic_id: number }[];
 };
@@ -61,7 +63,8 @@ const RELIABILITY = ["", "Très peu fiable", "Peu fiable", "Moyenne", "Fiable", 
 const RELIABILITY_COLOR = ["", "text-rose-300", "text-orange-300", "text-yellow-200", "text-emerald-300", "text-emerald-200"];
 
 /** Chaud : repris par au moins 3 sources, sujet apparu il y a moins de 24 h. */
-const HOT_SOURCES = 3;
+/** « Chaud » : popularité ≥ 50, soit au moins 3 rédactions, ou 2 avec une vraie discussion (Hacker News…) */
+const HOT_POPULARITY = 50;
 const HOT_HOURS = 24;
 /** En dessous, une publication plus récente n'est pas comptée comme une reprise. */
 const RELAY_MIN_MS = 3600_000;
@@ -91,7 +94,7 @@ export function describe(c: Cluster) {
   const trending = kinds.length > 0 && kinds.every((k) => k && TRENDING_KINDS.has(k));
   const firstAt = c.published_at ?? c.first_seen_at;
   const relayed = new Date(c.latest_at).getTime() - new Date(firstAt).getTime() > RELAY_MIN_MS;
-  const hot = c.source_count >= HOT_SOURCES && Date.now() - new Date(firstAt).getTime() < HOT_HOURS * 3600_000;
+  const hot = c.source_count >= 2 && c.popularity >= HOT_POPULARITY && Date.now() - new Date(firstAt).getTime() < HOT_HOURS * 3600_000;
   const excerpt = cleanExcerpt(main?.excerpt, c.title) ?? cleanExcerpt(articles.find((a) => cleanExcerpt(a.excerpt, a.title))?.excerpt, c.title);
 
   return {
@@ -218,6 +221,8 @@ export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
   );
 }
 
+const HIDDEN_LABEL: Record<string, string> = { promo: "promo ou bon plan", spam: "copie ou spam probable", vide: "rien à lire" };
+
 /** Bas de carte commun : scores, sources et avis, sur une ligne quand la place le permet. */
 export function CardFooter({ c, d, details = true }: { c: Cluster; d: Info; details?: boolean }) {
   return (
@@ -235,6 +240,11 @@ export function CardFooter({ c, d, details = true }: { c: Cluster; d: Info; deta
             </Link>
           </FeedbackButtons>
       </div>
+      {c.ai_hidden && c.verdict !== 1 && (
+        <p className="m-0 text-sm text-subtle">
+          Écartée par l&apos;IA : {HIDDEN_LABEL[c.ai_hidden] ?? c.ai_hidden}. Clique « Intéressant » si elle mérite sa place.
+        </p>
+      )}
       {details && <SourceDetails c={c} d={d} />}
     </div>
   );

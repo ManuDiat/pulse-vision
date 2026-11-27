@@ -60,7 +60,7 @@ export default async function Archives({ searchParams }: { searchParams: Promise
   if (days) q = q.gte("first_at", new Date(Date.now() - days * 86400_000).toISOString());
   if (p.sujet) q = q.eq("ft.topic_id", topic?.id ?? -1);
   if (p.cat) q = q.eq("category", p.cat);
-  q = liked ? q.eq("verdict", 1) : q.or("verdict.is.null,verdict.eq.1");
+  q = liked ? q.eq("verdict", 1) : q.or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
   // Recherche en français (titre et résumé FR), en anglais (titre d'origine) et dans le texte complet des articles
   if (query) {
     // Texte complet : les news dont un article contient les mots (recherche faite en base)

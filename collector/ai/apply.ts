@@ -7,9 +7,22 @@ import { must, publicDb } from "../lib/db";
 const resultsFile = process.argv[2] ?? "ai-results.json";
 const pendingFile = process.argv[3] ?? "ai-pending.json";
 
-type Result = { id: number; category: string | null; relevance: number; title_fr: string; summary_fr: string; why_fr?: string | null; reason?: string };
+type Result = {
+  id: number;
+  category: string | null;
+  relevance: number;
+  title_fr: string;
+  summary_fr: string;
+  why_fr?: string | null;
+  reason?: string;
+  kind?: string | null;
+  hide?: string | null;
+  same_event_as?: number | null;
+};
+const KINDS = new Set(["annonce", "etude", "outil", "depot", "opinion", "tutoriel", "autre"]);
+const HIDES = new Set(["promo", "spam", "vide"]);
 
-function validate(raw: unknown, allowed: Set<number>): Result[] {
+function validate(raw: unknown, allowed: Set<number>, candidates: Map<number, Set<number>>): Result[] {
   if (!Array.isArray(raw)) throw new Error("ai-results.json doit contenir un tableau JSON.");
   const errors: string[] = [];
   raw.forEach((r, i) => {
@@ -24,6 +37,10 @@ function validate(raw: unknown, allowed: Set<number>): Result[] {
       errors.push(`${where} : why_fr invalide`);
     if (o.category !== null && typeof o.category !== "string") errors.push(`${where} : category invalide`);
     if (o.reason !== undefined && o.reason !== null && typeof o.reason !== "string") errors.push(`${where} : reason invalide`);
+    if (o.kind !== undefined && o.kind !== null && !KINDS.has(o.kind as string)) errors.push(`${where} : kind invalide`);
+    if (o.hide !== undefined && o.hide !== null && !HIDES.has(o.hide as string)) errors.push(`${where} : hide invalide`);
+    if (o.same_event_as !== undefined && o.same_event_as !== null && !candidates.get(o.id as number)?.has(o.same_event_as as number))
+      errors.push(`${where} : same_event_as doit être l'id d'un de ses candidates`);
   });
   if (errors.length) throw new Error("Résultats refusés :\n" + errors.join("\n"));
   return raw as Result[];
@@ -32,15 +49,21 @@ function validate(raw: unknown, allowed: Set<number>): Result[] {
 async function main() {
   const token = process.env.SCORER_TOKEN;
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
-  const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as { batch_id: string; items: { id: number }[] };
-  const results = validate(JSON.parse(readFileSync(resultsFile, "utf8")), new Set(pending.items.map((i) => i.id)));
+  const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as {
+    batch_id: string;
+    items: { id: number; candidates?: { id: number }[] }[];
+  };
+  const candidates = new Map(pending.items.map((i) => [i.id, new Set((i.candidates ?? []).map((c) => c.id))]));
+  const results = validate(JSON.parse(readFileSync(resultsFile, "utf8")), new Set(pending.items.map((i) => i.id)), candidates);
 
   const res = must(
     await publicDb().rpc("scoring_apply", { p_token: token, p_batch: pending.batch_id, p_results: results }),
     "enregistrement des notes",
-  ) as { scored: number; rejected: { item: string; error: string }[]; remaining_in_batch: number };
+  ) as { scored: number; merged?: number; merge_refused?: [number, number][]; rejected: { item: string; error: string }[]; remaining_in_batch: number };
 
-  console.log(`${res.scored} news notées, ${res.remaining_in_batch} restantes dans le lot.`);
+  console.log(`${res.scored} news notées, ${res.merged ?? 0} rattachées à une news existante, ${res.remaining_in_batch} restantes dans le lot.`);
+  // Une fusion refusée n'est pas une erreur : la news reste à part (avis déjà donné, trop éloignée…)
+  if (res.merge_refused?.length) console.log(`Fusions laissées de côté : ${res.merge_refused.map(([a, b]) => `${a}→${b}`).join(", ")}`);
   if (res.rejected.length) {
     console.log("Refusées par la base :");
     for (const r of res.rejected) console.log(`- ${r.error} (${r.item})`);

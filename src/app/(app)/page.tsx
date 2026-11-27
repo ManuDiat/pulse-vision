@@ -30,6 +30,9 @@ function firstSentence(text: string | null, max = 180): string | null {
   return s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, "")}…` : s;
 }
 
+const byPopularity = (a: Cluster, b: Cluster) =>
+  b.popularity - a.popularity || (b.relevance ?? -1) - (a.relevance ?? -1) || b.id - a.id;
+
 const byRelevance = (a: Cluster, b: Cluster) =>
   (b.relevance ?? -1) - (a.relevance ?? -1) || b.popularity - a.popularity || b.id - a.id;
 
@@ -55,7 +58,10 @@ function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolea
   );
 }
 
-export default async function Briefing() {
+type View = "pertinence" | "popularite";
+
+export default async function Briefing({ searchParams }: { searchParams: Promise<{ vue?: string | string[] }> }) {
+  const view: View = (await searchParams).vue === "popularite" ? "popularite" : "pertinence";
   const supabase = db();
   const jar = await cookies();
   const prevVisit = previousVisit(Date.now(), jar.get(VISIT_LAST)?.value, jar.get(VISIT_PREV)?.value);
@@ -67,7 +73,8 @@ export default async function Briefing() {
       .select(CLUSTER_SELECT)
       .gte("first_at", since)
       .gt("source_count", 0)
-      .or("verdict.is.null,verdict.eq.1")
+      // Avis « Pas pour moi » et news masquées par l'IA (promo, spam, vide) écartés, sauf « Intéressant »
+      .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)")
       .order("relevance", { ascending: false, nullsFirst: false })
       .order("popularity", { ascending: false })
       .limit(1000),
@@ -83,11 +90,12 @@ export default async function Briefing() {
   const all = (data ?? []) as unknown as Cluster[];
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
   const isNew = (c: Cluster) => prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit;
-  const scored = all.filter((c) => c.scored_at).sort(byRelevance);
+  // Les dépôts de code bruts restent dans le fil, pas dans le Briefing
+  const scored = all.filter((c) => c.scored_at && (c.kind !== "depot" || c.verdict === 1)).sort(view === "popularite" ? byPopularity : byRelevance);
   const [lead, ...must] = scored.slice(0, MUST_COUNT);
   const taken = new Set([lead, ...must].filter(Boolean).map((c) => c.id));
   const hot = all
-    .filter((c) => !taken.has(c.id) && describe(c).hot)
+    .filter((c) => !taken.has(c.id) && c.kind !== "depot" && describe(c).hot)
     .sort((a, b) => b.source_count - a.source_count || b.popularity - a.popularity)
     .slice(0, HOT_COUNT);
   for (const c of hot) taken.add(c.id);
@@ -100,6 +108,7 @@ export default async function Briefing() {
   const newCount = prevVisit === null ? null : all.filter(isNew).length;
   const pending = all.length - scored.length;
 
+  const mustTitle = view === "popularite" ? "Les plus repris" : "À ne pas rater";
   const today = new Date().toLocaleDateString("fr-FR", { timeZone: "Asia/Dubai", weekday: "long", day: "numeric", month: "long" });
   const sectionTitle = "m-0 font-sans text-lg/7 font-semibold text-fg";
   const leadInfo = lead ? describe(lead) : null;
@@ -108,7 +117,7 @@ export default async function Briefing() {
   const toc = (
     <>
       <a href="#incontournables" className={tocItem}>
-        À ne pas rater <span className="text-subtle">{1 + must.length}</span>
+        {mustTitle} <span className="text-subtle">{1 + must.length}</span>
       </a>
       {hot.length > 0 && (
         <a href="#chaud" className={tocItem}>
@@ -150,6 +159,25 @@ export default async function Briefing() {
               .filter(Boolean)
               .join(" · ")}
           </p>
+          <nav aria-label="Classer le briefing" className="flex w-fit rounded-lg border border-line-strong p-0.5 text-sm">
+            {(
+              [
+                ["pertinence", "Pour moi", "/"],
+                ["popularite", "Les plus repris", "/?vue=popularite"],
+              ] as const
+            ).map(([v, label, href]) => (
+              <Link
+                key={v}
+                href={href}
+                aria-current={view === v ? "page" : undefined}
+                className={`inline-flex min-h-9 items-center rounded-md px-3 transition-colors motion-reduce:transition-none ${
+                  view === v ? "bg-raised font-semibold text-fg" : "text-muted hover:text-fg"
+                }`}
+              >
+                {label}
+              </Link>
+            ))}
+          </nav>
         </header>
 
         {error && (
@@ -185,7 +213,7 @@ export default async function Briefing() {
 
         {lead && leadInfo && (
           <section id="incontournables" aria-labelledby="h-must" className="flex scroll-mt-24 flex-col gap-4">
-            <h2 id="h-must" className={sectionTitle}>À ne pas rater</h2>
+            <h2 id="h-must" className={sectionTitle}>{mustTitle}</h2>
             <article className="rounded-xl border border-line bg-card p-6 md:p-8">
               <CardText
                 href={leadInfo.href}
