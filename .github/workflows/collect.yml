@@ -2,7 +2,7 @@ name: Collecte des news
 
 on:
   schedule:
-    - cron: "17 * * * *"   # toutes les heures, à la 7e minute
+    - cron: "17 * * * *"   # toutes les heures, à la 17e minute
   workflow_dispatch: {}    # lancement manuel possible depuis l'onglet Actions
 
 permissions:
