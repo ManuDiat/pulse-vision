@@ -46,6 +46,13 @@ while todo and len(vus) < 80:
 print("fichiers JS parcourus :", len(vus), sorted(x.split('/')[-1] for x in vus)[:20])
 print("operations trouvées :", len(qids), sorted(qids)[:60])
 print("adresses d'API vues :", sorted(apis)[:60])
+# Secours : identifiants publiés par la bibliothèque libre twscrape (tenue à jour par sa communauté)
+if not qids.get("UserTweets"):
+    for path in ["twscrape/api.py", "twscrape/queue_client.py"]:
+        _, _, py = req("https://raw.githubusercontent.com/vladkens/twscrape/main/" + path)
+        for name, qid in re.findall(r'OP_(\w+)\s*=\s*"([A-Za-z0-9_-]+)/\w+"', py):
+            qids.setdefault(name, qid)
+    print("identifiants repris de twscrape :", {k: qids.get(k) for k in ["UserByScreenName", "UserTweets", "SearchTimeline"]})
 for n in ["UserByScreenName", "UserTweets", "SearchTimeline", "TweetResultByRestId"]:
     print("  queryId", n, "=", qids.get(n))
 
