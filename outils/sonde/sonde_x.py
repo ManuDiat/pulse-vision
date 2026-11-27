@@ -21,11 +21,12 @@ def req(url, headers=None, data=None, method=None):
 st, _, html = req("https://x.com/")
 print("page x.com :", st, len(html))
 qids = {}
-scripts = sorted(set(re.findall(r'https://abs\.twimg\.com/responsive-web/client-web[^"\']+?\.js', html)))
-print("scripts trouvés :", len(scripts))
-for s in scripts:
-    if "main" not in s:
-        continue
+scripts = sorted(set(re.findall(r'https://abs\.twimg\.com/[^"\'\s]+?\.js', html)))
+print("scripts trouvés :", len(scripts), [x.split('/')[-1] for x in scripts][:15])
+if not scripts:
+    print("extrait page :", re.sub(r"\s+", " ", html)[:1500])
+scripts.sort(key=lambda x: 0 if "main" in x else 1)
+for s in scripts[:25]:
     _, _, js = req(s)
     for qid, name in re.findall(r'queryId:"([^"]+)",operationName:"([^"]+)"', js):
         qids[name] = qid

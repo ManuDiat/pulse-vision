@@ -8,4 +8,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Jeton invite X
-        run: python3 outils/sonde/sonde_x.py
+        run: python3 -u outils/sonde/sonde_x.py
