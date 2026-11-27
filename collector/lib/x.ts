@@ -431,3 +431,6 @@ export function xScore(p: XPost, baseline: number | null, now = Date.now()): num
   }
   return Math.round(clamp(base + spread + boost, 0, 20));
 }
+
+/** Diagnostic temporaire (comparaison des méthodes de lecture) : ne pas utiliser ailleurs */
+export const _diag = { viaFx, readTimeline, gql, collectTweets, accounts };
