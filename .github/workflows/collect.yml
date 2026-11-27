@@ -63,5 +63,9 @@ jobs:
       - run: npx tsx collect.ts
         env:
           COLLECT_KIND: x
+          # Comptes X secondaires (« auth_token;ct0 »), seulement pour combler les trous
+          X_COMPTE_1: ${{ secrets.X_COMPTE_1 }}
+          X_COMPTE_2: ${{ secrets.X_COMPTE_2 }}
+          X_COMPTE_3: ${{ secrets.X_COMPTE_3 }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

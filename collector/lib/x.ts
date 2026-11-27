@@ -2,6 +2,8 @@
 // 1. FxTwitter (service public gratuit) : vrai fil chronologique, avec vues, likes, reposts…
 // 2. En secours, lecture « invité » de X lui-même (jeton invité, sans compte) : X sert parfois
 //    un « best of » au lieu des derniers posts, mais les posts récents qu'il renvoie sont exacts.
+// 3. Pour les trous seulement (aucun post récent visible), lecture avec un compte X secondaire
+//    (secrets X_COMPTE_1..3 au format « auth_token;ct0 »), une douzaine de lectures par heure au plus.
 // Testé depuis GitHub Actions le 2026-11-27 : FxTwitter 78/96 comptes, invité 93/93, ensemble ~90 %.
 import { safeFetch } from "./http";
 
@@ -19,7 +21,7 @@ export type XPost = {
   bookmarks: number;
   /** Liens externes cités dans le post (articles, dépôts…) */
   links: string[];
-  method: "fx" | "invite";
+  method: "fx" | "invite" | "compte";
 };
 
 const BROWSER_UA =
@@ -175,15 +177,23 @@ async function guestToken(): Promise<string> {
   return t;
 }
 
-async function gql<T>(name: string, variables: Record<string, unknown>): Promise<T> {
+type Account = { label: string; token: string; ct0: string; uses: number; paused: string | null };
+
+async function gql<T>(name: string, variables: Record<string, unknown>, account?: Account): Promise<T> {
   const ids = await queryIds();
-  const token = await guestToken();
-  guest.uses++;
+  const auth: Record<string, string> = account
+    ? {
+        Cookie: `auth_token=${account.token}; ct0=${account.ct0}`,
+        "x-csrf-token": account.ct0,
+        "x-twitter-auth-type": "OAuth2Session",
+      }
+    : { "x-guest-token": await guestToken() };
+  if (!account) guest.uses++;
   const qs = new URLSearchParams({ variables: JSON.stringify(variables), features: JSON.stringify(FEATURES) });
   const r = await safeFetch(`https://api.x.com/graphql/${ids[name]}/${name}?${qs}`, {
     headers: {
       Authorization: `Bearer ${WEB_BEARER}`,
-      "x-guest-token": token,
+      ...auth,
       "x-twitter-active-user": "yes",
       "User-Agent": BROWSER_UA,
       Referer: "https://x.com/",
@@ -229,12 +239,19 @@ function collectTweets(node: unknown, out: GqlTweet[]) {
   for (const v of Object.values(o)) collectTweets(v, out);
 }
 
-/** null : lecture impossible (panne, bridage) ; "absent" : X dit que le compte n'existe pas ou plus */
-async function viaGuest(handle: string): Promise<XPost[] | null | "absent"> {
+/**
+ * Lecture du fil par les requêtes internes de X, sans compte (jeton invité) ou avec un compte secondaire.
+ * null : lecture impossible (panne, bridage) ; "absent" : X dit que le compte n'existe pas ou plus.
+ * Avec un compte, une erreur est relancée telle quelle pour que l'appelant puisse mettre le compte en pause.
+ */
+async function readTimeline(handle: string, account?: Account): Promise<XPost[] | null | "absent"> {
   try {
-    const u = await gql<{ data?: { user?: { result?: { rest_id?: string; __typename?: string } } } }>("UserByScreenName", {
-      screen_name: handle,
-    });
+    const u = await gql<{ data?: { user?: { result?: { rest_id?: string; __typename?: string } } }; errors?: { code?: number; message?: string }[] }>(
+      "UserByScreenName",
+      { screen_name: handle },
+      account,
+    );
+    if (account && u.errors?.length && !u.data?.user) throw new Error(`X : ${u.errors[0].code ?? ""} ${u.errors[0].message ?? ""}`.trim());
     const res = u.data?.user?.result;
     if (u.data && (!u.data.user || res?.__typename === "UserUnavailable")) return "absent";
     const uid = res?.rest_id;
@@ -245,7 +262,7 @@ async function viaGuest(handle: string): Promise<XPost[] | null | "absent"> {
       includePromotedContent: false,
       withQuickPromoteEligibilityTweetFields: false,
       withVoice: true,
-    });
+    }, account);
     const tweets: GqlTweet[] = [];
     collectTweets(t, tweets);
     const me = handle.toLowerCase();
@@ -273,14 +290,48 @@ async function viaGuest(handle: string): Promise<XPost[] | null | "absent"> {
         replies: n(l.reply_count),
         bookmarks: n(l.bookmark_count),
         links: externalLinks((l.entities?.urls ?? []).map((x) => x.expanded_url)),
-        method: "invite",
+        method: account ? "compte" : "invite",
       });
     }
     return posts.length ? posts : null;
-  } catch {
+  } catch (e) {
+    if (account) throw e;
     return null;
   }
 }
+
+// ───────────────────────── Comptes secondaires ─────────────────────────
+
+/** Lectures avec compte par passage (toutes comptes confondus) : de quoi combler les trous, pas plus */
+const ACCOUNT_BUDGET = 12;
+let accountReads = 0;
+const accounts: Account[] = [1, 2, 3].flatMap((i) => {
+  const [token, ct0] = (process.env[`X_COMPTE_${i}`] ?? "").split(";").map((x) => x.trim());
+  return token && ct0 ? [{ label: `compte ${i}`, token, ct0, uses: 0, paused: null }] : [];
+});
+
+/** État des comptes secondaires pour le journal de collecte et la page Réglages */
+export function xAccountsReport() {
+  return accounts.map((a) => ({ compte: a.label, lectures: a.uses, pause: a.paused }));
+}
+
+async function viaAccount(handle: string): Promise<XPost[] | null | "absent"> {
+  if (accountReads >= ACCOUNT_BUDGET) return null;
+  const acc = accounts.filter((a) => !a.paused).sort((a, b) => a.uses - b.uses)[0];
+  if (!acc) return null;
+  accountReads++;
+  acc.uses++;
+  try {
+    return await readTimeline(handle, acc);
+  } catch (e) {
+    // 401/403 : jeton expiré ou compte bloqué ; 429 : limite atteinte ; autre erreur X : on arrête aussi par prudence
+    acc.paused = (e instanceof Error ? e.message : String(e)).slice(0, 200);
+    console.warn(`X ${acc.label} mis en pause pour ce passage : ${acc.paused}`);
+    return null;
+  }
+}
+
+const isRecent = (p: XPost) => Date.now() - new Date(p.posted_at).getTime() < 72 * 3600_000;
 
 // Coupe-circuit : si FxTwitter échoue sur plusieurs comptes de suite (panne, bridage fort), on ne lui
 // fait plus qu'un essai par compte, sans pause, pour que le tour tienne dans le temps du job.
@@ -298,7 +349,12 @@ export async function fetchXPosts(handle: string): Promise<XPost[]> {
   }
   fxFailStreak = fx ? 0 : fxFailStreak + 1;
   if (fx?.length) return fx;
-  const inv = await viaGuest(handle);
+  const inv = await readTimeline(handle);
+  // FxTwitter muet et lecture sans compte sans aucun post récent (« best of ») : un compte secondaire comble le trou
+  if (!fx && inv !== "absent" && !(Array.isArray(inv) && inv.some(isRecent))) {
+    const acc = await viaAccount(handle);
+    if (Array.isArray(acc)) return acc;
+  }
   if (Array.isArray(inv)) return inv;
   if (fx) return []; // FxTwitter a répondu : le compte vit, il n'a simplement rien posté de neuf
   if (inv === "absent") throw new Error("compte introuvable sur X (renommé, suspendu ou supprimé ?)");

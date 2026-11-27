@@ -5,7 +5,7 @@ import { db, must } from "./lib/db";
 import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
 import { articleText, htmlToText } from "./lib/fulltext";
-import { interactions, xScore } from "./lib/x";
+import { interactions, xAccountsReport, xScore } from "./lib/x";
 
 const supabase = db();
 /** COLLECT_KIND=x : seulement les comptes X (job à part, plus lent à cause des délais entre requêtes) */
@@ -431,7 +431,7 @@ async function main() {
       status,
       started_at: started,
       finished_at: new Date().toISOString(),
-      summary: { clusters_touched: touched.size, failures, pruned, texts, sources: report },
+      summary: { clusters_touched: touched.size, failures, pruned, texts, sources: report, ...(ONLY_X ? { comptes_x: xAccountsReport() } : {}) },
     }),
     "journal de collecte",
   );
