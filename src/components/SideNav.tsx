@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { CategoryIcon, IconBrand, IconBriefing, IconFeed, IconSettings } from "./Icons";
+import { CategoryIcon, IconAdd, IconFollow, IconBrand, IconBriefing, IconFeed, IconSettings } from "./Icons";
 
 type Category = { slug: string; name: string };
+type Topic = { slug: string; name: string };
 
 const MAIN = [
   { href: "/", label: "Briefing", Icon: IconBriefing },
@@ -12,10 +13,11 @@ const MAIN = [
 ];
 
 /** Menu en colonne sur ordinateur ; sur mobile, une barre avec les seules destinations principales. */
-export function SideNav({ categories }: { categories: Category[] }) {
+export function SideNav({ categories, topics }: { categories: Category[]; topics: Topic[] }) {
   const path = usePathname();
   const params = useSearchParams();
   const cat = path === "/fil" ? params.get("cat") : null;
+  const sujet = path === "/fil" ? params.get("sujet") : null;
 
   const item = (active: boolean) =>
     `min-h-10 items-center whitespace-nowrap rounded-lg px-3 text-sm transition ${
@@ -33,7 +35,7 @@ export function SideNav({ categories }: { categories: Category[] }) {
           <span className="hidden min-[440px]:inline">Pulse Vision</span>
         </Link>
         {MAIN.map((m) => {
-          const active = m.href === "/" ? path === "/" : path === m.href && !(m.href === "/fil" && cat);
+          const active = m.href === "/" ? path === "/" : path === m.href && !(m.href === "/fil" && (cat || sujet));
           return (
             <Link key={m.href} href={m.href} aria-current={active ? "page" : undefined} className={`flex gap-2.5 ${item(active)}`}>
               <m.Icon size={18} className={active ? "text-accent" : ""} />
@@ -41,6 +43,22 @@ export function SideNav({ categories }: { categories: Category[] }) {
             </Link>
           );
         })}
+        <p className="mt-6 hidden px-3 pb-1 text-xs font-semibold uppercase tracking-widest text-subtle md:block">Suivis</p>
+        {topics.map((t) => (
+          <Link
+            key={t.slug}
+            href={`/fil?sujet=${encodeURIComponent(t.slug)}`}
+            aria-current={sujet === t.slug ? "page" : undefined}
+            className={`hidden gap-2.5 md:flex ${item(sujet === t.slug)}`}
+          >
+            <IconFollow className={sujet === t.slug ? "text-accent" : "text-subtle"} />
+            <span className="truncate">{t.name}</span>
+          </Link>
+        ))}
+        <Link href="/reglages#sujets" className={`hidden gap-2.5 md:flex ${item(false)} text-subtle`}>
+          <IconAdd className="text-subtle" />
+          {topics.length ? "Gérer mes sujets" : "Suivre un sujet"}
+        </Link>
         {categories.length > 0 && (
           <p className="mt-6 hidden px-3 pb-1 text-xs font-semibold uppercase tracking-widest text-subtle md:block">Thèmes</p>
         )}

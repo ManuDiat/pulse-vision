@@ -16,6 +16,7 @@ import {
   Cpu,
   Inbox,
   Microscope,
+  Radar,
   Plus,
   Scale,
   Tag,
@@ -79,6 +80,8 @@ export const IconWarning = lucide(TriangleAlert);
 export const IconClock = lucide(Clock);
 export const IconEmpty = lucide(Inbox);
 export const IconAdd = lucide(Plus);
+/** Sujet suivi */
+export const IconFollow = lucide(Radar);
 export const IconDelete = lucide(Trash2);
 
 const CATEGORY: Record<string, LucideIcon> = {

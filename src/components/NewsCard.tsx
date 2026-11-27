@@ -2,7 +2,9 @@ import { CardText } from "./CardText";
 import { FeedbackButtons } from "./FeedbackButtons";
 import { ScoreBars } from "./ScoreBars";
 import { isFrench } from "@/lib/lang";
-import { IconChevron, IconClock, IconHot, IconNew, IconSources } from "./Icons";
+import Link from "next/link";
+import { IconChevron, IconClock, IconFollow, IconHot, IconNew, IconSources } from "./Icons";
+import type { TopicMap } from "@/lib/topics";
 
 type Mention = {
   discussion_url: string | null;
@@ -11,7 +13,7 @@ type Mention = {
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind)))";
+  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind))), cluster_topics(topic_id)";
 
 export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[] };
 
@@ -31,6 +33,7 @@ export type Cluster = {
   scored_at: string | null;
   verdict: number | null;
   articles: Article[];
+  cluster_topics?: { topic_id: number }[];
 };
 
 const safeHref = (u: string | null | undefined) => (u && /^https?:\/\//i.test(u) ? u : undefined);
@@ -112,7 +115,7 @@ export function describe(c: Cluster) {
 type Info = ReturnType<typeof describe>;
 
 /** Ligne d'infos, toujours dans le même ordre : thème · chronologie · sources · état. */
-export function MetaLine({ d, category, isNew }: { d: Info; category?: string | null; isNew?: boolean }) {
+export function MetaLine({ d, category, isNew, topics }: { d: Info; category?: string | null; isNew?: boolean; topics?: { slug: string; name: string }[] }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
       {category && <span className="font-semibold text-accent">{category}</span>}
@@ -131,6 +134,22 @@ export function MetaLine({ d, category, isNew }: { d: Info; category?: string | 
         <span className="inline-flex items-center gap-1 self-center rounded-full bg-accent-soft py-px pl-1.5 pr-2 text-xs font-semibold text-accent-fg" title="Repris par au moins 3 sources en moins de 24 h">
           <IconHot size={14} className="text-accent" />
           Chaud
+        </span>
+      )}
+      {topics && topics.length > 0 && (
+        <span className="inline-flex items-center gap-1.5 self-center">
+          {topics.slice(0, 2).map((t) => (
+            <Link
+              key={t.slug}
+              href={`/fil?sujet=${encodeURIComponent(t.slug)}`}
+              className="inline-flex items-center gap-1 rounded-full border border-line-strong py-px pl-1.5 pr-2 text-xs text-fg hover:border-accent/60"
+              title={`Sujet suivi : ${t.name}`}
+            >
+              <IconFollow size={13} className="text-accent" />
+              {t.name}
+            </Link>
+          ))}
+          {topics.length > 2 && <span className="text-xs text-subtle">+{topics.length - 2}</span>}
         </span>
       )}
       {isNew && (
@@ -211,7 +230,13 @@ export function CardFooter({ c, d, details = true }: { c: Cluster; d: Info; deta
   );
 }
 
-export function NewsCard({ c, categoryName, isNew }: { c: Cluster; categoryName?: string; isNew?: boolean }) {
+/** Sujets suivis d'une news, dans l'ordre des sujets. */
+export function topicsOf(c: Cluster, map?: TopicMap) {
+  if (!map) return [];
+  return (c.cluster_topics ?? []).map((x) => map.get(x.topic_id)).filter((t): t is NonNullable<typeof t> => !!t);
+}
+
+export function NewsCard({ c, categoryName, isNew, topics }: { c: Cluster; categoryName?: string; isNew?: boolean; topics?: TopicMap }) {
   const d = describe(c);
   return (
     <article className="border-b border-line py-6">
@@ -225,7 +250,7 @@ export function NewsCard({ c, categoryName, isNew }: { c: Cluster; categoryName?
         why={c.why_fr}
         whyMode="fr"
         compact
-        meta={<MetaLine d={d} category={categoryName} isNew={isNew} />}
+        meta={<MetaLine d={d} category={categoryName} isNew={isNew} topics={topicsOf(c, topics)} />}
       >
         <CardFooter c={c} d={d} />
       </CardText>

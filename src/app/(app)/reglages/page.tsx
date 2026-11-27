@@ -1,6 +1,7 @@
 import { requireAuth } from "@/lib/session";
 import { IconAdd, IconDelete, IconWarning } from "@/components/Icons";
 import { db } from "@/lib/supabase";
+import { TopicSettings } from "./TopicSettings";
 import {
   addCategory,
   addSource,
@@ -53,6 +54,8 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
           {msg.slice(0, 300)}
         </p>
       )}
+      <TopicSettings />
+
       <section>
         <h1 className="mb-1 text-xl font-semibold">Catégories</h1>
         <p className="mb-4 text-sm text-neutral-500">

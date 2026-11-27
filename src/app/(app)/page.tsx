@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
-import { CLUSTER_SELECT, CardFooter, MetaLine, describe, type Cluster } from "@/components/NewsCard";
+import { CLUSTER_SELECT, CardFooter, MetaLine, describe, topicsOf, type Cluster } from "@/components/NewsCard";
+import { getTopics, topicMap, type TopicMap } from "@/lib/topics";
 import { CardText } from "@/components/CardText";
 import { IconEmpty, IconError } from "@/components/Icons";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
@@ -30,7 +31,7 @@ const byRelevance = (a: Cluster, b: Cluster) =>
   (b.relevance ?? -1) - (a.relevance ?? -1) || b.popularity - a.popularity || b.id - a.id;
 
 /** Une brève : titre, infos, une phrase, puis scores et avis (toujours, pour pouvoir trier sur place). */
-function Brief({ c, isNew, category, full }: { c: Cluster; isNew: boolean; category?: string; full?: boolean }) {
+function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolean; category?: string; full?: boolean; topics: TopicMap }) {
   const d = describe(c);
   return (
     <CardText
@@ -44,7 +45,7 @@ function Brief({ c, isNew, category, full }: { c: Cluster; isNew: boolean; categ
       whyMode={full ? "always" : "fr"}
       size="sm"
       as="h3"
-      meta={<MetaLine d={d} category={category} isNew={isNew} />}
+      meta={<MetaLine d={d} category={category} isNew={isNew} topics={topicsOf(c, topics)} />}
     >
       <CardFooter c={c} d={d} details={false} />
     </CardText>
@@ -57,7 +58,7 @@ export default async function Briefing() {
   const prevVisit = previousVisit(Date.now(), jar.get(VISIT_LAST)?.value, jar.get(VISIT_PREV)?.value);
   const since = new Date(Date.now() - WINDOW_HOURS * 3600_000).toISOString();
 
-  const [{ data, error }, { data: categories }, status] = await Promise.all([
+  const [{ data, error }, { data: categories }, status, topicList] = await Promise.all([
     supabase
       .from("clusters")
       .select(CLUSTER_SELECT)
@@ -69,7 +70,9 @@ export default async function Briefing() {
       .limit(1000),
     supabase.from("categories").select("slug, name").eq("active", true).order("position"),
     getCollectStatus(),
+    getTopics(),
   ]);
+  const tMap = topicMap(topicList);
 
   const all = (data ?? []) as unknown as Cluster[];
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
@@ -181,7 +184,7 @@ export default async function Briefing() {
                 whyMode="always"
                 size="lg"
                 as="h3"
-                meta={<MetaLine d={leadInfo} category={lead.category ? catName.get(lead.category) : null} isNew={isNew(lead)} />}
+                meta={<MetaLine d={leadInfo} category={lead.category ? catName.get(lead.category) : null} isNew={isNew(lead)} topics={topicsOf(lead, tMap)} />}
               >
                 <CardFooter c={lead} d={leadInfo} />
               </CardText>
@@ -194,7 +197,7 @@ export default async function Briefing() {
                       {i + 2}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <Brief c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} full />
+                      <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} full />
                     </div>
                   </li>
                 ))}
@@ -209,7 +212,7 @@ export default async function Briefing() {
             <div className="flex flex-col divide-y divide-line">
               {hot.map((c) => (
                 <div key={c.id} className="py-5">
-                  <Brief c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
+                  <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
                 </div>
               ))}
             </div>
@@ -230,7 +233,7 @@ export default async function Briefing() {
                 <div className="flex flex-col divide-y divide-line">
                   {t.items.map((c) => (
                     <div key={c.id} className="py-5">
-                      <Brief c={c} isNew={isNew(c)} />
+                      <Brief topics={tMap} c={c} isNew={isNew(c)} />
                     </div>
                   ))}
                 </div>

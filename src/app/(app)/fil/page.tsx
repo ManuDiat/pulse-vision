@@ -5,7 +5,8 @@ import { CLUSTER_SELECT, NewsCard, type Cluster } from "@/components/NewsCard";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { FilterSelect } from "@/components/FilterSelect";
-import { IconEmpty, IconError, IconNext, IconPrev } from "@/components/Icons";
+import { IconEmpty, IconError, IconFollow, IconNext, IconPrev } from "@/components/Icons";
+import { getTopics, topicMap } from "@/lib/topics";
 import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ const DEFAULT_PERIOD: Period = "6h";
 const PAGE_SIZE = 40;
 type Sort = keyof typeof SORTS;
 type Period = keyof typeof PERIODS;
-type Params = { cat?: string; tri?: string; periode?: string; masquer?: string; vus?: string; page?: string };
+type Params = { sujet?: string; cat?: string; tri?: string; periode?: string; masquer?: string; vus?: string; page?: string };
 
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
   key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
@@ -46,7 +47,10 @@ function href(p: Params, change: Partial<Params>) {
 export default async function Fil({ searchParams }: { searchParams: Promise<Params> }) {
   const p = await searchParams;
   const sort = pick(SORTS, p.tri, "recent") as Sort;
-  const period = pick(PERIODS, p.periode, DEFAULT_PERIOD) as Period;
+  const topics = await getTopics();
+  const topic = p.sujet ? topics.find((t) => t.slug === p.sujet) ?? null : null;
+  // Une page de sujet suivi montre tout ce qui le concerne : 72 h par défaut
+  const period = pick(PERIODS, p.periode, topic ? "72h" : DEFAULT_PERIOD) as Period;
   const hideDisliked = p.masquer !== "non";
   const page = Math.max(1, Math.min(50, Number.parseInt(p.page ?? "1", 10) || 1));
   const supabase = db();
@@ -60,6 +64,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const filtered = <Q extends { gte: any; gt: any; eq: any; or: any }>(q: Q): Q => {
     let r = q.gte("first_at", since).gt("source_count", 0);
+    if (p.sujet) r = r.eq("ft.topic_id", topic?.id ?? -1);
     if (p.cat) r = r.eq("category", p.cat);
     if (hideDisliked) r = r.or("verdict.is.null,verdict.eq.1");
     if (hideSeen) r = r.gt("first_seen_at", prevIso);
@@ -70,7 +75,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     if (sort === "pourmoi") {
       // Tri calculé : on classe d'abord des lignes légères, puis on charge la page demandée
       const { data, error } = await filtered(
-        supabase.from("clusters").select("id, relevance, popularity, first_at"),
+        supabase.from("clusters").select((p.sujet ? "id, relevance, popularity, first_at, ft:cluster_topics!inner(topic_id)" : "id, relevance, popularity, first_at") as "id, relevance, popularity, first_at"),
       ).limit(3000);
       if (error) return { rows: [], error };
       const ranked = (data ?? [])
@@ -83,7 +88,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
       const byId = new Map(((full.data ?? []) as unknown as Cluster[]).map((c) => [c.id, c]));
       return { rows: ids.map((id) => byId.get(id)).filter((c): c is Cluster => !!c), error: null };
     }
-    let q = filtered(supabase.from("clusters").select(CLUSTER_SELECT)).range(
+    let q = filtered(supabase.from("clusters").select(p.sujet ? `${CLUSTER_SELECT}, ft:cluster_topics!inner(topic_id)` : CLUSTER_SELECT)).range(
       (page - 1) * PAGE_SIZE,
       page * PAGE_SIZE, // un de plus pour savoir s'il y a une page suivante
     );
@@ -105,6 +110,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const hasNext = rows.length > PAGE_SIZE;
   const list = rows.slice(0, PAGE_SIZE);
   const catLabel = p.cat ? catName.get(p.cat) : null;
+  const tMap = topicMap(topics);
   const chip = (active: boolean) =>
     `flex min-h-9 items-center whitespace-nowrap rounded-full border px-3.5 text-sm transition ${
       active ? "border-accent/50 bg-accent-soft font-semibold text-accent-fg" : "border-line text-muted hover:border-line-strong hover:text-fg"
@@ -117,8 +123,9 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     hideSeen && { label: "Afficher tous les sujets", href: href(p, { vus: undefined }) },
     wider && { label: `Élargir à ${PERIOD_LABELS[wider as Period].toLowerCase()}`, href: href(p, { periode: wider }) },
     p.cat && { label: "Tous les thèmes", href: href(p, { cat: undefined }) },
+    p.sujet && { label: "Quitter le sujet", href: href(p, { sujet: undefined, periode: undefined }) },
   ].filter(Boolean) as { label: string; href: string }[];
-  const scope = `${catLabel ? `en ${catLabel}, ` : ""}sur ${period === "1h" ? "la dernière heure" : `les ${PERIODS[period]} dernières heures`}`;
+  const scope = `${topic ? `sur ${topic.name}, ` : ""}${catLabel ? `en ${catLabel}, ` : ""}sur ${period === "1h" ? "la dernière heure" : `les ${PERIODS[period]} dernières heures`}`;
 
   return (
     <FilTransition>
@@ -127,7 +134,16 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
 
       <header className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <h1 className="m-0 font-serif text-4xl font-bold">{catLabel ?? "Le fil"}</h1>
+          <div className="flex flex-col gap-1">
+            {topic && (
+              <p className="m-0 inline-flex items-center gap-1.5 text-sm font-semibold uppercase tracking-widest text-accent">
+                <IconFollow size={16} />
+                Sujet suivi
+              </p>
+            )}
+            <h1 className="m-0 font-serif text-4xl font-bold">{topic?.name ?? catLabel ?? "Le fil"}</h1>
+            {p.sujet && !topic && <p className="m-0 text-sm text-muted">Ce sujet n&apos;existe plus.</p>}
+          </div>
           {status.lastAt && <span className="text-[13px] text-subtle">Dernière collecte à {formatTime(status.lastAt)}</span>}
         </div>
         <div className="hidden flex-wrap gap-2 sm:flex">
@@ -150,6 +166,17 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
               ...(categories ?? []).map((c) => ({ value: c.slug, label: c.name, href: href(p, { cat: c.slug }) })),
             ]}
           />
+          {topics.length > 0 && (
+            <FilterSelect
+              className="sm:hidden"
+              label="Suivi"
+              value={p.sujet ?? ""}
+              options={[
+                { value: "", label: "Aucun", href: href(p, { sujet: undefined, periode: undefined }) },
+                ...topics.map((t) => ({ value: t.slug, label: t.name, href: href(p, { sujet: t.slug, periode: undefined }) })),
+              ]}
+            />
+          )}
           <FilterSelect
             label="Tri"
             value={sort}
@@ -199,6 +226,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
               c={c}
               categoryName={c.category ? catName.get(c.category) : undefined}
               isNew={prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit}
+              topics={tMap}
             />
           ))}
         </div>

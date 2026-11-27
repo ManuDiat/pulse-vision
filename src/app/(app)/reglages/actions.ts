@@ -120,3 +120,76 @@ export async function deleteCategory(form: FormData) {
   const { error } = await db().from("categories").delete().eq("id", int(form.get("id"), 1, 2 ** 31 - 1, 0));
   done(error ? `Erreur : ${error.message}` : "Catégorie supprimée (les news concernées n'ont plus de catégorie).");
 }
+
+/** Liste saisie (une variante par virgule ou par ligne) : nettoyée, sans doublon. */
+function list(v: FormDataEntryValue | null): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of String(v ?? "").split(/[,\n;]/)) {
+    const t = raw.trim().replace(/\s+/g, " ").slice(0, 60);
+    if (t.length >= 2 && !seen.has(t.toLowerCase())) {
+      seen.add(t.toLowerCase());
+      out.push(t);
+    }
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
+function topicFields(form: FormData) {
+  return {
+    name: text(form.get("name"), 60),
+    terms: list(form.get("terms")),
+    ambiguous: list(form.get("ambiguous")),
+    context: list(form.get("context")),
+    excludes: list(form.get("excludes")),
+    position: int(form.get("position"), 0, 9999, 100),
+  };
+}
+
+function topicProblem(f: ReturnType<typeof topicFields>): string | null {
+  if (!f.name) return "Le nom du sujet est obligatoire.";
+  if (!f.terms.length && !f.ambiguous.length) return "Ajoute au moins une variante pour reconnaître le sujet.";
+  if (f.ambiguous.length && !f.context.length) return "Les variantes à confirmer ont besoin d'au moins un mot de contexte.";
+  return null;
+}
+
+/** Rattache les news des 14 derniers jours au sujet et renvoie le message de fin. */
+async function matchTopic(id: number, name: string): Promise<string> {
+  const { data, error } = await db().rpc("refresh_topic_matches", { p_topic: id, p_ids: null, p_days: 14 });
+  if (error) return `Sujet « ${name} » enregistré, mais la recherche des news a échoué : ${error.message}`;
+  const n = Number(data ?? 0);
+  return `Sujet « ${name} » enregistré : ${n} news trouvée${n > 1 ? "s" : ""} sur les 14 derniers jours.`;
+}
+
+export async function addTopic(form: FormData) {
+  await requireAuth();
+  const f = topicFields(form);
+  const problem = topicProblem(f);
+  if (problem) done(problem);
+  const base = slugify(f.name) || "sujet";
+  const { data: taken } = await db().from("topics").select("slug").like("slug", `${base}%`);
+  const used = new Set((taken ?? []).map((t) => t.slug));
+  let slug = base;
+  for (let i = 2; used.has(slug); i++) slug = `${base}-${i}`;
+  const { data, error } = await db().from("topics").insert({ ...f, slug }).select("id").single();
+  if (error || !data) done(`Erreur : ${error?.message ?? "sujet non créé"}`);
+  done(await matchTopic(data.id, f.name));
+}
+
+export async function updateTopic(form: FormData) {
+  await requireAuth();
+  const id = int(form.get("id"), 1, 2 ** 31 - 1, 0);
+  const f = topicFields(form);
+  const problem = topicProblem(f);
+  if (problem) done(problem);
+  const { error } = await db().from("topics").update(f).eq("id", id);
+  if (error) done(`Erreur : ${error.message}`);
+  done(await matchTopic(id, f.name));
+}
+
+export async function deleteTopic(form: FormData) {
+  await requireAuth();
+  const { error } = await db().from("topics").delete().eq("id", int(form.get("id"), 1, 2 ** 31 - 1, 0));
+  done(error ? `Erreur : ${error.message}` : "Sujet retiré. Les news restent dans le fil, tes votes sont conservés.");
+}

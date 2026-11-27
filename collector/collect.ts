@@ -216,6 +216,11 @@ async function main() {
   for (let i = 0; i < ids.length; i += 500) {
     must(await supabase.rpc("refresh_clusters", { p_ids: ids.slice(i, i + 500) }), "recalcul des clusters");
   }
+  // Sujets suivis : rattache les news touchées aux sujets d'Emmanuel (non bloquant)
+  for (let i = 0; i < ids.length; i += 500) {
+    const { error } = await supabase.rpc("refresh_topic_matches", { p_topic: null, p_ids: ids.slice(i, i + 500), p_days: 14 });
+    if (error) console.warn(`Sujets suivis non recalculés : ${error.message}`);
+  }
   const pruned = must(await supabase.rpc("prune", { p_days: RETENTION_DAYS }), "nettoyage");
 
   const status = failures === 0 ? "ok" : failures === sources.length ? "error" : "partial";
