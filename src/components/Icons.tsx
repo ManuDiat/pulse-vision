@@ -33,6 +33,16 @@ import {
   TrendingDown,
   Check,
   MessagesSquare,
+  Globe,
+  AtSign,
+  FlaskConical,
+  Users,
+  Link as LinkIcon,
+  RefreshCw,
+  X as XMark,
+  Lightbulb,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
@@ -116,3 +126,15 @@ export function CategoryIcon({ slug, size = 16, className }: { slug: string; siz
   return <I size={size} className={className} />;
 }
 export const IconCheck = lucide(Check);
+
+/** Réglages des sources : familles et actions */
+export const IconSite = lucide(Globe);
+export const IconAccount = lucide(AtSign);
+export const IconResearch = lucide(FlaskConical);
+export const IconCommunity = lucide(Users);
+export const IconLink = lucide(LinkIcon);
+export const IconRetry = lucide(RefreshCw);
+export const IconClose = lucide(XMark);
+export const IconIdea = lucide(Lightbulb);
+export const IconUp = lucide(ArrowUp);
+export const IconDown = lucide(ArrowDown);

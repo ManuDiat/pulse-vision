@@ -7,7 +7,7 @@ export function safeHref(u: string | null | undefined): string | undefined {
   return u && /^https?:\/\//i.test(u) ? u : undefined;
 }
 
-function isPrivateIp(ip: string): boolean {
+export function isPrivateIp(ip: string): boolean {
   if (isIP(ip) === 4) {
     const [a, b] = ip.split(".").map(Number);
     return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||

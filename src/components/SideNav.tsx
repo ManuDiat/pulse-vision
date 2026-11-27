@@ -67,7 +67,7 @@ export function SideNav({ categories, topics }: { categories: Category[]; topics
             <span className="truncate">{t.name}</span>
           </Link>
         ))}
-        <Link href="/reglages#sujets" className={`hidden gap-2.5 md:flex ${item(false)} text-subtle`}>
+        <Link href="/reglages?onglet=sujets" className={`hidden gap-2.5 md:flex ${item(false)} text-subtle`}>
           <IconAdd className="text-subtle" />
           {topics.length ? "Gérer mes sujets" : "Suivre un sujet"}
         </Link>
