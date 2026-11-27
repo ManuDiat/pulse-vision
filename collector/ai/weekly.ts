@@ -2,11 +2,14 @@
 // N'utilise PAS la clé secrète : clé publique + jeton dédié (WEEKLY_TOKEN), distinct de SCORER_TOKEN.
 // Usage :
 //   npm run weekly -- claim [fichier]          écrit les news de la semaine écoulée (défaut weekly-pending.json)
-//   npm run weekly -- publish [fichier] [semaine]  publie le bilan écrit par la tâche (défaut weekly-result.json)
+//   npm run weekly -- publish [fichier]         publie le bilan écrit par la tâche (défaut weekly-result.json),
+//                                              qui doit porter la même semaine que weekly-pending.json du même dossier
 import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { must, publicDb } from "../lib/db";
 
 type Brief = {
+  week_start: string;
   title: string;
   summary: string;
   highlights: { cluster_id: number; why: string }[];
@@ -35,13 +38,14 @@ function check(b: Brief): string[] {
     per.set(m.topic_id, (per.get(m.topic_id) ?? 0) + 1);
   }
   for (const [t, n] of per) if (n > 3) errs.push(`sujet ${t} : ${n} dates clés, 3 au plus`);
+  if ((b.topics ?? []).length > 50 || (b.milestones ?? []).length > 60) errs.push("trop de sujets ou de dates clés");
   return errs;
 }
 
 async function main() {
-  const [mode, file, week] = process.argv.slice(2);
+  const [mode, file] = process.argv.slice(2);
   if (mode === "claim") {
-    const out = file ?? "weekly-pending.json";
+    const out = join(dirname(file ?? "weekly-pending.json"), "weekly-pending.json");
     const data = must(await publicDb().rpc("weekly_claim", { p_token: token() }), "lecture de la semaine") as {
       week_start: string;
       already_published: boolean;
@@ -68,23 +72,22 @@ async function main() {
     return;
   }
   if (mode === "publish") {
-    const brief = JSON.parse(readFileSync(file ?? "weekly-result.json", "utf8")) as Brief;
-    const pending = (() => {
-      try {
-        return JSON.parse(readFileSync("weekly-pending.json", "utf8")) as { week_start: string };
-      } catch {
-        return null;
-      }
-    })();
-    const weekStart = week ?? pending?.week_start;
-    if (!weekStart) throw new Error("Semaine inconnue : passer la date du lundi en 3e argument.");
+    const resultPath = file ?? "weekly-result.json";
+    const brief = JSON.parse(readFileSync(resultPath, "utf8")) as Brief;
+    // Le bilan doit correspondre à la semaine réclamée dans le même dossier : pas de vieux fichier publié par erreur
+    const pending = JSON.parse(readFileSync(join(dirname(resultPath), "weekly-pending.json"), "utf8")) as { week_start: string };
+    if (brief.week_start !== pending.week_start) {
+      throw new Error(`Le bilan porte la semaine ${brief.week_start}, la semaine réclamée est ${pending.week_start}.`);
+    }
+    const weekStart = pending.week_start;
     const errs = check(brief);
     if (errs.length) throw new Error(`Bilan refusé avant envoi :\n- ${errs.join("\n- ")}`);
     const res = must(
       await publicDb().rpc("weekly_publish", { p_token: token(), p_week: weekStart, p_brief: brief }),
       "publication du bilan",
     );
-    console.log("Bilan publié :", JSON.stringify(res));
+    const r = res as { already_published?: boolean };
+    console.log(r.already_published ? "Bilan déjà publié pour cette semaine : rien de plus à faire." : `Bilan publié : ${JSON.stringify(res)}`);
     return;
   }
   throw new Error("Mode attendu : claim ou publish.");

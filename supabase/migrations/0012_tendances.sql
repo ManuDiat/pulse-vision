@@ -43,6 +43,8 @@ begin
   if first_run is null then
     return 0;
   end if;
+  -- Un seul recalcul à la fois (collecte et tâche du lundi peuvent tomber ensemble)
+  perform pg_advisory_xact_lock(hashtext('refresh_weekly_counts'));
   for w in
     select (cur - 7 * k) from generate_series(1, 12) as k
     order by 1
@@ -54,23 +56,27 @@ begin
     continue when w < cur - 7 * greatest(1, least(p_recent, 12))
               and exists (select 1 from weekly_counts wc where wc.week_start = w);
 
-    select count(*) into runs_ok from runs
-    where kind = 'collect' and status <> 'error' and started_at >= w_from and started_at < w_to;
+    -- Heures distinctes avec une collecte réussie (plusieurs essais dans la même heure comptent pour un)
+    select count(distinct date_trunc('hour', started_at)) into runs_ok from runs
+    where kind = 'collect' and status in ('ok', 'partial') and started_at >= w_from and started_at < w_to;
     -- 120 collectes sur 168 heures possibles, ou semaine où la collecte a démarré en cours de route
     cov := case when runs_ok >= 120 and first_run <= w_from then 'complete' else 'partielle' end;
 
-    delete from weekly_counts where week_start = w;
-
+    -- Pas d'effacement : un sujet archivé ou un thème désactivé depuis garde ses comptes passés.
     insert into weekly_counts (week_start, dimension, dimension_key, label, n, coverage)
     select w, 'total', 'all', 'Toutes les news', count(*), cov
-    from clusters c where c.first_at >= w_from and c.first_at < w_to;
+    from clusters c where c.first_at >= w_from and c.first_at < w_to
+    on conflict (week_start, dimension, dimension_key)
+      do update set n = excluded.n, label = excluded.label, coverage = excluded.coverage, computed_at = now();
 
     insert into weekly_counts (week_start, dimension, dimension_key, label, n, coverage)
     select w, 'category', cat.slug, cat.name, count(c.id), cov
     from categories cat
     left join clusters c on c.category = cat.slug and c.first_at >= w_from and c.first_at < w_to
     where cat.active
-    group by cat.slug, cat.name;
+    group by cat.slug, cat.name
+    on conflict (week_start, dimension, dimension_key)
+      do update set n = excluded.n, label = excluded.label, coverage = excluded.coverage, computed_at = now();
 
     insert into weekly_counts (week_start, dimension, dimension_key, label, n, coverage)
     select w, 'topic', t.id::text, t.name, count(c.id), cov
@@ -78,7 +84,9 @@ begin
     left join cluster_topics ct on ct.topic_id = t.id
     left join clusters c on c.id = ct.cluster_id and c.first_at >= w_from and c.first_at < w_to
     where t.archived_at is null
-    group by t.id, t.name;
+    group by t.id, t.name
+    on conflict (week_start, dimension, dimension_key)
+      do update set n = excluded.n, label = excluded.label, coverage = excluded.coverage, computed_at = now();
 
     done := done + 1;
   end loop;
