@@ -41,6 +41,8 @@ import {
   RefreshCw,
   X as XMark,
   Lightbulb,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
@@ -134,3 +136,5 @@ export const IconLink = lucide(LinkIcon);
 export const IconRetry = lucide(RefreshCw);
 export const IconClose = lucide(XMark);
 export const IconIdea = lucide(Lightbulb);
+export const IconUp = lucide(ArrowUp);
+export const IconDown = lucide(ArrowDown);

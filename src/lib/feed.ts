@@ -1,5 +1,9 @@
 import "server-only";
-import { checkPublicUrl } from "./url";
+import http from "node:http";
+import https from "node:https";
+import { lookup as dnsLookup, type LookupAddress } from "node:dns";
+import type { LookupFunction } from "node:net";
+import { checkPublicUrl, isPrivateIp } from "./url";
 
 /**
  * Lecture rapide d'un site ou d'un flux depuis les Réglages : reconnaît le type de source
@@ -8,62 +12,118 @@ import { checkPublicUrl } from "./url";
  */
 
 const UA = "Mozilla/5.0 (compatible; PulseVision/0.2; +https://github.com/ManuDiat/pulse-vision)";
-const TIMEOUT_MS = 7000;
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
+/** Durée maximale d'une recherche complète (page, liens annoncés, adresses usuelles) */
+export const DISCOVERY_MS = 15_000;
 
 type Page = { url: string; status: number; type: string; text: string };
 
-/** GET d'une adresse publique, redirections suivies et vérifiées, corps tronqué à 2 Mo. */
-export async function fetchPublic(raw: string): Promise<Page> {
+/**
+ * Résolution DNS filtrée au moment même de la connexion : la requête part vers l'adresse vérifiée,
+ * ce qui empêche un nom de domaine de pointer vers le réseau interne entre le contrôle et la connexion.
+ */
+const safeLookup: LookupFunction = (hostname, options, callback) => {
+  dnsLookup(hostname, { all: true }, (err, addresses) => {
+    if (err) return callback(err, "", 4);
+    const list = addresses as LookupAddress[];
+    if (!list.length || list.some((a) => isPrivateIp(a.address))) {
+      return callback(Object.assign(new Error("Adresse privée refusée"), { code: "EPRIVATE" }), "", 4);
+    }
+    if (options.all) return (callback as unknown as (e: null, a: LookupAddress[]) => void)(null, list);
+    callback(null, list[0].address, list[0].family);
+  });
+};
+
+function timeoutError() {
+  return Object.assign(new Error("Le site ne répond pas à temps"), { name: "TimeoutError" });
+}
+
+/** Un GET sans suivre les redirections, borné en temps et en taille. */
+function getOnce(url: URL, deadline: number): Promise<{ status: number; location: string | null; type: string; text: string }> {
+  return new Promise((resolve, reject) => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return reject(timeoutError());
+    const mod = url.protocol === "https:" ? https : http;
+    let settled = false;
+    const done = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+    const req = mod.request(
+      url,
+      {
+        method: "GET",
+        lookup: safeLookup,
+        headers: { "User-Agent": UA, Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8" },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        const finish = () =>
+          done(() =>
+            resolve({
+              status: res.statusCode ?? 0,
+              location: typeof res.headers.location === "string" ? res.headers.location : null,
+              type: String(res.headers["content-type"] ?? ""),
+              text: Buffer.concat(chunks).subarray(0, MAX_BYTES).toString("utf8"),
+            }),
+          );
+        // Une redirection n'a pas besoin de son corps
+        if ((res.statusCode ?? 0) >= 300 && (res.statusCode ?? 0) < 400) {
+          res.resume();
+          return finish();
+        }
+        res.on("data", (c: Buffer) => {
+          size += c.length;
+          chunks.push(c);
+          if (size >= MAX_BYTES) {
+            finish();
+            res.destroy();
+          }
+        });
+        res.on("end", finish);
+        res.on("error", (e) => done(() => reject(e)));
+      },
+    );
+    const timer = setTimeout(() => {
+      done(() => reject(timeoutError()));
+      req.destroy();
+    }, remaining);
+    req.on("error", (e) => done(() => reject(e)));
+    req.end();
+  });
+}
+
+/** GET d'une adresse publique : chaque saut de redirection est revérifié, le tout tient dans le délai donné. */
+export async function fetchPublic(raw: string, deadline = Date.now() + 8000): Promise<Page> {
   let url = raw;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const problem = await checkPublicUrl(url);
     if (problem) throw new Error(problem);
-    const res = await fetch(url, {
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      headers: { "User-Agent": UA, Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.9, */*;q=0.8" },
-    });
-    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-      url = new URL(res.headers.get("location")!, url).toString();
-      await res.body?.cancel();
+    const res = await getOnce(new URL(url), deadline);
+    if (res.status >= 300 && res.status < 400 && res.location) {
+      url = new URL(res.location, url).toString();
       continue;
     }
-    return { url, status: res.status, type: res.headers.get("content-type") ?? "", text: await readCapped(res) };
+    return { url, status: res.status, type: res.type, text: res.text };
   }
   throw new Error("Trop de redirections");
 }
 
-async function readCapped(res: Response): Promise<string> {
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (size < MAX_BYTES) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    size += value.length;
-  }
-  await reader.cancel().catch(() => {});
-  const all = new Uint8Array(Math.min(size, MAX_BYTES));
-  let at = 0;
-  for (const c of chunks) {
-    const part = c.subarray(0, Math.max(0, all.length - at));
-    all.set(part, at);
-    at += part.length;
-  }
-  return new TextDecoder("utf-8", { fatal: false }).decode(all);
+/** Point de code valide, sinon caractère de remplacement (une entité hors plage ne doit pas tout faire échouer). */
+function cp(n: number): string {
+  return Number.isInteger(n) && n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : "\uFFFD";
 }
 
 function decode(s: string): string {
   return s
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/<[^>]+>/g, "")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&#(\d{1,8});/g, (_, n) => cp(Number(n)))
+    .replace(/&#x([0-9a-f]{1,8});/gi, (_, n) => cp(parseInt(n, 16)))
     .replace(/&quot;/g, '"')
     .replace(/&apos;|&#39;/g, "'")
     .replace(/&lt;/g, "<")
@@ -78,8 +138,13 @@ export type FeedPreview = { title: string; items: string[] };
 
 /** Reconnaît un flux RSS, Atom ou RDF et en tire le titre et les 3 derniers titres. Null si ce n'en est pas un. */
 export function parseFeedPreview(text: string): FeedPreview | null {
-  const head = text.slice(0, 3000);
-  if (!/<(rss|feed|rdf:RDF)[\s>]/i.test(head)) return null;
+  // L'élément racine doit être celui d'un flux (une page HTML qui contient « <feed> » ne compte pas)
+  const head = text
+    .slice(0, 5000)
+    .replace(/^\uFEFF/, "")
+    .replace(/<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>/gi, "")
+    .trimStart();
+  if (!/^<(rss|feed|rdf:RDF)[\s>]/i.test(head)) return null;
   const blocks = [...text.matchAll(/<(item|entry)[\s>][\s\S]*?<\/\1>/gi)].map((m) => m[0]);
   const items = blocks
     .map((b) => decode(b.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? ""))
@@ -104,6 +169,7 @@ export function feedLinks(html: string, base: string): string[] {
     try {
       const abs = new URL(decode(href), base).toString();
       if (!out.includes(abs)) out.push(abs);
+      if (out.length >= 4) break;
     } catch {
       /* lien invalide ignoré */
     }
@@ -171,7 +237,7 @@ export function suggest(texts: string[], kind: Kind, categories: string[]): Sugg
   // Média généraliste : moins de la moitié des derniers titres parlent d'IA
   const aiShare = items.length ? items.filter((t) => AI_WORDS.test(t)).length / items.length : 1;
   return {
-    category: bestScore > 0 || kind === "arxiv" ? best : null,
+    category: bestScore >= 2 || kind === "arxiv" ? best : null,
     reliability: kind === "arxiv" ? 4 : 3,
     aiFilter: kind === "rss" && items.length >= 2 && aiShare < 0.5,
   };
@@ -192,24 +258,43 @@ export function recognize(raw: string): Candidate | null {
   const s = raw.trim();
   const mk = (kind: Kind, url: string, name: string): Candidate => ({ kind, url, name, preview: null, existing: null });
   let m: RegExpMatchArray | null;
-  if ((m = s.match(/^@([A-Za-z0-9_]{1,15})$/)) || (m = s.match(/^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})(?:[/?#]|$)/i))) {
-    if (!["home", "search", "explore", "i", "intent", "share"].includes(m[1].toLowerCase())) return mk("x", m[1], `X · ${m[1]}`);
+  // Formes courtes : @compte, catégorie arXiv, r/subreddit
+  if ((m = s.match(/^@([A-Za-z0-9_]{1,15})$/))) return mk("x", m[1], `X · ${m[1]}`);
+  if ((m = s.match(/^(cs|stat|eess|math|q-bio|physics)\.([A-Za-z]{2})$/i))) {
+    const cat = `${m[1].toLowerCase()}.${m[2].toUpperCase()}`;
+    return mk("arxiv", cat, `arXiv ${cat}`);
   }
-  if ((m = s.match(/^(cs|stat|eess|math|q-bio|physics)\.[A-Za-z]{2}$/i))) return mk("arxiv", m[0].replace(/^(\w+)\.(\w+)$/, (_, a, b) => `${a.toLowerCase()}.${b.toUpperCase()}`), `arXiv ${m[0]}`);
-  if ((m = s.match(/arxiv\.org\/(?:list|archive)\/([a-z\-]+(?:\.[A-Za-z]{2})?)/i))) return mk("arxiv", m[1], `arXiv ${m[1]}`);
-  if ((m = s.match(/github\.com\/topics\/([a-z0-9][a-z0-9\-]{0,49})/i))) return mk("github", m[1].toLowerCase(), `GitHub · ${m[1]}`);
-  if (/huggingface\.co\/papers/i.test(s)) return mk("hf_papers", "daily", "Hugging Face · Daily Papers");
-  if (/huggingface\.co\/models/i.test(s)) return mk("hf_models", "trending", "Hugging Face · modèles tendance");
-  if (/news\.ycombinator\.com/i.test(s)) return mk("hn", /newest/i.test(s) ? "recent" : "front_page", "Hacker News");
-  if ((m = s.match(/reddit\.com\/r\/([A-Za-z0-9_]{2,21})/i)) || (m = s.match(/^r\/([A-Za-z0-9_]{2,21})$/))) return mk("reddit", m[1], `r/${m[1]}`);
+  if ((m = s.match(/^r\/([A-Za-z0-9_]{2,21})$/))) return mk("reddit", m[1], `r/${m[1]}`);
+
+  // Liens : on compare le nom de domaine exact avant de lire le chemin
+  let u: URL;
+  try {
+    u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase().replace(/^(www|mobile|m|old)\./, "");
+  const path = u.pathname;
+  if (host === "x.com" || host === "twitter.com") {
+    m = path.match(/^\/([A-Za-z0-9_]{1,15})\/?$/);
+    if (m && !["home", "search", "explore", "i", "intent", "share", "login"].includes(m[1].toLowerCase())) return mk("x", m[1], `X · ${m[1]}`);
+    return null;
+  }
+  if (host === "arxiv.org" && (m = path.match(/^\/(?:list|archive)\/([a-z-]+(?:\.[A-Za-z]{2})?)/i))) return mk("arxiv", m[1], `arXiv ${m[1]}`);
+  if (host === "github.com" && (m = path.match(/^\/topics\/([a-z0-9][a-z0-9-]{0,49})\/?$/i))) return mk("github", m[1].toLowerCase(), `GitHub · ${m[1]}`);
+  if (host === "huggingface.co" && /^\/papers\/?$/.test(path)) return mk("hf_papers", "daily", "Hugging Face · Daily Papers");
+  if (host === "huggingface.co" && /^\/models\/?$/.test(path)) return mk("hf_models", "trending", "Hugging Face · modèles tendance");
+  if (host === "news.ycombinator.com") return mk("hn", /^\/newest/.test(path) ? "recent" : "front_page", "Hacker News");
+  if (host === "reddit.com" && (m = path.match(/^\/r\/([A-Za-z0-9_]{2,21})/))) return mk("reddit", m[1], `r/${m[1]}`);
   return null;
 }
 
 /** Cherche les flux d'un site : la page elle-même, ses liens « alternate », puis les adresses habituelles. */
 export async function discoverFeeds(start: string): Promise<{ feeds: { url: string; preview: FeedPreview }[]; reason?: string }> {
+  const deadline = Date.now() + DISCOVERY_MS;
   let page;
   try {
-    page = await fetchPublic(start);
+    page = await fetchPublic(start, deadline);
   } catch (e) {
     return { feeds: [], reason: e instanceof Error && e.name === "TimeoutError" ? "Le site ne répond pas à temps." : `Site injoignable : ${(e as Error).message}.` };
   }
@@ -229,7 +314,7 @@ export async function discoverFeeds(start: string): Promise<{ feeds: { url: stri
     if (tried.has(u)) return null;
     tried.add(u);
     try {
-      const r = await fetchPublic(u);
+      const r = await fetchPublic(u, deadline);
       if (r.status >= 400) return null;
       const preview = parseFeedPreview(r.text);
       return preview ? { url: r.url, preview } : null;

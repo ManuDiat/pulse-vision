@@ -131,7 +131,7 @@ function ReliabilityPicker({ value, onChange }: { value: number; onChange: (n: n
       {[...RELIABILITY].map((r) => (
         <label
           key={r.n}
-          className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-1.5 text-sm ${value === r.n ? "border-accent bg-accent-soft" : "border-transparent hover:border-line-strong"}`}
+          className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-1.5 text-sm has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${value === r.n ? "border-accent bg-accent-soft" : "border-transparent hover:border-line-strong"}`}
         >
           <input type="radio" name="reliability" checked={value === r.n} onChange={() => onChange(r.n)} className="sr-only" />
           <span className="mt-[5px]"><Dots n={r.n} /></span>
@@ -225,7 +225,7 @@ function EditPanel({
               disabled={test.state === "run"}
               onClick={async () => {
                 setTest({ state: "run" });
-                const r = await testFeed(s.id);
+                const r = await testFeed(s.id).catch(() => ({ ok: false as const, error: "Le test n'a pas pu aboutir. Réessaie dans un instant." }));
                 setTest(r.ok ? { state: "done", ok: true, text: "Le flux répond. Derniers titres :", items: r.preview.items } : { state: "done", ok: false, text: r.error });
               }}
             >
@@ -254,7 +254,11 @@ function EditPanel({
           value={name}
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
-          onBlur={() => name.trim() && name.trim() !== s.name && onSave({ name: name.trim() })}
+          onBlur={() => {
+            const n = name.trim();
+            if (!n) setName(s.name); // un nom vide n'est pas enregistré
+            else if (n !== s.name) onSave({ name: n });
+          }}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         />
       </label>
@@ -270,8 +274,8 @@ function EditPanel({
       <ReliabilityPicker value={s.reliability} onChange={(n) => onSave({ reliability: n })} />
 
       <div className="flex flex-col gap-3 border-t border-line pt-4">
-        <Toggle label="Filtre IA" hint="Ne garde que ses articles qui parlent d'IA. Utile pour un média généraliste." checked={s.needs_ai_filter} onChange={(v) => onSave({ needs_ai_filter: v })} />
-        <Toggle label="Collectée" hint="Décoche pour la mettre en pause sans rien effacer." checked={s.active} onChange={(v) => onSave({ active: v })} />
+        <Toggle label="Garder seulement l'IA" hint="Ne garde que ses articles qui parlent d'IA. Utile pour un média généraliste qui parle aussi d'autre chose." checked={s.needs_ai_filter} onChange={(v) => onSave({ needs_ai_filter: v })} />
+        <Toggle label={s.active ? "Collectée" : "En pause"} hint="Lue à chaque collecte. Décoche pour la mettre en pause : ses articles déjà lus restent." checked={s.active} onChange={(v) => onSave({ active: v })} />
       </div>
 
       <div className="border-t border-line pt-4">
@@ -291,7 +295,7 @@ function EditPanel({
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-rose-500/80 px-3 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
                 onClick={async () => {
                   setBusy(true);
-                  const r = await removeSource(s.id);
+                  const r = await removeSource(s.id).catch(() => ({ ok: false as const, error: "La suppression n'a pas pu aboutir. Réessaie." }));
                   setBusy(false);
                   if (r.ok) onDeleted();
                   else setDeleteError(r.error);
@@ -300,7 +304,7 @@ function EditPanel({
                 <IconDelete size={16} />
                 {busy ? "Suppression…" : "Supprimer définitivement"}
               </button>
-              <button type="button" className={btn} onClick={() => setConfirm(false)}>Annuler</button>
+              <button type="button" className={btn} disabled={busy} onClick={() => setConfirm(false)}>Annuler</button>
             </div>
           </div>
         )}
@@ -322,6 +326,7 @@ function AddPanel({ cats, onAdded, onClose }: { cats: Cat[]; onAdded: (msg: stri
   const [ai, setAi] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchId = useRef(0);
   useEffect(() => inputRef.current?.focus(), []);
 
   const chosen: Candidate | null = det?.ok ? det.candidates[pick] ?? null : null;
@@ -329,10 +334,12 @@ function AddPanel({ cats, onAdded, onClose }: { cats: Cat[]; onAdded: (msg: stri
   async function search(e: React.FormEvent) {
     e.preventDefault();
     if (!input.trim()) return;
+    const ticket = ++searchId.current;
     setBusy(true);
     setError(null);
     setDet(null);
-    const r = await detectSource(input);
+    const r = await detectSource(input).catch(() => ({ ok: false as const, error: "La recherche n'a pas pu aboutir. Réessaie." }));
+    if (ticket !== searchId.current) return; // une autre saisie a remplacé celle-ci
     setBusy(false);
     setDet(r);
     if (r.ok) {
@@ -348,7 +355,9 @@ function AddPanel({ cats, onAdded, onClose }: { cats: Cat[]; onAdded: (msg: stri
     if (!chosen) return;
     setBusy(true);
     setError(null);
-    const r = await createSource({ kind: chosen.kind, url: chosen.url, name, reliability: rel, default_category: cat || null, needs_ai_filter: ai });
+    const r = await createSource({ kind: chosen.kind, url: chosen.url, name, reliability: rel, default_category: cat || null, needs_ai_filter: ai }).catch(
+      () => ({ ok: false as const, error: "L'ajout n'a pas pu aboutir. Réessaie." }),
+    );
     setBusy(false);
     if (r.ok) onAdded(r.message ?? "Source ajoutée.");
     else setError(r.error);
@@ -374,7 +383,13 @@ function AddPanel({ cats, onAdded, onClose }: { cats: Cat[]; onAdded: (msg: stri
           className={`${field} text-base sm:text-sm`}
           placeholder="www.latent.space ou @karpathy"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            // Le résultat affiché doit toujours correspondre au lien saisi
+            searchId.current++;
+            setDet(null);
+            setBusy(false);
+          }}
           autoComplete="off"
           inputMode="url"
         />
@@ -393,8 +408,8 @@ function AddPanel({ cats, onAdded, onClose }: { cats: Cat[]; onAdded: (msg: stri
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-1.5 text-sm text-muted">Ce site a {det.candidates.length} flux, choisis le bon :</legend>
               {det.candidates.map((c, i) => (
-                <label key={c.url} className={`flex cursor-pointer flex-col gap-1 rounded-lg border px-3 py-2 text-sm ${pick === i ? "border-accent bg-accent-soft" : "border-line-strong"}`}>
-                  <input type="radio" className="sr-only" checked={pick === i} onChange={() => { setPick(i); setName(c.name); }} />
+                <label key={c.url} className={`flex cursor-pointer flex-col gap-1 rounded-lg border px-3 py-2 text-sm has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${pick === i ? "border-accent bg-accent-soft" : "border-line-strong"}`}>
+                  <input type="radio" name="add-candidate" className="sr-only" checked={pick === i} onChange={() => { setPick(i); setName(c.name); }} />
                   <span className="text-fg">{c.name}</span>
                   <span className="break-all text-xs text-subtle">{c.url}</span>
                 </label>
@@ -438,7 +453,7 @@ function AddPanel({ cats, onAdded, onClose }: { cats: Cat[]; onAdded: (msg: stri
               </label>
               <ReliabilityPicker value={rel} onChange={setRel} />
               <Toggle
-                label="Filtre IA"
+                label="Garder seulement l'IA"
                 hint={det.suggestion.aiFilter ? "Proposé : la plupart de ses derniers titres ne parlent pas d'IA." : "Ne garde que ses articles qui parlent d'IA."}
                 checked={ai}
                 onChange={setAi}
@@ -460,10 +475,27 @@ function AddPanel({ cats, onAdded, onClose }: { cats: Cat[]; onAdded: (msg: stri
 
 // ---------- Liste ----------
 
-export function SourcesManager({ sources, categories, initialState }: { sources: Src[]; categories: Cat[]; initialState?: StateKey }) {
+export function SourcesManager({
+  sources,
+  categories,
+  labels,
+  initialState,
+}: {
+  sources: Src[];
+  /** Catégories proposées (actives) */
+  categories: Cat[];
+  /** Toutes les catégories, pour afficher le nom d'une catégorie masquée */
+  labels?: Cat[];
+  initialState?: StateKey;
+}) {
   const router = useRouter();
   const [list, setList] = useState(sources);
-  useEffect(() => setList(sources), [sources]);
+  useEffect(() => {
+    setList(sources);
+    // Une source supprimée ailleurs ne doit plus compter dans la sélection
+    const present = new Set(sources.map((s) => s.id));
+    setSelected((prev) => (([...prev].every((id) => present.has(id)) ? prev : new Set([...prev].filter((id) => present.has(id))))));
+  }, [sources]);
   const [q, setQ] = useState("");
   const [fam, setFam] = useState<FamilyKey | "all">("all");
   const [st, setSt] = useState<StateKey>(initialState ?? "all");
@@ -478,7 +510,7 @@ export function SourcesManager({ sources, categories, initialState }: { sources:
     toastTimer.current = setTimeout(() => setToast(null), ok ? 2500 : 7000);
   };
 
-  const catName = useMemo(() => new Map(categories.map((c) => [c.slug, c.name])), [categories]);
+  const catName = useMemo(() => new Map((labels ?? categories).map((c) => [c.slug, c.name])), [labels, categories]);
 
   const counts = useMemo(() => {
     const byFam = Object.fromEntries(FAMILIES.map((f) => [f.key, 0])) as Record<FamilyKey, number>;
@@ -504,24 +536,55 @@ export function SourcesManager({ sources, categories, initialState }: { sources:
   const hiddenSelected = [...selected].filter((id) => !shown.some((s) => s.id === id)).length;
   const allShownSelected = shown.length > 0 && shown.every((s) => selected.has(s.id));
 
-  async function save(idList: number[], patch: SourcePatch) {
-    const before = list;
+  // Les enregistrements partent un par un, dans l'ordre des clics : la dernière valeur choisie est celle qui reste
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  function save(idList: number[], patch: SourcePatch) {
     setList((l) => l.map((s) => (idList.includes(s.id) ? { ...s, ...patch } : s)));
-    const r = await updateSources(idList, patch);
-    if (r.ok) say(true, r.message ?? "Enregistré.");
-    else {
-      setList(before);
-      say(false, `Non enregistré : ${r.error}`);
-    }
+    queue.current = queue.current.then(async () => {
+      const r = await updateSources(idList, patch).catch(() => ({ ok: false as const, error: "le serveur ne répond pas" }));
+      if (r.ok) say(true, r.message ?? "Enregistré.");
+      else {
+        say(false, `Non enregistré : ${r.error}`);
+        router.refresh(); // on réaffiche l'état réel de la base
+      }
+    });
   }
 
   // Bloc « À surveiller » : comptes X silencieux depuis 3 collectes (un échec isolé est presque toujours passager)
   const silentX = list.filter((s) => s.kind === "x" && isError(s) && s.consecutive_errors >= 3);
 
   const panelOpen = open !== null && (open === "add" || openSrc);
+  const someShownSelected = shown.some((s) => selected.has(s.id));
+
+  // Sur téléphone, le panneau couvre l'écran : il se comporte comme une fenêtre (focus dedans, reste de la page inerte)
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const f = () => setNarrow(mq.matches);
+    f();
+    mq.addEventListener("change", f);
+    return () => mq.removeEventListener("change", f);
+  }, []);
+  const asideRef = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  const isPanel = Boolean(panelOpen);
+  useEffect(() => {
+    if (isPanel) {
+      if (narrow) asideRef.current?.querySelector<HTMLElement>("button, input, select")?.focus();
+    } else if (trigger.current) {
+      trigger.current.focus();
+      trigger.current = null;
+    }
+  }, [isPanel, narrow]);
+  const openPanel = (v: number | "add" | null) => {
+    if (v !== null && !isPanel) trigger.current = document.activeElement as HTMLElement | null;
+    setOpen(v);
+  };
+  const hideBehind = narrow && isPanel;
 
   return (
     <div>
+      <div inert={hideBehind}>
       {(counts.erreur > 0 || counts.sanscat > 0) && (
         <div className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/[0.07] px-4 py-3">
           <p className="m-0 flex items-center gap-2 text-sm font-semibold text-rose-200">
@@ -562,7 +625,7 @@ export function SourcesManager({ sources, categories, initialState }: { sources:
             className="min-w-0 flex-1 bg-transparent py-2 text-base text-fg outline-none placeholder:text-subtle sm:text-sm"
           />
         </label>
-        <button type="button" className={btnPrimary} onClick={() => setOpen("add")}>
+        <button type="button" className={btnPrimary} onClick={() => openPanel("add")}>
           <IconAdd size={16} />
           Ajouter<span className="hidden sm:inline"> une source</span>
         </button>
@@ -625,14 +688,18 @@ export function SourcesManager({ sources, categories, initialState }: { sources:
         </div>
       )}
 
+      </div>
       <div className={`grid gap-5 ${panelOpen ? "lg:grid-cols-[minmax(0,1fr)_360px]" : ""}`}>
-        <div className="min-w-0">
+        <div className="min-w-0" inert={hideBehind}>
           <div className="overflow-hidden rounded-xl border border-line bg-card">
             <div className="flex items-center gap-3 border-b border-line px-3 py-2 text-xs text-subtle">
               <input
                 type="checkbox"
                 className="size-4 accent-[var(--color-accent)]"
                 checked={allShownSelected}
+                ref={(el) => {
+                  if (el) el.indeterminate = someShownSelected && !allShownSelected;
+                }}
                 aria-label={`Cocher les ${shown.length} sources affichées`}
                 onChange={(e) =>
                   setSelected((prev) => {
@@ -677,12 +744,13 @@ export function SourcesManager({ sources, categories, initialState }: { sources:
                         })
                       }
                     />
-                    <button type="button" onClick={() => setOpen(isOpen ? null : s.id)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 text-left" aria-expanded={isOpen}>
+                    <button type="button" onClick={() => openPanel(isOpen ? null : s.id)} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 text-left" aria-expanded={isOpen}>
                       <F.Icon size={16} className="text-subtle" />
                       <span className="min-w-0 flex-1">
                         <span className={`block truncate text-sm ${s.active ? "text-fg" : "text-muted"}`}>{s.name}</span>
                         <span className={`block truncate text-xs ${isError(s) ? "text-rose-300" : "text-subtle"}`}>
                           {KIND_LABEL[s.kind]} · {status}
+                          {s.needs_ai_filter ? " · seulement l'IA" : ""}
                         </span>
                       </span>
                       <span className="hidden w-44 truncate text-xs text-muted md:block">
@@ -703,6 +771,10 @@ export function SourcesManager({ sources, categories, initialState }: { sources:
 
         {panelOpen && (
           <aside
+            ref={asideRef}
+            role={narrow ? "dialog" : undefined}
+            aria-modal={narrow || undefined}
+            onKeyDown={(e) => e.key === "Escape" && setOpen(null)}
             className="fixed inset-0 z-40 overflow-y-auto bg-bg px-4 pb-10 pt-5 lg:sticky lg:inset-auto lg:top-4 lg:z-auto lg:max-h-[calc(100vh-2rem)] lg:rounded-xl lg:border lg:border-line lg:bg-card lg:p-5"
             aria-label={open === "add" ? "Ajouter une source" : "Modifier la source"}
           >

@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { requireAuth } from "@/lib/session";
-import { IconAdd, IconDelete } from "@/components/Icons";
 import { db } from "@/lib/supabase";
 import { explainError } from "@/lib/feed";
 import { TopicSettings } from "./TopicSettings";
 import { SourcesManager, type Src } from "./SourcesManager";
-import { addCategory, deleteCategory, updateCategory } from "./actions";
+import { CategoriesManager, type Category } from "./CategoriesManager";
+import { HashToTab } from "./HashToTab";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +17,6 @@ const TABS = [
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
-const field = "rounded-lg border border-line-strong bg-bg px-3 py-2 text-sm text-fg placeholder:text-subtle focus:border-accent";
-const btn = "inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-sm text-fg hover:border-control";
-const danger = "inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-sm text-rose-300 hover:bg-rose-500/10";
 
 type Params = { msg?: string; onglet?: string; filtre?: string };
 
@@ -30,6 +27,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
 
   return (
     <div className="flex flex-col gap-6">
+      <HashToTab />
       <header>
         <h1 className="m-0 font-serif text-3xl font-semibold text-fg">Réglages</h1>
         <nav className="mt-4 flex gap-1 overflow-x-auto border-b border-line" aria-label="Rubriques des réglages">
@@ -60,81 +58,54 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
   );
 }
 
+function LoadError({ what, message }: { what: string; message: string }) {
+  return (
+    <p className="m-0 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+      Impossible de charger {what} : {message}. Recharge la page dans un instant.
+    </p>
+  );
+}
+
 async function SourcesTab({ filtre }: { filtre?: string }) {
   const supabase = db();
-  const [{ data: categories }, { data: sources }] = await Promise.all([
-    supabase.from("categories").select("slug, name").eq("active", true).order("position"),
+  const [cats, srcs] = await Promise.all([
+    supabase.from("categories").select("slug, name, active").order("position"),
     supabase
       .from("sources")
       .select("id, name, kind, url, reliability, default_category, needs_ai_filter, active, last_status, last_error, last_fetched_at, last_item_count, consecutive_errors")
       .order("name"),
   ]);
-  const list: Src[] = (sources ?? []).map((s) => ({ ...s, cause: s.last_status === "error" ? explainError(s.last_error) : null }) as Src);
+  if (cats.error || srcs.error) return <LoadError what="les sources" message={(cats.error ?? srcs.error)!.message} />;
+  const list: Src[] = (srcs.data ?? []).map((s) => ({ ...s, cause: s.last_status === "error" ? explainError(s.last_error) : null }) as Src);
+  const all = (cats.data ?? []).map((c) => ({ slug: c.slug, name: c.active ? c.name : `${c.name} (masquée)` }));
+  const active = (cats.data ?? []).filter((c) => c.active).map((c) => ({ slug: c.slug, name: c.name }));
   const initial = filtre === "erreur" || filtre === "sanscat" || filtre === "pause" ? filtre : undefined;
   return (
     <section>
       <p className="m-0 mb-5 hidden max-w-prose text-sm text-muted sm:block">
         Clique sur une source pour la modifier : chaque changement est enregistré tout de suite. Coche plusieurs sources pour les classer ou les mettre en pause d&apos;un coup.
       </p>
-      <SourcesManager sources={list} categories={categories ?? []} initialState={initial} />
+      <SourcesManager sources={list} categories={active} labels={all} initialState={initial} />
     </section>
   );
 }
 
 async function CategoriesTab() {
-  const { data: categories } = await db().from("categories").select("*").order("position");
+  const supabase = db();
+  const [cats, srcs] = await Promise.all([
+    supabase.from("categories").select("id, slug, name, description, active").order("position"),
+    supabase.from("sources").select("default_category"),
+  ]);
+  if (cats.error || srcs.error) return <LoadError what="les catégories" message={(cats.error ?? srcs.error)!.message} />;
+  const count = new Map<string, number>();
+  for (const s of srcs.data ?? []) if (s.default_category) count.set(s.default_category, (count.get(s.default_category) ?? 0) + 1);
+  const list: Category[] = (cats.data ?? []).map((c) => ({ ...c, sources: count.get(c.slug) ?? 0 }));
   return (
     <section>
       <p className="m-0 mb-5 max-w-prose text-sm text-muted">
-        Les thèmes du menu. La description aide la notation IA à bien classer les news. Le numéro fixe l&apos;ordre d&apos;affichage.
+        Les thèmes du menu de gauche, dans le même ordre : les flèches les font monter ou descendre. La description aide l&apos;IA à ranger chaque news dans le bon thème. Tout est enregistré dès que tu quittes un champ.
       </p>
-      <div className="flex flex-col gap-3">
-        {(categories ?? []).map((c) => (
-          <form key={c.id} action={updateCategory} className="grid gap-2 rounded-xl border border-line bg-card p-3 sm:grid-cols-[4rem_minmax(0,14rem)_minmax(0,1fr)]">
-            <input type="hidden" name="id" value={c.id} />
-            <label className="flex flex-col gap-1 text-xs text-subtle">
-              Ordre
-              <input name="position" defaultValue={c.position} className={field} inputMode="numeric" />
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-subtle">
-              Nom
-              <input name="name" defaultValue={c.name} className={field} />
-            </label>
-            <label className="flex flex-col gap-1 text-xs text-subtle">
-              Description pour l&apos;IA
-              <input name="description" defaultValue={c.description ?? ""} className={field} />
-            </label>
-            <div className="flex flex-wrap items-center gap-3 sm:col-span-3">
-              <label className="flex items-center gap-2 text-sm text-muted">
-                <input type="checkbox" name="active" defaultChecked={c.active} className="size-4 accent-[var(--color-accent)]" /> Affichée
-              </label>
-              <button className={btn}>Enregistrer</button>
-              <button formAction={deleteCategory} className={`${danger} ml-auto`}>
-                <IconDelete size={16} />
-                Supprimer
-              </button>
-            </div>
-          </form>
-        ))}
-        <form action={addCategory} className="grid gap-2 rounded-xl border border-dashed border-line-strong p-3 sm:grid-cols-[4rem_minmax(0,14rem)_minmax(0,1fr)_auto] sm:items-end">
-          <label className="flex flex-col gap-1 text-xs text-subtle">
-            Ordre
-            <input name="position" defaultValue={100} className={field} inputMode="numeric" />
-          </label>
-          <label className="flex flex-col gap-1 text-xs text-subtle">
-            Nom
-            <input name="name" placeholder="Nouvelle catégorie" className={field} required />
-          </label>
-          <label className="flex flex-col gap-1 text-xs text-subtle">
-            Description pour l&apos;IA
-            <input name="description" placeholder="Ce que cette catégorie regroupe" className={field} />
-          </label>
-          <button className={btn}>
-            <IconAdd size={16} />
-            Ajouter
-          </button>
-        </form>
-      </div>
+      <CategoriesManager categories={list} />
     </section>
   );
 }

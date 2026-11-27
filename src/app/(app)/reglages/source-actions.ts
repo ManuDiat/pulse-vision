@@ -39,36 +39,50 @@ function refresh() {
   revalidatePath("/", "layout");
 }
 
+/** Vérifie le patch reçu du navigateur : types exacts, sinon refus (les actions serveur sont des points d'entrée publics). */
 function cleanPatch(p: SourcePatch): SourcePatch | null {
+  if (!p || typeof p !== "object") return null;
   const out: SourcePatch = {};
   if (p.name !== undefined) {
-    const n = String(p.name).trim().slice(0, 100);
+    if (typeof p.name !== "string") return null;
+    const n = p.name.trim().slice(0, 100);
     if (!n) return null;
     out.name = n;
   }
   if (p.reliability !== undefined) {
-    const r = Math.round(Number(p.reliability));
-    if (!(r >= 1 && r <= 5)) return null;
-    out.reliability = r;
+    if (!Number.isInteger(p.reliability) || p.reliability < 1 || p.reliability > 5) return null;
+    out.reliability = p.reliability;
   }
-  if (p.default_category !== undefined) out.default_category = p.default_category ? String(p.default_category).slice(0, 40) : null;
-  if (p.needs_ai_filter !== undefined) out.needs_ai_filter = Boolean(p.needs_ai_filter);
-  if (p.active !== undefined) out.active = Boolean(p.active);
+  if (p.default_category !== undefined) {
+    if (p.default_category !== null && typeof p.default_category !== "string") return null;
+    out.default_category = p.default_category ? p.default_category.slice(0, 40) : null;
+  }
+  if (p.needs_ai_filter !== undefined) {
+    if (typeof p.needs_ai_filter !== "boolean") return null;
+    out.needs_ai_filter = p.needs_ai_filter;
+  }
+  if (p.active !== undefined) {
+    if (typeof p.active !== "boolean") return null;
+    out.active = p.active;
+  }
   return Object.keys(out).length ? out : null;
 }
 
-const ids = (list: number[]) => [...new Set(list.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500);
+const ids = (list: unknown): number[] =>
+  Array.isArray(list) ? [...new Set(list.filter((n): n is number => Number.isInteger(n) && n > 0))].slice(0, 500) : [];
 
 /** Modifie une ou plusieurs sources (réglage dans le panneau ou action groupée). */
 export async function updateSources(idList: number[], patch: SourcePatch): Promise<Result> {
   await requireAuth();
   const target = ids(idList);
   const clean = cleanPatch(patch);
-  if (!target.length || !clean) return { ok: false, error: "Rien à enregistrer." };
+  if (!target.length || !clean) return { ok: false, error: "Valeur refusée." };
   const { error, count } = await db().from("sources").update(clean, { count: "exact" }).in("id", target);
   if (error) return { ok: false, error: error.message };
   refresh();
-  return { ok: true, message: target.length > 1 ? `${count ?? target.length} sources modifiées.` : "Enregistré." };
+  if (!count) return { ok: false, error: "Source introuvable : elle a peut-être été supprimée." };
+  if (count < target.length) return { ok: true, message: `${count} sources modifiées, ${target.length - count} introuvables.` };
+  return { ok: true, message: target.length > 1 ? `${count} sources modifiées.` : "Enregistré." };
 }
 
 /** Suppression définitive : enlève aussi ses articles et recalcule les news concernées. */
@@ -90,6 +104,14 @@ export type Detection =
 /** Lien collé → sources possibles, avec aperçu et réglages proposés. */
 export async function detectSource(input: string): Promise<Detection> {
   await requireAuth();
+  try {
+    return await detect(input);
+  } catch (e) {
+    return { ok: false, error: `La recherche a échoué : ${e instanceof Error ? e.message : "erreur inconnue"}.` };
+  }
+}
+
+async function detect(input: string): Promise<Detection> {
   const raw = String(input ?? "").trim().slice(0, 500);
   if (!raw) return { ok: false, error: "Colle un lien ou un @compte." };
   const supabase = db();
@@ -135,6 +157,7 @@ export type NewSource = {
 
 export async function createSource(s: NewSource): Promise<Result> {
   await requireAuth();
+  if (!s || typeof s !== "object") return { ok: false, error: "Valeur refusée." };
   const kind = s.kind;
   const name = String(s.name ?? "").trim().slice(0, 100);
   let url = String(s.url ?? "").trim().slice(0, 500);
@@ -153,12 +176,15 @@ export async function createSource(s: NewSource): Promise<Result> {
     url,
     reliability: r >= 1 && r <= 5 ? r : 3,
     default_category: s.default_category ? String(s.default_category).slice(0, 40) : null,
-    needs_ai_filter: Boolean(s.needs_ai_filter),
+    needs_ai_filter: s.needs_ai_filter === true,
     active: kind !== "reddit",
   });
   if (error) return { ok: false, error: /duplicate|unique/i.test(error.message) ? "Cette source est déjà enregistrée." : error.message };
   refresh();
-  return { ok: true, message: `« ${name} » ajoutée. Elle sera lue à la prochaine collecte.` };
+  return {
+    ok: true,
+    message: kind === "reddit" ? `« ${name} » enregistrée en pause : Reddit n'est pas collecté pour l'instant.` : `« ${name} » ajoutée. Elle sera lue à la prochaine collecte.`,
+  };
 }
 
 /** Teste un flux RSS maintenant, sans attendre la collecte (rien n'est enregistré). */

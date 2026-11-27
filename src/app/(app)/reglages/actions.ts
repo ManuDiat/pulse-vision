@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { requireAuth } from "@/lib/session";
 import { db } from "@/lib/supabase";
 
-type Tab = "categories" | "sujets";
+type Tab = "sujets";
 
 /** Revient sur l'onglet d'où vient le formulaire, avec un message. */
 function done(tab: Tab, message?: string): never {
@@ -30,42 +30,6 @@ function slugify(s: string) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
     .slice(0, 40);
-}
-
-export async function addCategory(form: FormData) {
-  await requireAuth();
-  const name = text(form.get("name"), 80);
-  const slug = slugify(name);
-  if (!slug) done("categories", "Nom de catégorie invalide.");
-  const { error } = await db().from("categories").insert({
-    slug,
-    name,
-    description: text(form.get("description"), 300) || null,
-    position: int(form.get("position"), 0, 9999, 100),
-  });
-  done("categories", error ? `Erreur : ${error.message}` : `Catégorie « ${name} » ajoutée.`);
-}
-
-export async function updateCategory(form: FormData) {
-  await requireAuth();
-  const name = text(form.get("name"), 80);
-  if (!name) done("categories", "Le nom ne peut pas être vide.");
-  const { error } = await db()
-    .from("categories")
-    .update({
-      name,
-      description: text(form.get("description"), 300) || null,
-      position: int(form.get("position"), 0, 9999, 100),
-      active: form.get("active") === "on",
-    })
-    .eq("id", int(form.get("id"), 1, 2 ** 31 - 1, 0));
-  done("categories", error ? `Erreur : ${error.message}` : "Catégorie enregistrée.");
-}
-
-export async function deleteCategory(form: FormData) {
-  await requireAuth();
-  const { error } = await db().from("categories").delete().eq("id", int(form.get("id"), 1, 2 ** 31 - 1, 0));
-  done("categories", error ? `Erreur : ${error.message}` : "Catégorie supprimée (les news concernées n'ont plus de catégorie).");
 }
 
 /** Liste saisie (une variante par virgule ou par ligne) : nettoyée, sans doublon. */
