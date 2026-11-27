@@ -21,6 +21,7 @@ const KIND_LABELS: Record<string, string> = {
   github: "GitHub (sujet, ex. llm)",
   hf_models: "Hugging Face modèles (trending)",
   hf_papers: "Hugging Face Daily Papers (daily)",
+  x: "Compte X (nom, ex. karpathy)",
 };
 
 const input = "rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-sm outline-none focus:border-amber-500";
@@ -36,6 +37,8 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
     supabase.from("sources").select("*").order("kind").order("name"),
     supabase.rpc("db_size_bytes"),
   ]);
+  // Comptes X actifs qui n'ont rien renvoyé à la dernière collecte (ni FxTwitter ni lecture sans compte)
+  const silentX = (sources ?? []).filter((s) => s.kind === "x" && s.active && s.last_status === "error");
   const dbMb = typeof dbBytes === "number" ? Math.round(dbBytes / 1_000_000) : null;
 
   const catOptions = () => (
@@ -54,6 +57,17 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
       {msg && (
         <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
           {msg.slice(0, 300)}
+        </p>
+      )}
+      {silentX.length > 0 && (
+        <p className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+          <IconWarning size={16} className="mt-0.5 shrink-0" />
+          <span>
+            {silentX.length === 1 ? "1 compte X ne renvoie plus rien" : `${silentX.length} comptes X ne renvoient plus rien`} :{" "}
+            {silentX.slice(0, 12).map((s) => `@${s.url}`).join(", ")}
+            {silentX.length > 12 ? "…" : ""}. Un échec isolé se rattrape souvent à l&apos;heure suivante ; au-delà de quelques
+            échecs de suite, le compte a peut-être changé de nom ou été suspendu.
+          </span>
         </p>
       )}
       <TopicSettings />

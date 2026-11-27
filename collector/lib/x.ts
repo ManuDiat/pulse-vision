@@ -272,8 +272,13 @@ async function viaGuest(handle: string): Promise<XPost[] | null> {
 
 /** Posts originaux récents du compte (sans reposts ni réponses). Erreur si aucune méthode ne répond. */
 export async function fetchXPosts(handle: string): Promise<XPost[]> {
-  const fx = await viaFx(handle);
-  if (fx) return fx;
+  // Un fil vide de FxTwitter est le plus souvent passager (bridage) : un second essai quelques
+  // secondes plus tard en rattrape la majorité, avant de passer à la lecture sans compte.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 4000));
+    const fx = await viaFx(handle);
+    if (fx) return fx;
+  }
   const inv = await viaGuest(handle);
   if (inv) return inv;
   throw new Error("aucun post récupéré (FxTwitter et lecture sans compte)");

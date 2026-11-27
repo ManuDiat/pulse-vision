@@ -8,7 +8,7 @@ permissions:
 jobs:
   essai:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: collector
@@ -16,9 +16,11 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-          sparse-checkout: collector
+          sparse-checkout: |
+            collector
+            supabase
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - run: npm ci --omit=dev --no-audit --no-fund
-      - run: npx tsx scripts/essai-x.ts OpenAI karpathy ylecun huggingface AnthropicAI natolambert SpaceXSI MicrosoftAI
+      - run: npx tsx scripts/essai-x.ts --court $(grep -oP "^\s*\('X · [^']*', 'x', '\K[A-Za-z0-9_]+" ../supabase/migrations/0019_x.sql)

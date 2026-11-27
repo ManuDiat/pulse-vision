@@ -5,7 +5,7 @@ import { requireAuth } from "@/lib/session";
 import { db } from "@/lib/supabase";
 import { checkPublicUrl } from "@/lib/url";
 
-const KINDS = ["rss", "arxiv", "hn", "reddit", "github", "hf_models", "hf_papers"] as const;
+const KINDS = ["rss", "arxiv", "hn", "reddit", "github", "hf_models", "hf_papers", "x"] as const;
 type Kind = (typeof KINDS)[number];
 
 // Format attendu du champ « URL ou identifiant » selon le type
@@ -16,6 +16,7 @@ const ID_PATTERNS: Record<Exclude<Kind, "rss">, RegExp> = {
   github: /^[a-z0-9][a-z0-9\-]{0,49}$/,
   hf_models: /^trending$/,
   hf_papers: /^daily$/,
+  x: /^[A-Za-z0-9_]{1,15}$/,
 };
 
 function done(message?: string): never {
@@ -35,7 +36,9 @@ export async function addSource(form: FormData) {
   await requireAuth();
   const kind = String(form.get("kind")) as Kind;
   const name = text(form.get("name"), 100);
-  const url = text(form.get("url"), 500);
+  let url = text(form.get("url"), 500);
+  // Compte X : on accepte « @nom » ou un lien x.com / twitter.com et on garde juste le nom
+  if (kind === "x") url = url.replace(/^https?:\/\/(www\.)?(x|twitter)\.com\//i, "").replace(/^@/, "").split(/[/?#]/)[0];
   if (!KINDS.includes(kind) || !name || !url) done("Type, nom et URL sont obligatoires.");
   if (kind === "rss") {
     const problem = await checkPublicUrl(url);
