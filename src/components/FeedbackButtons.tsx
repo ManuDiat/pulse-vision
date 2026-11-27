@@ -20,6 +20,18 @@ export function FeedbackButtons({
   const [current, setCurrent] = useState(verdict);
   const [reason, setReason] = useState<Reason | null>(isReason(initialReason) ? initialReason : null);
   const [error, setError] = useState<string | null>(null);
+  // Si la page est rechargée avec un autre état (autre onglet), on reprend celui de la base
+  const [seen, setSeen] = useState({ verdict, initialReason });
+  if (seen.verdict !== verdict || seen.initialReason !== initialReason) {
+    setSeen({ verdict, initialReason });
+    setCurrent(verdict);
+    setReason(isReason(initialReason) ? initialReason : null);
+  }
+  const apply = (state?: { verdict: number | null; reason: Reason | null }) => {
+    if (!state) return;
+    setCurrent(state.verdict);
+    setReason(state.reason);
+  };
 
   const click = (v: 1 | -1) =>
     start(async () => {
@@ -35,6 +47,7 @@ export function FeedbackButtons({
       try {
         const res = await setFeedback(clusterId, v);
         if (!res.ok) undo(res.error ?? "Échec");
+        else apply(res.state);
       } catch {
         undo("Avis non enregistré, réessaie");
       }
@@ -50,7 +63,7 @@ export function FeedbackButtons({
         if (!res.ok) {
           setReason(before);
           setError(res.error ?? "Échec");
-        } else setReason(res.reason ?? null);
+        } else apply(res.state);
       } catch {
         setReason(before);
         setError("Raison non enregistrée, réessaie");
@@ -78,14 +91,14 @@ export function FeedbackButtons({
           <IconInteresting size={16} className={current === 1 ? "fill-fresh/25" : ""} />
           Intéressant
         </button>
-        <button type="button" disabled={pending} onClick={() => click(-1)} aria-pressed={current === -1} className={btn(current === -1, "no")}>
+        <button type="button" disabled={pending} onClick={() => click(-1)} aria-pressed={current === -1} aria-expanded={current === -1} aria-controls={`raisons-${clusterId}`} className={btn(current === -1, "no")}>
           <IconNotForMe size={16} className={current === -1 ? "fill-fg/15" : ""} />
           Pas pour moi
         </button>
         {children}
       </div>
       {current === -1 && (
-        <div role="group" aria-label="Pourquoi pas pour toi ? Facultatif" className="flex w-full basis-full flex-wrap items-center gap-2 rounded-lg bg-raised/60 px-3 py-2">
+        <div id={`raisons-${clusterId}`} role="group" aria-label="Pourquoi pas pour toi ? Facultatif" className="flex w-full basis-full flex-wrap items-center gap-2 rounded-lg bg-raised/60 px-3 py-2">
           <span className="text-sm text-subtle">
             Pourquoi ? <span className="text-subtle/80">(facultatif)</span>
           </span>

@@ -2,12 +2,45 @@
 -- gout : pas mon goût (seule raison qui apprend les goûts) ; hors_sujet : ni IA ni robotique
 -- (corrige le classement) ; pub : pub ou bon plan ; doublon ; pas_nouveau : pas de nouveauté.
 -- Sans raison, la news est seulement écartée.
-alter table clusters add column if not exists verdict_reason text
+alter table clusters add column if not exists verdict_reason text;
+alter table clusters drop constraint if exists clusters_verdict_reason_values_chk;
+alter table clusters add constraint clusters_verdict_reason_values_chk
   check (verdict_reason in ('gout', 'hors_sujet', 'pub', 'doublon', 'pas_nouveau'));
--- Une raison n'a de sens qu'avec « Pas pour moi »
+-- Une raison n'a de sens qu'avec « Pas pour moi » (« is not distinct from » : un verdict vide est refusé aussi)
 alter table clusters drop constraint if exists clusters_verdict_reason_chk;
 alter table clusters add constraint clusters_verdict_reason_chk
-  check (verdict_reason is null or verdict = -1);
+  check (verdict_reason is null or verdict is not distinct from -1);
+
+-- Avis et raison en une seule écriture, la bascule calculée par la base (pas de lecture puis écriture)
+create or replace function set_feedback(p_id bigint, p_verdict smallint)
+returns table (verdict smallint, verdict_reason text)
+language sql
+security definer
+set search_path = public
+as $$
+  update clusters c set
+    verdict = case when c.verdict is not distinct from p_verdict then null else p_verdict end,
+    verdict_at = case when c.verdict is not distinct from p_verdict then null else now() end,
+    verdict_reason = null
+  where c.id = p_id and p_verdict in (-1, 1)
+  returning c.verdict, c.verdict_reason;
+$$;
+
+create or replace function set_feedback_reason(p_id bigint, p_reason text)
+returns table (verdict smallint, verdict_reason text)
+language sql
+security definer
+set search_path = public
+as $$
+  update clusters c set
+    verdict_reason = case when c.verdict_reason is not distinct from p_reason then null else p_reason end
+  where c.id = p_id and c.verdict = -1
+  returning c.verdict, c.verdict_reason;
+$$;
+revoke execute on function set_feedback(bigint, smallint) from public, anon, authenticated;
+revoke execute on function set_feedback_reason(bigint, text) from public, anon, authenticated;
+grant execute on function set_feedback(bigint, smallint) to service_role;
+grant execute on function set_feedback_reason(bigint, text) to service_role;
 
 -- Notation : mêmes données que 0016, avec les goûts filtrés et les corrections à part
 
