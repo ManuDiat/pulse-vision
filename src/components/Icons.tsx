@@ -32,6 +32,7 @@ import {
   Pencil,
   TrendingDown,
   Check,
+  MessagesSquare,
 } from "lucide-react";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
@@ -98,6 +99,8 @@ export const IconKeyDate = lucide(CalendarPlus);
 export const IconEdit = lucide(Pencil);
 export const IconTrendUp = lucide(TrendingUp);
 export const IconTrendDown = lucide(TrendingDown);
+/** Posts X (réseau social) */
+export const IconSocial = lucide(MessagesSquare);
 
 const CATEGORY: Record<string, LucideIcon> = {
   llm: Cpu,

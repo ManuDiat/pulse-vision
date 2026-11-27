@@ -3,7 +3,7 @@ import { FeedbackButtons } from "./FeedbackButtons";
 import { ScoreBars } from "./ScoreBars";
 import { isFrench } from "@/lib/lang";
 import Link from "next/link";
-import { IconChevron, IconClock, IconFollow, IconHot, IconKeyDate, IconNew, IconSources } from "./Icons";
+import { IconChevron, IconClock, IconFollow, IconHot, IconKeyDate, IconNew, IconSocial, IconSources } from "./Icons";
 import type { TopicMap } from "@/lib/topics";
 
 type Mention = {
@@ -13,9 +13,10 @@ type Mention = {
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind))), cluster_topics(topic_id)";
+  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, sources(name, reliability, kind)), x_posts(views, likes, reposts, quotes)), cluster_topics(topic_id)";
 
-export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[] };
+type XStats = { views: number | null; likes: number; reposts: number; quotes: number };
+export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[]; x_posts?: XStats[] };
 
 export type Cluster = {
   id: number;
@@ -35,6 +36,10 @@ export type Cluster = {
   verdict_reason: string | null;
   kind: string | null;
   ai_hidden: string | null;
+  /** Résumé X : nombre de posts, vues cumulées, news faite uniquement de posts X (« pépite ») */
+  x_count?: number;
+  x_views?: number;
+  x_only?: boolean;
   articles: Article[];
   cluster_topics?: { topic_id: number }[];
 };
@@ -47,6 +52,31 @@ function cleanExcerpt(excerpt: string | null | undefined, title: string): string
   if (e.toLowerCase().startsWith(title.trim().toLowerCase())) e = e.slice(title.trim().length).replace(/^[\s:.\-–—]+/, "");
   if (e.length < 20) return null;
   return e.length > 320 ? `${e.slice(0, 320).replace(/\s+\S*$/, "")}…` : e;
+}
+
+const compact = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 1 });
+/** 1234567 → « 1,2 M » */
+export const fmtCount = (n: number) => compact.format(n);
+
+type XPostLine = { name: string; url: string; text: string; views: number | null; likes: number; reposts: number };
+
+/** Posts X d'une news, les plus vus d'abord */
+function xPostsOf(articles: Article[]): XPostLine[] {
+  const out: XPostLine[] = [];
+  for (const a of articles) {
+    const src = a.mentions.find((m) => m.sources?.kind === "x")?.sources;
+    const st = a.x_posts?.[0];
+    if (!src || !st) continue;
+    out.push({
+      name: src.name.replace(/^X · /, ""),
+      url: a.url,
+      text: a.title.replace(/^@\w+ : /, ""),
+      views: st.views,
+      likes: st.likes,
+      reposts: st.reposts + st.quotes,
+    });
+  }
+  return out.sort((x, y) => (y.views ?? 0) - (x.views ?? 0) || y.likes - x.likes);
 }
 
 export function ago(iso: string): string {
@@ -96,6 +126,9 @@ export function describe(c: Cluster) {
   const relayed = new Date(c.latest_at).getTime() - new Date(firstAt).getTime() > RELAY_MIN_MS;
   const hot = c.source_count >= 2 && c.popularity >= HOT_POPULARITY && Date.now() - new Date(firstAt).getTime() < HOT_HOURS * 3600_000;
   const excerpt = cleanExcerpt(main?.excerpt, c.title) ?? cleanExcerpt(articles.find((a) => cleanExcerpt(a.excerpt, a.title))?.excerpt, c.title);
+  const xPosts = xPostsOf(articles);
+  const xCount = Math.max(c.x_count ?? 0, xPosts.length);
+  const xViews = Math.max(c.x_views ?? 0, xPosts.reduce((t, p) => t + (p.views ?? 0), 0));
 
   return {
     href: safeHref(main?.url),
@@ -113,6 +146,13 @@ export function describe(c: Cluster) {
         : `Repéré il y a ${ago(c.first_seen_at)}`,
     relay: !trending && relayed ? `repris il y a ${ago(c.latest_at)}` : null,
     relayed,
+    xPosts,
+    // « 3 posts X · 1,2 M vues » ; rien si aucun post X
+    x:
+      xCount > 0
+        ? `${xCount === 1 ? "1 post X" : `${xCount} posts X`}${xViews > 0 ? ` · ${fmtCount(xViews)} vues` : ""}`
+        : null,
+    xOnly: !!c.x_only,
   };
 }
 
@@ -132,6 +172,12 @@ export function MetaLine({ d, category, isNew, topics }: { d: Info; category?: s
         <span>
           {d.mainSource}
           {d.others > 0 && <span className="text-subtle"> +{d.others}</span>}
+        </span>
+      )}
+      {d.x && (
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={d.xOnly ? "Post X sans article de presse" : "Posts X qui parlent de cette news"}>
+          <IconSocial size={14} className="text-subtle" />
+          {d.x}
         </span>
       )}
       {d.hot && (
@@ -180,12 +226,23 @@ export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
       </summary>
       <div className="mt-3 grid gap-4 rounded-xl border border-line bg-bg/60 p-4 sm:grid-cols-2">
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
-          {d.sources.map((s) => (
+          {d.sources.filter((s) => !s.name.startsWith("X · ")).map((s) => (
             <li key={s.name} className="flex flex-wrap items-baseline justify-between gap-x-3">
               <a href={safeHref(s.url)} target="_blank" rel="noreferrer noopener" className="text-fg underline-offset-4 hover:underline">
                 {s.name}
               </a>
               {s.reliability > 0 && <span className={`text-xs ${RELIABILITY_COLOR[s.reliability]}`}>{RELIABILITY[s.reliability]}</span>}
+            </li>
+          ))}
+          {d.xPosts.slice(0, 3).map((x) => (
+            <li key={`x-${x.url}`} className="flex flex-col gap-0.5">
+              <a href={safeHref(x.url)} target="_blank" rel="noreferrer noopener" className="text-fg underline-offset-4 hover:underline">
+                Sur X, {x.name}
+              </a>
+              <span className="text-xs text-subtle">
+                {[x.views != null && `${fmtCount(x.views)} vues`, `${fmtCount(x.likes)} j'aime`, `${fmtCount(x.reposts)} partages`].filter(Boolean).join(" · ")}
+              </span>
+              {d.xPosts.length > 1 && <span className="line-clamp-2 text-xs text-muted">{x.text}</span>}
             </li>
           ))}
           {discussions.slice(0, 3).map((s) => (

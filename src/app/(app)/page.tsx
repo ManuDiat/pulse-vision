@@ -21,6 +21,8 @@ const WINDOW_HOURS = 24;
 const MUST_COUNT = 4;
 const HOT_COUNT = 3;
 const PER_THEME = 3;
+/** Pépites X : posts X sans article de presse, choisis d'abord selon tes goûts */
+const GEMS_COUNT = 5;
 
 /** Première phrase d'un texte, raccourcie, pour les brèves. */
 function firstSentence(text: string | null, max = 180): string | null {
@@ -91,11 +93,13 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
   const isNew = (c: Cluster) => prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit;
   // Les dépôts de code bruts restent dans le fil, pas dans le Briefing
-  const scored = all.filter((c) => c.scored_at && c.kind !== "depot").sort(view === "popularite" ? byPopularity : byRelevance);
+  const scored = all.filter((c) => c.scored_at && c.kind !== "depot" && !c.x_only).sort(view === "popularite" ? byPopularity : byRelevance);
+  // Posts X seuls : à part, dans « Pépites X », classés par pertinence pour toi puis par stats
+  const gems = all.filter((c) => c.scored_at && c.x_only).sort(byRelevance).slice(0, GEMS_COUNT);
   const [lead, ...must] = scored.slice(0, MUST_COUNT);
   const taken = new Set([lead, ...must].filter(Boolean).map((c) => c.id));
   const hot = all
-    .filter((c) => !taken.has(c.id) && c.kind !== "depot" && describe(c).hot)
+    .filter((c) => !taken.has(c.id) && c.kind !== "depot" && !c.x_only && describe(c).hot)
     .sort((a, b) => b.source_count - a.source_count || b.popularity - a.popularity)
     .slice(0, HOT_COUNT);
   for (const c of hot) taken.add(c.id);
@@ -122,6 +126,11 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
       {hot.length > 0 && (
         <a href="#chaud" className={tocItem}>
           Chaud en ce moment <span className="text-subtle">{hot.length}</span>
+        </a>
+      )}
+      {gems.length > 0 && (
+        <a href="#pepites" className={tocItem}>
+          Pépites X <span className="text-subtle">{gems.length}</span>
         </a>
       )}
       {brief && (
@@ -253,6 +262,25 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
             <h2 id="h-hot" className={sectionTitle}>Chaud en ce moment</h2>
             <div className="flex flex-col divide-y divide-line">
               {hot.map((c) => (
+                <div key={c.id} className="py-5">
+                  <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {gems.length > 0 && (
+          <section id="pepites" aria-labelledby="h-gems" className="flex scroll-mt-24 flex-col gap-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h2 id="h-gems" className={sectionTitle}>Pépites X</h2>
+              <Link href="/fil?origine=x&periode=24h&tri=pertinence" className={`text-sm ${link}`}>
+                Toutes les pépites
+              </Link>
+            </div>
+            <p className="m-0 text-sm text-muted">Posts X sans article de presse : tips et infos de première main, choisis selon tes goûts.</p>
+            <div className="flex flex-col divide-y divide-line">
+              {gems.map((c) => (
                 <div key={c.id} className="py-5">
                   <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
                 </div>

@@ -22,7 +22,10 @@ const DEFAULT_PERIOD: Period = "6h";
 const PAGE_SIZE = 40;
 type Sort = keyof typeof SORTS;
 type Period = keyof typeof PERIODS;
-type Params = { sujet?: string; cat?: string; tri?: string; periode?: string; masquer?: string; vus?: string; page?: string };
+type Params = { sujet?: string; cat?: string; tri?: string; periode?: string; masquer?: string; vus?: string; origine?: string; page?: string };
+// « Pépites X » : posts X sans article de presse (tips, infos de première main)
+const ORIGINS = { tout: "Tout", news: "News", x: "Pépites X" } as const;
+type Origin = keyof typeof ORIGINS;
 
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
   key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
@@ -54,6 +57,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   // Une page de sujet suivi montre tout ce qui le concerne : 72 h par défaut
   const period = pick(PERIODS, p.periode, topic ? "72h" : DEFAULT_PERIOD) as Period;
   const hideDisliked = p.masquer !== "non";
+  const origin = pick(ORIGINS, p.origine, "tout") as Origin;
   const page = Math.max(1, Math.min(50, Number.parseInt(p.page ?? "1", 10) || 1));
   const supabase = db();
   const jar = await cookies();
@@ -68,6 +72,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     let r = q.gte("first_at", since).gt("source_count", 0);
     if (p.sujet) r = r.eq("ft.topic_id", topic?.id ?? -1);
     if (p.cat) r = r.eq("category", p.cat);
+    if (origin !== "tout") r = r.eq("x_only", origin === "x");
     if (hideDisliked) r = r.or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
     if (hideSeen) r = r.gt("first_seen_at", prevIso);
     return r;
@@ -128,9 +133,10 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     hideSeen && { label: "Afficher tous les sujets", href: href(p, { vus: undefined }) },
     wider && { label: `Élargir à ${PERIOD_LABELS[wider as Period].toLowerCase()}`, href: href(p, { periode: wider }) },
     p.cat && { label: "Tous les thèmes", href: href(p, { cat: undefined }) },
+    origin !== "tout" && { label: "News et posts X", href: href(p, { origine: undefined }) },
     p.sujet && { label: "Quitter le sujet", href: href(p, { sujet: undefined, periode: undefined }) },
   ].filter(Boolean) as { label: string; href: string }[];
-  const scope = `${topic ? `sur ${topic.name}, ` : ""}${catLabel ? `en ${catLabel}, ` : ""}sur ${period === "1h" ? "la dernière heure" : `les ${PERIODS[period]} dernières heures`}`;
+  const scope = `${origin === "x" ? "parmi les pépites X, " : ""}${topic ? `sur ${topic.name}, ` : ""}${catLabel ? `en ${catLabel}, ` : ""}sur ${period === "1h" ? "la dernière heure" : `les ${PERIODS[period]} dernières heures`}`;
 
   return (
     <FilTransition>
@@ -196,6 +202,11 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
             label="Tri"
             value={sort}
             options={(Object.keys(SORTS) as Sort[]).map((s) => ({ value: s, label: SORTS[s], href: href(p, { tri: s }) }))}
+          />
+          <FilterSelect
+            label="Origine"
+            value={origin}
+            options={(Object.keys(ORIGINS) as Origin[]).map((o) => ({ value: o, label: ORIGINS[o], href: href(p, { origine: o === "tout" ? undefined : o }) }))}
           />
           <FilterSelect
             label="Période"
