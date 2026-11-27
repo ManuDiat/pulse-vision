@@ -6,29 +6,6 @@ jobs:
   sonde:
     runs-on: ubuntu-latest
     steps:
-      - name: Ordre et couverture X
-        shell: bash
-        run: |
-          set +e
-          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
-          for u in OpenAI karpathy sama ylecun AnthropicAI GoogleDeepMind huggingface; do
-            echo "################ $u"
-            curl -s -m 20 -A "$UA" "https://api.fxtwitter.com/2/profile/$u/statuses" > fx.json
-            echo '--- FxTwitter (ordre renvoye) : date | type | auteur | likes | vues | debut'
-            jq -r '.results[]? | [(.created_timestamp|todate), (if .reposted_by then "REPOST" elif .replying_to then "REPONSE" else "post" end), .author.screen_name, .likes, .views, (.text[0:40]|gsub("\n";" "))] | @tsv' fx.json
-            echo -n 'trie du plus recent au plus ancien ? '; jq '[.results[]?.created_timestamp] as $t | ($t == ($t|sort|reverse))' fx.json
-            B=$(jq -r '.cursor.bottom // empty' fx.json)
-            if [ -n "$B" ]; then
-              curl -s -m 20 -A "$UA" "https://api.fxtwitter.com/2/profile/$u/statuses?cursor=$B" > fx2.json
-              echo -n 'page 2 via curseur : '; jq -c '{n:(.results|length), plus_recent:(.results[0].created_timestamp|todate?), plus_ancien:(.results[-1].created_timestamp|todate?)}' fx2.json
-            fi
-            curl -s -m 20 -A "$UA" "https://syndication.twitter.com/srv/timeline-profile/screen-name/$u" > syn.html
-            grep -o '<script id="__NEXT_DATA__"[^>]*>[^<]*' syn.html | sed 's/^[^>]*>//' > syn.json
-            echo '--- Widget officiel (ordre renvoye) : date | auteur | likes | debut'
-            jq -r '.props.pageProps.timeline.entries[]?.content.tweet | [.created_at, .user.screen_name, .favorite_count, (.full_text // .text | .[0:40] | gsub("\n";" "))] | @tsv' syn.json
-            echo -n 'ids communs FxTwitter / widget : '
-            comm -12 <(jq -r '.results[]?.id' fx.json | sort) <(jq -r '.props.pageProps.timeline.entries[]?.content.tweet.id_str' syn.json | sort) | wc -l
-          done
-          echo '##### Stabilite : 10 appels rapides FxTwitter'
-          for i in $(seq 1 10); do curl -s -m 20 -A "$UA" -o /dev/null -w '%{http_code} ' "https://api.fxtwitter.com/2/profile/OpenAI/statuses"; done; echo
-          echo FIN
+      - uses: actions/checkout@v4
+      - name: Jeton invite X
+        run: python3 outils/sonde/sonde_x.py
