@@ -5,6 +5,7 @@ import { CLUSTER_SELECT, NewsCard, type Cluster } from "@/components/NewsCard";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { FilterSelect } from "@/components/FilterSelect";
+import { IconEmpty, IconError, IconNext, IconPrev } from "@/components/Icons";
 import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
 
 export const dynamic = "force-dynamic";
@@ -168,7 +169,8 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
 
       <FilResults>
         {error && (
-          <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
+          <div role="alert" className="flex items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
+            <IconError size={18} className="text-rose-300" />
             Le fil n&apos;a pas pu être chargé.{" "}
             <Link href={href(p, { page: page > 1 ? String(page) : undefined })} className="font-semibold underline underline-offset-4">
               Réessayer
@@ -177,6 +179,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
         )}
         {list.length === 0 && !error && (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
+            <IconEmpty size={24} className="text-subtle" />
             <p className="m-0">
               {hideSeen ? `Aucun nouveau sujet depuis ta dernière visite ${scope}.` : `Aucun sujet ${scope}.`}
             </p>
@@ -202,8 +205,8 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
 
         {(page > 1 || hasNext) && (
           <nav className="mt-6 flex justify-between text-sm" aria-label="Pages">
-            {page > 1 ? <FilLink href={href(p, { page: String(page - 1) })} className="inline-flex min-h-10 items-center text-muted hover:text-fg">Précédentes</FilLink> : <span />}
-            {hasNext && <FilLink href={href(p, { page: String(page + 1) })} className="inline-flex min-h-10 items-center text-muted hover:text-fg">Suite</FilLink>}
+            {page > 1 ? <FilLink href={href(p, { page: String(page - 1) })} className="inline-flex min-h-10 items-center gap-2 text-muted hover:text-fg"><IconPrev />Précédentes</FilLink> : <span />}
+            {hasNext && <FilLink href={href(p, { page: String(page + 1) })} className="inline-flex min-h-10 items-center gap-2 text-muted hover:text-fg">Suite<IconNext /></FilLink>}
           </nav>
         )}
         {!hasNext && list.length > 0 && (

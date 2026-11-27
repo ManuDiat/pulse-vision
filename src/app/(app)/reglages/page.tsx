@@ -1,4 +1,5 @@
 import { requireAuth } from "@/lib/session";
+import { IconAdd, IconDelete, IconWarning } from "@/components/Icons";
 import { db } from "@/lib/supabase";
 import {
   addCategory,
@@ -22,8 +23,8 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 const input = "rounded-md border border-neutral-800 bg-neutral-900 px-2 py-1 text-sm outline-none focus:border-amber-500";
-const btn = "rounded-md border border-neutral-700 px-2 py-1 text-xs hover:border-neutral-500";
-const danger = "rounded-md px-2 py-1 text-xs text-rose-400 hover:bg-rose-500/10";
+const btn = "inline-flex items-center gap-1.5 rounded-md border border-neutral-700 px-2 py-1 text-xs hover:border-neutral-500";
+const danger = "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-rose-400 hover:bg-rose-500/10";
 
 export default async function Reglages({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
   await requireAuth();
@@ -68,14 +69,14 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
                 <input type="checkbox" name="active" defaultChecked={c.active} /> active
               </label>
               <button className={btn}>Enregistrer</button>
-              <button formAction={deleteCategory} className={danger}>Supprimer</button>
+              <button formAction={deleteCategory} className={danger}><IconDelete size={14} />Supprimer</button>
             </form>
           ))}
           <form action={addCategory} className="flex flex-wrap items-center gap-2 border-t border-neutral-900 pt-3">
             <input name="position" defaultValue={100} className={`${input} w-14`} />
             <input name="name" placeholder="Nouvelle catégorie" className={`${input} w-56`} required />
             <input name="description" placeholder="Description" className={`${input} min-w-0 flex-1`} />
-            <button className={btn}>Ajouter</button>
+            <button className={btn}><IconAdd size={14} />Ajouter</button>
           </form>
         </div>
       </section>
@@ -103,7 +104,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
           <label className="flex items-center gap-1 text-xs text-neutral-400">
             <input type="checkbox" name="needs_ai_filter" /> Filtre IA
           </label>
-          <button className={`${btn} sm:col-span-2`}>Ajouter la source</button>
+          <button className={`${btn} justify-center sm:col-span-2`}><IconAdd size={14} />Ajouter la source</button>
         </form>
 
         <div className="space-y-1.5">
@@ -117,8 +118,9 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
                 <div className="truncate text-xs text-neutral-500" title={s.url}>{s.url}</div>
                 <div className="text-xs">
                   {s.last_status === "error" && s.last_error ? (
-                    <span className="text-rose-400" title={s.last_error}>
-                      ⚠ {s.consecutive_errors > 1 ? `${s.consecutive_errors} échecs de suite : ` : ""}
+                    <span className="inline-flex items-start gap-1.5 text-rose-400" title={s.last_error}>
+                      <IconWarning size={14} className="mt-0.5" />
+                      {s.consecutive_errors > 1 ? `${s.consecutive_errors} échecs de suite : ` : ""}
                       {s.last_error.slice(0, 90)}
                     </span>
                   ) : s.last_fetched_at ? (
@@ -143,6 +145,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
               </label>
               <button className={btn}>OK</button>
               <button formAction={deleteSource} className={danger} title="Efface la source et tous ses articles">
+                <IconDelete size={14} />
                 Supprimer
               </button>
             </form>

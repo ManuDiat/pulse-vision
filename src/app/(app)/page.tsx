@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
 import { CLUSTER_SELECT, CardFooter, MetaLine, describe, type Cluster } from "@/components/NewsCard";
 import { CardText } from "@/components/CardText";
+import { IconEmpty, IconError } from "@/components/Icons";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 
@@ -135,12 +136,14 @@ export default async function Briefing() {
         </header>
 
         {error && (
-          <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
+          <div role="alert" className="flex items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
+            <IconError size={18} className="text-rose-300" />
             Le briefing n&apos;a pas pu être chargé. <Link href="/" className="font-semibold underline underline-offset-4">Réessayer</Link>
           </div>
         )}
         {!lead && !error && (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
+            <IconEmpty size={24} className="text-subtle" />
             <p className="m-0">
               {all.length === 0
                 ? `Aucun sujet publié dans les ${WINDOW_HOURS} dernières heures pour l'instant.`

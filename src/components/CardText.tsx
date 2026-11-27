@@ -1,5 +1,6 @@
 "use client";
 import { useId, useState } from "react";
+import { IconExternal, IconLanguage } from "./Icons";
 
 type Props = {
   href: string | undefined;
@@ -45,8 +46,9 @@ function LangSwitch({ fr, onChange, label }: { fr: boolean; onChange: (fr: boole
       active ? "bg-accent text-bg" : "text-muted hover:text-fg"
     } peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent`;
   return (
-    <fieldset className="m-0 inline-flex shrink-0 rounded-lg border border-control/60 bg-bg p-0.5">
+    <fieldset className="m-0 inline-flex shrink-0 items-center rounded-lg border border-control/60 bg-bg p-0.5">
       <legend className="sr-only">Langue de lecture : {label}</legend>
+      <IconLanguage size={16} className="mx-1.5 text-muted" />
       {[
         { value: false, short: "VO", long: "Version originale" },
         { value: true, short: "FR", long: "Français" },
@@ -95,8 +97,10 @@ export function CardText(props: Props) {
       <div className="flex items-start justify-between gap-6">
         <H className={`m-0 min-w-0 font-serif text-pretty ${TITLE[size]}`} lang={showsFrTitle || originalIsFrench ? "fr" : undefined}>
           {href ? (
-            <a href={href} target="_blank" rel="noreferrer noopener" className="text-fg decoration-accent/60 underline-offset-4 hover:underline">
+            <a href={href} target="_blank" rel="noreferrer noopener" className="group/t text-fg decoration-accent/60 underline-offset-4 hover:underline">
               {shownTitle}
+              <IconExternal size={14} className="ml-1.5 inline-block -translate-y-px align-baseline text-subtle group-hover/t:text-accent" />
+              <span className="sr-only"> (nouvel onglet)</span>
             </a>
           ) : (
             shownTitle

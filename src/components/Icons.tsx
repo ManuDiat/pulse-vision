@@ -1,0 +1,96 @@
+/**
+ * Icônes de Pulse Vision, style « Ligne claire » (dessiné avec Codex) : trait fin de 1,5,
+ * extrémités arrondies, couleur héritée du texte. Les icônes génériques viennent de Lucide,
+ * réglées sur le même trait pour rester cohérentes. Toujours décoratives : le texte voisin
+ * porte le sens.
+ */
+import type { SVGProps } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  ChartNoAxesColumnIncreasing,
+  ChevronDown,
+  CircleAlert,
+  Clock,
+  Cpu,
+  Inbox,
+  Microscope,
+  Plus,
+  Scale,
+  Tag,
+  Trash2,
+  TriangleAlert,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
+
+type P = SVGProps<SVGSVGElement> & { size?: number };
+
+function Svg({ size = 16, children, className = "", ...rest }: P & { children: React.ReactNode }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      className={`shrink-0 ${className}`}
+      {...rest}
+    >
+      {children}
+    </svg>
+  );
+}
+
+export const IconInteresting = (p: P) => <Svg {...p}><path d="M6 4h12v17l-6-4-6 4z" /></Svg>;
+export const IconNotForMe = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="M8 12h8" /></Svg>;
+export const IconHot = (p: P) => (
+  <Svg {...p}><path d="M13 2c1 5-3 6-2 10 2-1 3-3 4-5 2 2 5 5 4 9a7.2 7.2 0 0 1-14-2c0-4 3-6 4-8 0 3 1 4 1 4s3-4 3-8z" /></Svg>
+);
+export const IconNew = (p: P) => <Svg {...p}><path d="m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4z" /></Svg>;
+export const IconLanguage = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></Svg>;
+export const IconBriefing = (p: P) => <Svg {...p}><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M7 9h10M7 13h4m3 0h3M7 16h4" /></Svg>;
+export const IconFeed = (p: P) => <Svg {...p}><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14" /><circle cx="6" cy="18" r="1.5" /></Svg>;
+export const IconSettings = (p: P) => <Svg {...p}><path d="M3 7h4m6 0h8M3 17h10m6 0h2" /><circle cx="10" cy="7" r="3" /><circle cx="16" cy="17" r="3" /></Svg>;
+export const IconSources = (p: P) => <Svg {...p}><path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5" /></Svg>;
+export const IconExternal = (p: P) => <Svg {...p}><path d="M14 4h6v6m0-6-10 10m0-8H5v13h13v-5" /></Svg>;
+/** Marque « Œil de veille » */
+export const IconBrand = (p: P) => <Svg {...p}><path d="M2 12Q12-2 22 12Q12 26 2 12z" /><circle cx="12" cy="12" r="3" /></Svg>;
+
+/** Icône Lucide réglée sur le trait de la maison. */
+function lucide(I: LucideIcon) {
+  const Wrapped = ({ size = 16, className = "" }: { size?: number; className?: string }) => (
+    <I size={size} strokeWidth={1.5} aria-hidden="true" focusable="false" className={`shrink-0 ${className}`} />
+  );
+  return Wrapped;
+}
+
+export const IconChevron = lucide(ChevronDown);
+export const IconPrev = lucide(ArrowLeft);
+export const IconNext = lucide(ArrowRight);
+export const IconError = lucide(CircleAlert);
+export const IconWarning = lucide(TriangleAlert);
+export const IconClock = lucide(Clock);
+export const IconEmpty = lucide(Inbox);
+export const IconAdd = lucide(Plus);
+export const IconDelete = lucide(Trash2);
+
+const CATEGORY: Record<string, LucideIcon> = {
+  llm: Cpu,
+  recherche: Microscope,
+  robotique: Bot,
+  outils: Wrench,
+  business: ChartNoAxesColumnIncreasing,
+  regulation: Scale,
+};
+/** Icône d'un thème (Tag pour un thème ajouté plus tard dans les Réglages). */
+export function CategoryIcon({ slug, size = 16, className }: { slug: string; size?: number; className?: string }) {
+  const I = lucide(CATEGORY[slug] ?? Tag);
+  return <I size={size} className={className} />;
+}

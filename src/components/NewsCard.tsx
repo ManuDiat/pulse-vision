@@ -2,6 +2,7 @@ import { CardText } from "./CardText";
 import { FeedbackButtons } from "./FeedbackButtons";
 import { ScoreBars } from "./ScoreBars";
 import { isFrench } from "@/lib/lang";
+import { IconChevron, IconClock, IconHot, IconNew, IconSources } from "./Icons";
 
 type Mention = {
   discussion_url: string | null;
@@ -113,9 +114,10 @@ type Info = ReturnType<typeof describe>;
 /** Ligne d'infos, toujours dans le même ordre : thème · chronologie · sources · état. */
 export function MetaLine({ d, category, isNew }: { d: Info; category?: string | null; isNew?: boolean }) {
   return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
       {category && <span className="font-semibold text-accent">{category}</span>}
-      <span className="whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <IconClock size={14} className="text-subtle" />
         {d.first}
         {d.relay && <span className="text-subtle"> · {d.relay}</span>}
       </span>
@@ -126,11 +128,17 @@ export function MetaLine({ d, category, isNew }: { d: Info; category?: string | 
         </span>
       )}
       {d.hot && (
-        <span className="rounded-full bg-accent-soft px-2 py-px text-xs font-semibold text-accent-fg" title="Reprise par au moins 3 sources en moins de 24 h">
+        <span className="inline-flex items-center gap-1 self-center rounded-full bg-accent-soft py-px pl-1.5 pr-2 text-xs font-semibold text-accent-fg" title="Repris par au moins 3 sources en moins de 24 h">
+          <IconHot size={14} className="text-accent" />
           Chaud
         </span>
       )}
-      {isNew && <span className="text-xs font-semibold text-fresh">Nouveau</span>}
+      {isNew && (
+        <span className="inline-flex items-center gap-1 self-center rounded-full bg-fresh-soft py-px pl-1.5 pr-2 text-xs font-semibold text-fresh" title="Apparu depuis ta dernière visite">
+          <IconNew size={14} />
+          Nouveau
+        </span>
+      )}
     </div>
   );
 }
@@ -143,10 +151,9 @@ export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
   return (
     <details className="group text-sm">
       <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-md text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+        <IconSources size={16} />
         {d.sources.length > 1 ? `${d.sources.length} sources` : "Source"} et détails
-        <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 transition-transform group-open:rotate-180 motion-reduce:transition-none">
-          <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <IconChevron size={14} className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />
       </summary>
       <div className="mt-3 grid gap-4 rounded-xl border border-line bg-bg/60 p-4 sm:grid-cols-2">
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
