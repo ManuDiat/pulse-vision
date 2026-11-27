@@ -59,7 +59,11 @@ function Meter({ label, value, color }: { label: string; value: number | null; c
 const RELIABILITY = ["", "Très peu fiable", "Peu fiable", "Moyenne", "Fiable", "Très fiable"];
 const RELIABILITY_COLOR = ["", "text-rose-400", "text-orange-400", "text-yellow-300", "text-emerald-400", "text-emerald-300"];
 
-export function NewsCard({ c, categoryName }: { c: Cluster; categoryName?: string }) {
+/** Chaud : repris par au moins 3 plateformes, sujet apparu il y a moins de 24 h. */
+const HOT_SOURCES = 3;
+const HOT_HOURS = 24;
+
+export function NewsCard({ c, categoryName, isNew }: { c: Cluster; categoryName?: string; isNew?: boolean }) {
   const main = c.articles[0];
   // Une entrée par source, avec le lien de l'article qu'elle a publié
   const bySource = new Map<string, { url: string; reliability: number; discussion: string | null }>();
@@ -79,9 +83,19 @@ export function NewsCard({ c, categoryName }: { c: Cluster; categoryName?: strin
     ? `en tendance depuis ${ago(c.first_seen_at)}`
     : `il y a ${ago(c.published_at ?? c.first_seen_at)}`;
 
+  const hot =
+    c.source_count >= HOT_SOURCES &&
+    Date.now() - new Date(c.published_at ?? c.first_seen_at).getTime() < HOT_HOURS * 3600_000;
+
   return (
     <article className="rounded-xl border border-neutral-900 bg-neutral-900/40 p-4 transition hover:border-neutral-800">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+        {isNew && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-medium text-emerald-300">Nouveau</span>}
+        {hot && (
+          <span className="rounded-full bg-orange-500/15 px-2 py-0.5 font-medium text-orange-300" title="Reprise par plusieurs sources en moins de 24 h">
+            🔥 Chaud
+          </span>
+        )}
         {categoryName && <span className="rounded-full bg-violet-500/10 px-2 py-0.5 text-violet-300">{categoryName}</span>}
         <span>{when}</span>
         {reliability > 0 && (

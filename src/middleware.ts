@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIE, verifySession } from "@/lib/auth";
+import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 
 export async function middleware(req: NextRequest) {
   let ok = false;
@@ -8,7 +9,18 @@ export async function middleware(req: NextRequest) {
   } catch (e) {
     return new NextResponse(e instanceof Error ? e.message : "Configuration invalide", { status: 500 });
   }
-  if (ok) return NextResponse.next();
+  if (ok) {
+    const res = NextResponse.next();
+    // Suivi des visites sur le fil (pour le marqueur « Nouveau »)
+    if (req.nextUrl.pathname === "/" && req.method === "GET" && !req.headers.get("next-router-prefetch")) {
+      const now = Date.now();
+      const prev = previousVisit(now, req.cookies.get(VISIT_LAST)?.value, req.cookies.get(VISIT_PREV)?.value);
+      const opts = { httpOnly: true, secure: true, sameSite: "lax" as const, path: "/", maxAge: 400 * 86400 };
+      res.cookies.set(VISIT_LAST, String(now), opts);
+      if (prev !== null) res.cookies.set(VISIT_PREV, String(prev), opts);
+    }
+    return res;
+  }
   const url = req.nextUrl.clone();
   url.pathname = "/login";
   url.search = "";

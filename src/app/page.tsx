@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { requireAuth } from "@/lib/session";
 import { db } from "@/lib/supabase";
 import { NewsCard, type Cluster } from "@/components/NewsCard";
+import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +15,7 @@ const PAGE_SIZE = 40;
 const STALE_HOURS = 3;
 type Sort = keyof typeof SORTS;
 type Period = keyof typeof PERIODS;
-type Params = { cat?: string; tri?: string; periode?: string; masquer?: string; page?: string };
+type Params = { cat?: string; tri?: string; periode?: string; masquer?: string; vus?: string; page?: string };
 
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
   key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
@@ -46,6 +48,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   const hideDisliked = p.masquer !== "non";
   const page = Math.max(1, Math.min(50, Number.parseInt(p.page ?? "1", 10) || 1));
   const supabase = db();
+  const jar = await cookies();
+  const prevVisit = previousVisit(Date.now(), jar.get(VISIT_LAST)?.value, jar.get(VISIT_PREV)?.value);
+  const prevIso = prevVisit ? new Date(prevVisit).toISOString() : null;
+  const hideSeen = p.vus === "non" && prevIso !== null;
 
   const since = new Date(Date.now() - PERIODS[period] * 3600_000).toISOString();
   let q = supabase
@@ -58,6 +64,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE); // un de plus pour savoir s'il y a une page suivante
   if (p.cat) q = q.eq("category", p.cat);
   if (hideDisliked) q = q.or("verdict.is.null,verdict.eq.1");
+  if (hideSeen) q = q.gt("first_seen_at", prevIso);
   if (sort === "pertinence")
     q = q.order("relevance", { ascending: false, nullsFirst: false }).order("popularity", { ascending: false });
   else if (sort === "popularite") q = q.order("popularity", { ascending: false });
@@ -114,6 +121,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
           <Link href={href(p, { masquer: hideDisliked ? "non" : undefined })} className="hover:text-neutral-300">
             {hideDisliked ? "Afficher les 👎" : "Masquer les 👎"}
           </Link>
+          {prevIso && (
+            <Link href={href(p, { vus: hideSeen ? undefined : "non" })} className="hover:text-neutral-300">
+              {hideSeen ? "Afficher le déjà vu" : "Seulement les nouvelles"}
+            </Link>
+          )}
           {lastAt && (
             <span className="ml-auto text-xs">
               Dernière collecte : {lastAt.toLocaleString("fr-FR", { timeZone: "Asia/Dubai" })}
@@ -128,7 +140,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
       )}
       <div className="grid gap-3">
         {list.map((c) => (
-          <NewsCard key={c.id} c={c} categoryName={c.category ? catName.get(c.category) : undefined} />
+          <NewsCard
+            key={c.id}
+            c={c}
+            categoryName={c.category ? catName.get(c.category) : undefined}
+            isNew={prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit}
+          />
         ))}
       </div>
 
