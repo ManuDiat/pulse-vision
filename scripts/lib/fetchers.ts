@@ -132,9 +132,35 @@ type RedditListing = {
   };
 };
 
+// Accès officiel Reddit (OAuth « application only ») : Reddit bloque les accès anonymes.
+let redditToken: { value: string; expires: number } | null = null;
+
+async function getRedditToken(): Promise<string> {
+  if (redditToken && redditToken.expires > Date.now() + 60_000) return redditToken.value;
+  const id = process.env.REDDIT_CLIENT_ID;
+  const secret = process.env.REDDIT_CLIENT_SECRET;
+  if (!id || !secret) throw new Error("REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET manquants");
+  const res = await fetch("https://www.reddit.com/api/v1/access_token", {
+    method: "POST",
+    headers: {
+      "User-Agent": UA,
+      Authorization: "Basic " + Buffer.from(`${id}:${secret}`).toString("base64"),
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: "grant_type=client_credentials",
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`Reddit OAuth : HTTP ${res.status}`);
+  const json = (await res.json()) as { access_token: string; expires_in: number };
+  redditToken = { value: json.access_token, expires: Date.now() + json.expires_in * 1000 };
+  return redditToken.value;
+}
+
 async function fetchReddit(src: Source): Promise<RawItem[]> {
+  const token = await getRedditToken();
   const data = await getJson<RedditListing>(
-    `https://www.reddit.com/r/${encodeURIComponent(src.url)}/top.json?t=day&limit=30`,
+    `https://oauth.reddit.com/r/${encodeURIComponent(src.url)}/top?t=day&limit=30&raw_json=1`,
+    { Authorization: `Bearer ${token}` },
   );
   return data.data.children
     .map((c) => c.data)
@@ -146,7 +172,7 @@ async function fetchReddit(src: Source): Promise<RawItem[]> {
         title: p.title,
         excerpt: stripHtml(p.selftext, 400),
         author: p.author,
-        points: p.score ?? 0,
+        points: Math.max(0, p.score ?? 0),
         comments: p.num_comments ?? 0,
         published_at: iso(p.created_utc),
         discussion_url: discussion,
