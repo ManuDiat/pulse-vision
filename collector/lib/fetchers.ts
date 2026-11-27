@@ -59,11 +59,19 @@ function iso(d: string | number | undefined | null): string | null {
   return isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-const MAX_AGE_DAYS = 10;
-function recentEnough(published: string | null): boolean {
+/** Au-delà, un article est ignoré : il ne sert plus ni au fil, ni à mesurer la reprise d'un sujet. */
+const MAX_AGE_HOURS = 72;
+function recentEnough(published: string | null | undefined): boolean {
   if (!published) return true;
-  return Date.now() - new Date(published).getTime() < MAX_AGE_DAYS * 86400_000;
+  return Date.now() - new Date(published).getTime() < MAX_AGE_HOURS * 3600_000;
 }
+
+/**
+ * Sources dont la date ne dit rien de la fraîcheur : date de création du modèle ou du dépôt,
+ * date de dépôt arXiv (souvent plusieurs jours avant l'annonce). On compte à partir de la
+ * première détection par la collecte (entrée en tendance, annonce arXiv).
+ */
+const DATE_FROM_DETECTION = new Set<Source["kind"]>(["github", "hf_models", "arxiv"]);
 
 async function fetchRss(src: SourceWithCache): Promise<FetchOutcome> {
   const headers: Record<string, string> = { Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*" };
@@ -331,5 +339,8 @@ export async function fetchSource(src: SourceWithCache, ctx: FetchContext): Prom
     default:
       throw new Error(`type de source inconnu : ${(src as Source).kind}`);
   }
-  return { ...out, items: clean(out.items) };
+  let items = clean(out.items);
+  if (DATE_FROM_DETECTION.has(src.kind)) items = items.map((it) => ({ ...it, published_at: null }));
+  else items = items.filter((it) => recentEnough(it.published_at));
+  return { ...out, items };
 }

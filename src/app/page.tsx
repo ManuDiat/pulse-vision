@@ -5,8 +5,10 @@ import { NewsCard, type Cluster } from "@/components/NewsCard";
 
 export const dynamic = "force-dynamic";
 
-const SORTS = { pertinence: "Pertinence", popularite: "Popularité", recent: "Récent" } as const;
-const PERIODS = { "24h": 1, "3j": 3, "7j": 7, "30j": 30 } as const;
+const SORTS = { recent: "Récent", pertinence: "Pertinence", popularite: "Popularité" } as const;
+// Fenêtre en heures, sur la date de la publication la plus récente du sujet
+const PERIODS = { "1h": 1, "6h": 6, "24h": 24, "72h": 72 } as const;
+const DEFAULT_PERIOD: Period = "6h";
 const PAGE_SIZE = 40;
 const STALE_HOURS = 3;
 type Sort = keyof typeof SORTS;
@@ -39,19 +41,19 @@ function Chip({ active, to, children }: { active: boolean; to: string; children:
 export default async function Home({ searchParams }: { searchParams: Promise<Params> }) {
   await requireAuth();
   const p = await searchParams;
-  const sort = pick(SORTS, p.tri, "pertinence") as Sort;
-  const period = pick(PERIODS, p.periode, "3j") as Period;
+  const sort = pick(SORTS, p.tri, "recent") as Sort;
+  const period = pick(PERIODS, p.periode, DEFAULT_PERIOD) as Period;
   const hideDisliked = p.masquer !== "non";
   const page = Math.max(1, Math.min(50, Number.parseInt(p.page ?? "1", 10) || 1));
   const supabase = db();
 
-  const since = new Date(Date.now() - PERIODS[period] * 86400_000).toISOString();
+  const since = new Date(Date.now() - PERIODS[period] * 3600_000).toISOString();
   let q = supabase
     .from("clusters")
     .select(
-      "id, title, title_fr, summary_fr, category, relevance, popularity, source_count, published_at, first_seen_at, scored_at, verdict, articles(url, excerpt, mentions(discussion_url, sources(name, reliability)))",
+      "id, title, title_fr, summary_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, articles(url, excerpt, mentions(discussion_url, sources(name, reliability, kind)))",
     )
-    .gte("last_seen_at", since)
+    .gte("latest_at", since)
     .gt("source_count", 0)
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE); // un de plus pour savoir s'il y a une page suivante
   if (p.cat) q = q.eq("category", p.cat);
@@ -59,7 +61,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   if (sort === "pertinence")
     q = q.order("relevance", { ascending: false, nullsFirst: false }).order("popularity", { ascending: false });
   else if (sort === "popularite") q = q.order("popularity", { ascending: false });
-  else q = q.order("first_seen_at", { ascending: false });
+  else q = q.order("latest_at", { ascending: false });
   q = q.order("id", { ascending: false });
 
   const [{ data: clusters, error }, { data: categories }, { data: lastRun }, { count: failing }] = await Promise.all([

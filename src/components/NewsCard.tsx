@@ -3,7 +3,7 @@ import { FeedbackButtons } from "./FeedbackButtons";
 
 type Mention = {
   discussion_url: string | null;
-  sources: { name: string; reliability: number } | null;
+  sources: { name: string; reliability: number; kind: string } | null;
 };
 
 export type Article = { url: string; excerpt: string | null; mentions: Mention[] };
@@ -19,6 +19,7 @@ export type Cluster = {
   source_count: number;
   published_at: string | null;
   first_seen_at: string;
+  latest_at: string;
   scored_at: string | null;
   verdict: number | null;
   articles: Article[];
@@ -33,13 +34,15 @@ function excerptOf(articles: Article[]): string | null {
   return raw.length > 320 ? `${raw.slice(0, 320).replace(/\s+\S*$/, "")}…` : raw;
 }
 
-function timeAgo(iso: string): string {
+function ago(iso: string): string {
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (min < 60) return `il y a ${Math.max(min, 1)} min`;
+  if (min < 60) return `${Math.max(min, 1)} min`;
   const h = Math.round(min / 60);
-  if (h < 48) return `il y a ${h} h`;
-  return `il y a ${Math.round(h / 24)} j`;
+  if (h < 48) return `${h} h`;
+  return `${Math.round(h / 24)} j`;
 }
+
+const TRENDING_KINDS = new Set(["github", "hf_models"]);
 
 function Meter({ label, value, color }: { label: string; value: number | null; color: string }) {
   return (
@@ -69,12 +72,18 @@ export function NewsCard({ c, categoryName }: { c: Cluster; categoryName?: strin
   const sources = [...bySource];
   const reliability = Math.max(0, ...sources.map(([, s]) => s.reliability));
   const discussions = sources.filter(([, s]) => safeHref(s.discussion));
+  // Uniquement vu dans les tendances GitHub / Hugging Face : on date l'entrée en tendance
+  const kinds = c.articles.flatMap((a) => a.mentions.map((m) => m.sources?.kind));
+  const trendingOnly = kinds.length > 0 && kinds.every((k) => k && TRENDING_KINDS.has(k));
+  const when = trendingOnly
+    ? `en tendance depuis ${ago(c.first_seen_at)}`
+    : `il y a ${ago(c.published_at ?? c.first_seen_at)}`;
 
   return (
     <article className="rounded-xl border border-neutral-900 bg-neutral-900/40 p-4 transition hover:border-neutral-800">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
         {categoryName && <span className="rounded-full bg-violet-500/10 px-2 py-0.5 text-violet-300">{categoryName}</span>}
-        <span>{timeAgo(c.published_at ?? c.first_seen_at)}</span>
+        <span>{when}</span>
         {reliability > 0 && (
           <span className={RELIABILITY_COLOR[reliability]} title="Fiabilité de la meilleure source">
             ● {RELIABILITY[reliability]}
