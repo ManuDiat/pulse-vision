@@ -473,3 +473,15 @@ revoke execute on function scoring_pending(text, int) from public, authenticated
 revoke execute on function scoring_apply(text, uuid, jsonb) from public, authenticated;
 grant execute on function scoring_pending(text, int) to anon;
 grant execute on function scoring_apply(text, uuid, jsonb) to anon;
+
+-- Les nouveaux projets Supabase ne donnent plus forcément les droits par défaut :
+-- on les accorde explicitement à la clé secrète (service_role), et à elle seule.
+grant usage on schema public to service_role, anon;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant execute on function ingest_batch(int, jsonb) to service_role;
+grant execute on function refresh_clusters(bigint[]) to service_role;
+grant execute on function prune(int) to service_role;
+grant execute on function delete_source(int) to service_role;
+revoke all on all tables in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
