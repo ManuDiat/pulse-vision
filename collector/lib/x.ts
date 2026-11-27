@@ -315,7 +315,7 @@ export function xAccountsReport() {
   return accounts.map((a) => ({ compte: a.label, lectures: a.uses, pause: a.paused }));
 }
 
-async function viaAccount(handle: string): Promise<XPost[] | null | "absent"> {
+export async function viaAccount(handle: string): Promise<XPost[] | null | "absent"> {
   if (accountReads >= ACCOUNT_BUDGET) return null;
   const acc = accounts.filter((a) => !a.paused).sort((a, b) => a.uses - b.uses)[0];
   if (!acc) return null;
