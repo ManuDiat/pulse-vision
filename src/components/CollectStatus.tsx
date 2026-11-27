@@ -52,7 +52,7 @@ export function CollectAlerts({ s }: { s: Awaited<ReturnType<typeof getCollectSt
         </div>
       )}
       {s.failing > 0 && (
-        <Link href="/reglages" className={`${box} border-rose-500/30 bg-rose-500/10 text-rose-100 hover:bg-rose-500/15`}>
+        <Link href="/reglages?filtre=erreur" className={`${box} border-rose-500/30 bg-rose-500/10 text-rose-100 hover:bg-rose-500/15`}>
           <IconWarning size={18} className="mt-px text-rose-300" />
           {s.failing} source(s) en erreur à la dernière collecte : voir les Réglages.
         </Link>

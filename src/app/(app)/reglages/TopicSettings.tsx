@@ -93,10 +93,10 @@ export async function TopicSettings() {
 
   return (
     <section id="sujets" className="scroll-mt-24">
-      <h1 className="m-0 mb-1 inline-flex items-center gap-2 text-xl font-semibold">
+      <h2 className="m-0 mb-1 inline-flex items-center gap-2 text-xl font-semibold">
         <IconFollow size={20} className="text-accent" />
         Sujets suivis
-      </h1>
+      </h2>
       <p className="m-0 mb-5 max-w-prose text-sm text-muted">
         Un sujet suivi rassemble toutes les news qui le concernent, quel que soit leur thème et leur pertinence,
         pour ne rien rater. Chaque sujet est indépendant : tu peux suivre « Anthropic » et « Claude Code » à la fois,
