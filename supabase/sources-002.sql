@@ -93,3 +93,7 @@ update sources set url = 'https://jack-clark.net/feed/', etag = null, last_modif
   where name = 'Import AI' and kind = 'rss';
 update sources set url = 'https://www.microsoft.com/en-us/research/blog/feed/', etag = null, last_modified = null
   where name = 'Microsoft Research' and kind = 'rss';
+
+-- Reddit exige désormais une inscription pour son API : sources en pause pour l'instant
+-- (piste plus tard : scan via un navigateur). À rallumer depuis la page Réglages.
+update sources set active = false where kind = 'reddit';
