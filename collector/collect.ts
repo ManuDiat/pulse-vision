@@ -78,13 +78,40 @@ async function processSource(
   for (const it of items) byNorm.set(normalizeUrl(it.url), it);
   const known = await knownNorms([...byNorm.keys()]);
 
-  // On propose un cluster existant aux nouveaux articles dont le titre est très proche
-  const payload = [...byNorm].map(([urlNorm, it]) => {
+  // On propose un cluster existant aux nouveaux articles dont le titre est très proche.
+  // Si un titre ressemble à un article du même lot pas encore enregistré, on enregistre
+  // d'abord ce qui précède : l'index contient alors son cluster et les deux fusionnent.
+  type Pending = { row: Record<string, unknown> & { url_norm: string; cluster_id: number | null }; tokens: Set<string>; fuzzy: boolean };
+  let pending: Pending[] = [];
+  let added = 0;
+
+  const flush = async () => {
+    if (!pending.length) return;
+    const chunk = pending;
+    pending = [];
+    const res = must(
+      await supabase.rpc("ingest_batch", { p_source_id: src.id, p_items: chunk.map((c) => c.row) }),
+      `enregistrement des articles de ${src.name}`,
+    ) as { added: { url_norm: string; cluster_id: number }[]; clusters: number[] };
+
+    for (const id of res.clusters) touched.add(id);
+    const byNormChunk = new Map(chunk.map((c) => [c.row.url_norm, c]));
+    for (const a of res.added) {
+      const c = byNormChunk.get(a.url_norm);
+      if (c?.fuzzy && c.tokens.size >= MIN_TOKENS_FOR_FUZZY) index.push({ cluster_id: a.cluster_id, tokens: c.tokens });
+    }
+    added += res.added.length;
+  };
+
+  for (const [urlNorm, it] of byNorm) {
     const titleNorm = normalizeTitle(it.title);
     const fuzzy = it.fuzzy !== false;
     const tokens = titleTokens(titleNorm);
-    const cluster_id = !known.has(urlNorm) && fuzzy ? findCluster(index, tokens) : null;
-    return {
+    const isNew = !known.has(urlNorm) && fuzzy && tokens.size >= MIN_TOKENS_FOR_FUZZY;
+    if (isNew && pending.some((p) => p.fuzzy && !known.has(p.row.url_norm) && similarity(tokens, p.tokens) >= SIMILARITY_THRESHOLD)) {
+      await flush();
+    }
+    pending.push({
       row: {
         url: it.url,
         url_norm: urlNorm,
@@ -97,29 +124,14 @@ async function processSource(
         points: it.points ?? 0,
         comments: it.comments ?? 0,
         discussion_url: it.discussion_url ?? null,
-        cluster_id,
+        cluster_id: isNew ? findCluster(index, tokens) : null,
       },
       tokens,
       fuzzy,
-    };
-  });
-
-  let added = 0;
-  for (let i = 0; i < payload.length; i += BATCH_SIZE) {
-    const chunk = payload.slice(i, i + BATCH_SIZE);
-    const res = must(
-      await supabase.rpc("ingest_batch", { p_source_id: src.id, p_items: chunk.map((c) => c.row) }),
-      `enregistrement des articles de ${src.name}`,
-    ) as { added: { url_norm: string; cluster_id: number }[]; clusters: number[] };
-
-    for (const id of res.clusters) touched.add(id);
-    const tokensByNorm = new Map(chunk.map((c) => [c.row.url_norm, c]));
-    for (const a of res.added) {
-      const c = tokensByNorm.get(a.url_norm);
-      if (c?.fuzzy && c.tokens.size >= MIN_TOKENS_FOR_FUZZY) index.push({ cluster_id: a.cluster_id, tokens: c.tokens });
-    }
-    added += res.added.length;
+    });
+    if (pending.length >= BATCH_SIZE) await flush();
   }
+  await flush();
 
   // Cache HTTP pour la prochaine requête conditionnelle
   if (outcome.etag !== undefined || outcome.lastModified !== undefined) {

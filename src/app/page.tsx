@@ -7,7 +7,7 @@ import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 
 export const dynamic = "force-dynamic";
 
-const SORTS = { recent: "Récent", pertinence: "Pertinence", popularite: "Popularité" } as const;
+const SORTS = { recent: "Récent", pourmoi: "Pour moi", pertinence: "Pertinence", popularite: "Popularité" } as const;
 // Fenêtre en heures, sur la date de la publication la plus récente du sujet
 const PERIODS = { "1h": 1, "6h": 6, "24h": 24, "72h": 72 } as const;
 const DEFAULT_PERIOD: Period = "6h";
@@ -19,6 +19,16 @@ type Params = { cat?: string; tri?: string; periode?: string; masquer?: string; 
 
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
   key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
+
+/**
+ * Tri « Pour moi » : surtout la pertinence, puis la reprise et la fraîcheur (demi-vie 6 h).
+ * Une news pas encore notée reçoit une pertinence neutre pour ne pas disparaître.
+ */
+function forMeScore(c: { relevance: number | null; popularity: number; latest_at: string }): number {
+  const ageHours = Math.max(0, (Date.now() - new Date(c.latest_at).getTime()) / 3600_000);
+  const fresh = 100 * 0.5 ** (ageHours / 6);
+  return 0.6 * (c.relevance ?? 60) + 0.25 * c.popularity + 0.15 * fresh;
+}
 
 function href(p: Params, change: Partial<Params>) {
   const next: Params = { ...p, page: undefined, ...change };
@@ -54,42 +64,80 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
   const hideSeen = p.vus === "non" && prevIso !== null;
 
   const since = new Date(Date.now() - PERIODS[period] * 3600_000).toISOString();
-  let q = supabase
-    .from("clusters")
-    .select(CLUSTER_SELECT)
-    .gte("latest_at", since)
-    .gt("source_count", 0)
-    .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE); // un de plus pour savoir s'il y a une page suivante
-  if (p.cat) q = q.eq("category", p.cat);
-  if (hideDisliked) q = q.or("verdict.is.null,verdict.eq.1");
-  if (hideSeen) q = q.gt("first_seen_at", prevIso);
-  if (sort === "pertinence")
-    q = q.order("relevance", { ascending: false, nullsFirst: false }).order("popularity", { ascending: false });
-  else if (sort === "popularite") q = q.order("popularity", { ascending: false });
-  else q = q.order("latest_at", { ascending: false });
-  q = q.order("id", { ascending: false });
+  // Filtres communs à toutes les requêtes du fil
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const filtered = <Q extends { gte: any; gt: any; eq: any; or: any }>(q: Q): Q => {
+    let r = q.gte("latest_at", since).gt("source_count", 0);
+    if (p.cat) r = r.eq("category", p.cat);
+    if (hideDisliked) r = r.or("verdict.is.null,verdict.eq.1");
+    if (hideSeen) r = r.gt("first_seen_at", prevIso);
+    return r;
+  };
 
-  const [{ data: clusters, error }, { data: categories }, { data: lastRun }, { count: failing }] = await Promise.all([
-    q,
+  const loadClusters = async (): Promise<{ rows: Cluster[]; error: { message: string } | null }> => {
+    if (sort === "pourmoi") {
+      // Tri calculé : on classe d'abord des lignes légères, puis on charge la page demandée
+      const { data, error } = await filtered(
+        supabase.from("clusters").select("id, relevance, popularity, latest_at"),
+      ).limit(3000);
+      if (error) return { rows: [], error };
+      const ranked = (data ?? [])
+        .map((c) => ({ id: c.id as number, score: forMeScore(c) }))
+        .sort((x, y) => y.score - x.score || y.id - x.id);
+      const ids = ranked.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE + 1).map((c) => c.id);
+      if (!ids.length) return { rows: [], error: null };
+      const full = await supabase.from("clusters").select(CLUSTER_SELECT).in("id", ids);
+      if (full.error) return { rows: [], error: full.error };
+      const byId = new Map(((full.data ?? []) as unknown as Cluster[]).map((c) => [c.id, c]));
+      return { rows: ids.map((id) => byId.get(id)).filter((c): c is Cluster => !!c), error: null };
+    }
+    let q = filtered(supabase.from("clusters").select(CLUSTER_SELECT)).range(
+      (page - 1) * PAGE_SIZE,
+      page * PAGE_SIZE, // un de plus pour savoir s'il y a une page suivante
+    );
+    if (sort === "pertinence")
+      q = q.order("relevance", { ascending: false, nullsFirst: false }).order("popularity", { ascending: false });
+    else if (sort === "popularite") q = q.order("popularity", { ascending: false });
+    else q = q.order("latest_at", { ascending: false });
+    const { data, error } = await q.order("id", { ascending: false });
+    return { rows: (data ?? []) as unknown as Cluster[], error };
+  };
+
+  const [{ rows, error }, { data: categories }, { data: lastRun }, { data: lastOk }, { count: failing }] = await Promise.all([
+    loadClusters(),
     supabase.from("categories").select("slug, name").eq("active", true).order("position"),
     supabase.from("runs").select("finished_at, status").eq("kind", "collect").order("id", { ascending: false }).limit(1).maybeSingle(),
+    supabase
+      .from("runs")
+      .select("finished_at")
+      .eq("kind", "collect")
+      .in("status", ["ok", "partial"])
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
     supabase.from("sources").select("id", { count: "exact", head: true }).eq("active", true).eq("last_status", "error"),
   ]);
 
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
-  const rows = (clusters ?? []) as unknown as Cluster[];
   const hasNext = rows.length > PAGE_SIZE;
   const list = rows.slice(0, PAGE_SIZE);
-  const lastAt = lastRun?.finished_at ? new Date(lastRun.finished_at) : null;
+  // Le retard se mesure depuis la dernière collecte réussie, pas la dernière tentative
+  const lastAt = lastOk?.finished_at ? new Date(lastOk.finished_at) : null;
   const stale = !lastAt || Date.now() - lastAt.getTime() > STALE_HOURS * 3600_000;
+  const lastFailed = lastRun?.status === "error";
 
   return (
     <div className="space-y-5">
       {stale && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
           {lastAt
-            ? `Aucune collecte depuis plus de ${STALE_HOURS} h. Vérifie l'onglet Actions du repo GitHub.`
+            ? `Aucune collecte réussie depuis plus de ${STALE_HOURS} h. Vérifie l'onglet Actions du repo GitHub.`
             : "Aucune collecte pour l'instant. Lance « Collecte des news » dans l'onglet Actions du repo GitHub."}
+        </div>
+      )}
+      {lastFailed && !stale && (
+        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+          La dernière collecte a échoué. Le fil date de la précédente collecte réussie.
         </div>
       )}
       {(failing ?? 0) > 0 && (
@@ -121,12 +169,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<Par
           </Link>
           {prevIso && (
             <Link href={href(p, { vus: hideSeen ? undefined : "non" })} className="hover:text-neutral-300">
-              {hideSeen ? "Afficher le déjà vu" : "Seulement les nouvelles"}
+              {hideSeen ? "Afficher le déjà vu" : "Nouveaux sujets"}
             </Link>
           )}
           {lastAt && (
             <span className="ml-auto text-xs">
-              Dernière collecte : {lastAt.toLocaleString("fr-FR", { timeZone: "Asia/Dubai" })}
+              Dernière collecte réussie : {lastAt.toLocaleString("fr-FR", { timeZone: "Asia/Dubai" })}
             </span>
           )}
         </div>

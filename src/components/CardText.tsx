@@ -14,7 +14,8 @@ export function CardText({ href, title, excerpt, titleFr, summaryFr }: Props) {
   const [fr, setFr] = useState(false);
   const hasFr = Boolean(titleFr || summaryFr);
   const shownTitle = fr ? titleFr || title : title;
-  const shownText = fr ? summaryFr : excerpt;
+  // Sans extrait fourni par la source (Hacker News, GitHub…), on montre le résumé IA
+  const shownText = fr ? summaryFr : excerpt || summaryFr;
 
   return (
     <div>
