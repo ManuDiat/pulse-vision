@@ -1,5 +1,5 @@
 // Bilan de la semaine (tâche planifiée Claude du lundi, 8 h heure de Dubaï).
-// N'utilise PAS la clé secrète : clé publique + jeton dédié (WEEKLY_TOKEN), distinct de SCORER_TOKEN.
+// N'utilise PAS la clé secrète : clé publique + jeton de notation (SCORER_TOKEN), ou WEEKLY_TOKEN s'il est défini.
 // Usage :
 //   npm run weekly -- claim [fichier]          écrit les news de la semaine écoulée (défaut weekly-pending.json)
 //   npm run weekly -- publish [fichier]         publie le bilan écrit par la tâche (défaut weekly-result.json),
@@ -18,8 +18,9 @@ type Brief = {
 };
 
 function token() {
-  const t = process.env.WEEKLY_TOKEN;
-  if (!t) throw new Error("Il manque WEEKLY_TOKEN dans l'environnement.");
+  // Jeton dédié s'il existe, sinon le jeton de notation (accepté aussi par la base pour le bilan)
+  const t = process.env.WEEKLY_TOKEN || process.env.SCORER_TOKEN;
+  if (!t) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
   return t;
 }
 
