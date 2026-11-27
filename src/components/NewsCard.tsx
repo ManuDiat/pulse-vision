@@ -104,6 +104,7 @@ export function describe(c: Cluster) {
         ? `Publié il y a ${ago(c.published_at)}`
         : `Repéré il y a ${ago(c.first_seen_at)}`,
     relay: !trending && relayed ? `repris il y a ${ago(c.latest_at)}` : null,
+    relayed,
   };
 }
 
@@ -174,8 +175,12 @@ export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
           )}
           <dt>Repéré</dt>
           <dd className="m-0 text-fg"><time dateTime={c.first_seen_at}>{fmt(c.first_seen_at)}</time></dd>
-          <dt>Dernière reprise</dt>
-          <dd className="m-0 text-fg"><time dateTime={c.latest_at}>{fmt(c.latest_at)}</time></dd>
+          {d.relayed && (
+            <>
+              <dt>Dernière reprise</dt>
+              <dd className="m-0 text-fg"><time dateTime={c.latest_at}>{fmt(c.latest_at)}</time></dd>
+            </>
+          )}
           <dt>Pertinence</dt>
           <dd className="m-0 text-fg">{c.relevance ?? "non évaluée"}{c.relevance !== null && "/100, pour toi"}</dd>
           <dt>Popularité</dt>
@@ -186,10 +191,23 @@ export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
   );
 }
 
+/** Bas de carte commun : scores, sources et avis, sur une ligne quand la place le permet. */
+export function CardFooter({ c, d, details = true }: { c: Cluster; d: Info; details?: boolean }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <ScoreBars relevance={c.relevance} popularity={c.popularity} />
+        <FeedbackButtons clusterId={c.id} verdict={c.verdict} />
+      </div>
+      {details && <SourceDetails c={c} d={d} />}
+    </div>
+  );
+}
+
 export function NewsCard({ c, categoryName, isNew }: { c: Cluster; categoryName?: string; isNew?: boolean }) {
   const d = describe(c);
   return (
-    <article className="border-b border-line py-7">
+    <article className="border-b border-line py-6">
       <CardText
         href={d.href}
         title={c.title}
@@ -199,15 +217,10 @@ export function NewsCard({ c, categoryName, isNew }: { c: Cluster; categoryName?
         originalIsFrench={d.originalIsFrench}
         why={c.why_fr}
         whyMode="fr"
+        compact
         meta={<MetaLine d={d} category={categoryName} isNew={isNew} />}
       >
-        <div className="flex flex-col gap-3">
-          <ScoreBars relevance={c.relevance} popularity={c.popularity} />
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <SourceDetails c={c} d={d} />
-            <FeedbackButtons clusterId={c.id} verdict={c.verdict} />
-          </div>
-        </div>
+        <CardFooter c={c} d={d} />
       </CardText>
     </article>
   );

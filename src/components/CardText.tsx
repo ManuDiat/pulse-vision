@@ -16,6 +16,8 @@ type Props = {
   why?: string | null;
   /** « always » : toujours affichée (une du Briefing) ; « fr » : seulement en lecture française */
   whyMode?: "always" | "fr";
+  /** Carte compacte : une phrase d'aperçu, le reste derrière « Lire la suite » */
+  compact?: boolean;
   /** Ligne d'infos sous le titre */
   meta?: React.ReactNode;
   /** Bas de carte (scores, détails, avis) */
@@ -28,6 +30,13 @@ const TITLE = {
   sm: "text-xl/7 font-semibold",
 };
 
+/** Première phrase d'un texte, pour l'aperçu des cartes compactes. */
+function firstSentence(text: string, max = 200): string {
+  const m = text.match(/^.{30,}?[.!?](\s|$)/);
+  const s = (m ? m[0] : text).trim();
+  return s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, "")}…` : s;
+}
+
 /** Contrôle segmenté VO | FR : deux radios natifs, navigation aux flèches, sélection visible. */
 function LangSwitch({ fr, onChange, label }: { fr: boolean; onChange: (fr: boolean) => void; label: string }) {
   const name = useId();
@@ -36,7 +45,7 @@ function LangSwitch({ fr, onChange, label }: { fr: boolean; onChange: (fr: boole
       active ? "bg-accent text-bg" : "text-muted hover:text-fg"
     } peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent`;
   return (
-    <fieldset className="inline-flex shrink-0 rounded-lg border border-control/60 bg-bg p-0.5">
+    <fieldset className="m-0 inline-flex shrink-0 rounded-lg border border-control/60 bg-bg p-0.5">
       <legend className="sr-only">Langue de lecture : {label}</legend>
       {[
         { value: false, short: "VO", long: "Version originale" },
@@ -62,20 +71,29 @@ function LangSwitch({ fr, onChange, label }: { fr: boolean; onChange: (fr: boole
 
 /** Titre, infos et texte d'un sujet, dans la langue d'origine avec bascule vers le français. */
 export function CardText(props: Props) {
-  const { href, title, excerpt, titleFr, summaryFr, originalIsFrench, size = "md", as: H = "h2", why, whyMode = "fr", meta, children } = props;
+  const { href, title, excerpt, titleFr, summaryFr, originalIsFrench, size = "md", as: H = "h2", why, whyMode = "fr", compact, meta, children } = props;
   const [fr, setFr] = useState(false);
+  const [open, setOpen] = useState(false);
+  const textId = useId();
   const canSwitch = !originalIsFrench && Boolean(titleFr || summaryFr);
   const french = fr || originalIsFrench;
-  const shownTitle = fr ? titleFr || title : title;
+  const showsFrTitle = fr && Boolean(titleFr);
+  const shownTitle = showsFrTitle ? titleFr! : title;
   // En VO : l'extrait de la source ; sans extrait (Hacker News, GitHub…), le résumé IA
   const shownText = french ? summaryFr || excerpt : excerpt || summaryFr;
   const isAiText = Boolean(shownText) && shownText === summaryFr;
+  const textLang = isAiText || originalIsFrench ? "fr" : undefined;
   const showWhy = Boolean(why) && (whyMode === "always" || french);
+  // Aperçu : la première phrase ; « Lire la suite » ouvre le texte complet et le « Pourquoi ça compte »
+  const preview = compact && shownText ? firstSentence(shownText) : shownText;
+  const hasMore = Boolean(compact) && ((shownText && preview !== shownText) || showWhy);
+  const expanded = !compact || open;
+  const switcher = canSwitch && <LangSwitch fr={fr} onChange={setFr} label={title} />;
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-        <H className={`m-0 min-w-0 font-serif text-pretty ${TITLE[size]}`} lang={fr ? "fr" : undefined}>
+      <div className="flex items-start justify-between gap-6">
+        <H className={`m-0 min-w-0 font-serif text-pretty ${TITLE[size]}`} lang={showsFrTitle || originalIsFrench ? "fr" : undefined}>
           {href ? (
             <a href={href} target="_blank" rel="noreferrer noopener" className="text-fg decoration-accent/60 underline-offset-4 hover:underline">
               {shownTitle}
@@ -84,22 +102,38 @@ export function CardText(props: Props) {
             shownTitle
           )}
         </H>
-        {canSwitch && <LangSwitch fr={fr} onChange={setFr} label={title} />}
+        {switcher && <div className="hidden sm:block">{switcher}</div>}
       </div>
-      {meta && <div className="mt-2">{meta}</div>}
-      {shownText && (
-        <p className="m-0 mt-3 max-w-prose text-base/7 text-body" lang={isAiText ? "fr" : undefined}>
+      {(meta || switcher) && (
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <div className="min-w-0">{meta}</div>
+          {switcher && <div className="sm:hidden">{switcher}</div>}
+        </div>
+      )}
+      {preview && (
+        <p id={textId} className="m-0 mt-3 max-w-prose text-base/7 text-body" lang={textLang}>
           {isAiText && <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-subtle">Résumé IA</span>}
-          {shownText}
+          {expanded ? shownText : preview}
         </p>
       )}
-      {showWhy && (
+      {showWhy && expanded && (
         <p className="m-0 mt-2 max-w-prose text-base/7 text-body" lang="fr">
           <span className="font-semibold text-fg">Pourquoi ça compte : </span>
           {why}
         </p>
       )}
-      {children && <div className="mt-4">{children}</div>}
+      {hasMore && (
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          aria-controls={textId}
+          className="mt-1 inline-flex min-h-9 w-fit items-center gap-1 text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
+        >
+          {open ? "Réduire" : "Lire la suite"}
+        </button>
+      )}
+      {children && <div className={hasMore ? "mt-2" : "mt-4"}>{children}</div>}
     </div>
   );
 }

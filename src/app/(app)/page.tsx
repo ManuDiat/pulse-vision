@@ -1,10 +1,8 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
-import { CLUSTER_SELECT, MetaLine, SourceDetails, describe, type Cluster } from "@/components/NewsCard";
+import { CLUSTER_SELECT, CardFooter, MetaLine, describe, type Cluster } from "@/components/NewsCard";
 import { CardText } from "@/components/CardText";
-import { ScoreBars } from "@/components/ScoreBars";
-import { FeedbackButtons } from "@/components/FeedbackButtons";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 
@@ -12,8 +10,9 @@ export const dynamic = "force-dynamic";
 
 // Le Briefing est une édition finie des dernières 24 h : la une et les incontournables,
 // ce qui chauffe, puis un aperçu par thème. Rien n'est généré ici : tout vient de la notation.
+// Règle : un sujet entre dans le Briefing s'il est apparu (publié, ou repéré quand la source
+// ne donne pas de date) dans les 24 dernières heures. Une reprise récente d'une vieille news ne suffit pas.
 const WINDOW_HOURS = 24;
-const MAX_AGE_HOURS = 72;
 const MUST_COUNT = 4;
 const HOT_COUNT = 3;
 const PER_THEME = 3;
@@ -29,7 +28,7 @@ function firstSentence(text: string | null, max = 180): string | null {
 const byRelevance = (a: Cluster, b: Cluster) =>
   (b.relevance ?? -1) - (a.relevance ?? -1) || b.popularity - a.popularity || b.id - a.id;
 
-/** Une brève : titre, infos, une phrase. Les scores et l'avis seulement si demandés. */
+/** Une brève : titre, infos, une phrase, puis scores et avis (toujours, pour pouvoir trier sur place). */
 function Brief({ c, isNew, category, full }: { c: Cluster; isNew: boolean; category?: string; full?: boolean }) {
   const d = describe(c);
   return (
@@ -46,12 +45,7 @@ function Brief({ c, isNew, category, full }: { c: Cluster; isNew: boolean; categ
       as="h3"
       meta={<MetaLine d={d} category={category} isNew={isNew} />}
     >
-      {full && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <ScoreBars relevance={c.relevance} popularity={c.popularity} />
-          <FeedbackButtons clusterId={c.id} verdict={c.verdict} />
-        </div>
-      )}
+      <CardFooter c={c} d={d} details={false} />
     </CardText>
   );
 }
@@ -61,14 +55,12 @@ export default async function Briefing() {
   const jar = await cookies();
   const prevVisit = previousVisit(Date.now(), jar.get(VISIT_LAST)?.value, jar.get(VISIT_PREV)?.value);
   const since = new Date(Date.now() - WINDOW_HOURS * 3600_000).toISOString();
-  const maxAge = new Date(Date.now() - MAX_AGE_HOURS * 3600_000).toISOString();
 
   const [{ data, error }, { data: categories }, status] = await Promise.all([
     supabase
       .from("clusters")
       .select(CLUSTER_SELECT)
-      .gte("latest_at", since)
-      .gte("first_at", maxAge)
+      .gte("first_at", since)
       .gt("source_count", 0)
       .or("verdict.is.null,verdict.eq.1")
       .order("relevance", { ascending: false, nullsFirst: false })
@@ -101,6 +93,25 @@ export default async function Briefing() {
   const today = new Date().toLocaleDateString("fr-FR", { timeZone: "Asia/Dubai", weekday: "long", day: "numeric", month: "long" });
   const sectionTitle = "m-0 font-sans text-lg/7 font-semibold text-fg";
   const leadInfo = lead ? describe(lead) : null;
+  const link = "text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent";
+  const tocItem = "flex min-h-9 items-center justify-between gap-3 rounded-md text-muted hover:text-fg";
+  const toc = (
+    <>
+      <a href="#incontournables" className={tocItem}>
+        À ne pas rater <span className="text-subtle">{1 + must.length}</span>
+      </a>
+      {hot.length > 0 && (
+        <a href="#chaud" className={tocItem}>
+          Chaud en ce moment <span className="text-subtle">{hot.length}</span>
+        </a>
+      )}
+      {themes.map((t) => (
+        <a key={t.slug} href={`#theme-${t.slug}`} className={tocItem}>
+          {t.name} <span className="text-subtle">{t.items.length}</span>
+        </a>
+      ))}
+    </>
+  );
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-10 lg:flex-row lg:gap-14">
@@ -123,11 +134,33 @@ export default async function Briefing() {
           </p>
         </header>
 
-        {error && <p className="text-rose-300">Briefing indisponible : {error.message}</p>}
+        {error && (
+          <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
+            Le briefing n&apos;a pas pu être chargé. <Link href="/" className="font-semibold underline underline-offset-4">Réessayer</Link>
+          </div>
+        )}
         {!lead && !error && (
-          <p className="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
-            Sujets collectés, résumés en préparation. <Link href="/fil" className="text-accent underline-offset-4 hover:underline">Ouvrir le fil</Link>
-          </p>
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
+            <p className="m-0">
+              {all.length === 0
+                ? `Aucun sujet publié dans les ${WINDOW_HOURS} dernières heures pour l'instant.`
+                : `${pending} sujet${pending > 1 ? "s" : ""} en attente de résumé : ils apparaîtront ici après la prochaine notation.`}
+            </p>
+            <Link href={all.length === 0 ? "/fil?periode=72h" : "/fil?periode=24h"} className={link}>
+              {all.length === 0 ? "Voir les sujets des 72 dernières heures" : "Les voir dès maintenant dans le fil"}
+            </Link>
+          </div>
+        )}
+
+        {lead && (
+          <details className="group rounded-xl border border-line lg:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-sm font-semibold text-muted [&::-webkit-details-marker]:hidden">
+              Dans cette édition
+              <span className="text-subtle group-open:hidden">Afficher</span>
+              <span className="hidden text-subtle group-open:inline">Masquer</span>
+            </summary>
+            <nav aria-label="Dans cette édition" className="flex flex-col border-t border-line px-4 py-2 text-sm">{toc}</nav>
+          </details>
         )}
 
         {lead && leadInfo && (
@@ -147,13 +180,7 @@ export default async function Briefing() {
                 as="h3"
                 meta={<MetaLine d={leadInfo} category={lead.category ? catName.get(lead.category) : null} isNew={isNew(lead)} />}
               >
-                <div className="flex flex-col gap-3">
-                  <ScoreBars relevance={lead.relevance} popularity={lead.popularity} />
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <SourceDetails c={lead} d={leadInfo} />
-                    <FeedbackButtons clusterId={lead.id} verdict={lead.verdict} />
-                  </div>
-                </div>
+                <CardFooter c={lead} d={leadInfo} />
               </CardText>
             </article>
             {must.length > 0 && (
@@ -193,8 +220,8 @@ export default async function Briefing() {
               <div key={t.slug} id={`theme-${t.slug}`} className="flex scroll-mt-24 flex-col border-t border-line-strong pt-4">
                 <div className="flex items-baseline justify-between gap-3">
                   <h3 className="m-0 text-sm font-semibold uppercase tracking-wider text-muted">{t.name}</h3>
-                  <Link href={`/fil?cat=${encodeURIComponent(t.slug)}&periode=24h&tri=pourmoi`} className="text-sm text-accent underline-offset-4 hover:underline">
-                    Tous les sujets du thème
+                  <Link href={`/fil?cat=${encodeURIComponent(t.slug)}&periode=24h&tri=pourmoi`} className={`text-sm ${link}`}>
+                    {t.more > t.items.length ? `Les ${t.more} sujets du thème` : "Ouvrir le thème dans le fil"}
                   </Link>
                 </div>
                 <div className="flex flex-col divide-y divide-line">
@@ -211,7 +238,7 @@ export default async function Briefing() {
 
         {lead && (
           <p className="m-0 border-t border-line pt-6 text-center text-base text-muted">
-            Fin du briefing. <Link href="/fil" className="text-accent underline-offset-4 hover:underline">Ouvrir le fil complet</Link>
+            Fin du briefing. <Link href="/fil?periode=24h" className={link}>Tous les sujets des dernières 24 h</Link>
           </p>
         )}
       </div>
@@ -220,19 +247,7 @@ export default async function Briefing() {
         <aside className="hidden w-52 shrink-0 lg:block">
           <nav aria-label="Dans cette édition" className="sticky top-10 flex flex-col gap-1 text-sm">
             <p className="m-0 mb-2 text-xs font-semibold uppercase tracking-widest text-subtle">Dans cette édition</p>
-            <a href="#incontournables" className="rounded-md py-1.5 text-muted hover:text-fg">
-              À ne pas rater <span className="text-subtle">{1 + must.length}</span>
-            </a>
-            {hot.length > 0 && (
-              <a href="#chaud" className="rounded-md py-1.5 text-muted hover:text-fg">
-                Chaud en ce moment <span className="text-subtle">{hot.length}</span>
-              </a>
-            )}
-            {themes.map((t) => (
-              <a key={t.slug} href={`#theme-${t.slug}`} className="rounded-md py-1.5 text-muted hover:text-fg">
-                {t.name} <span className="text-subtle">{t.items.length}</span>
-              </a>
-            ))}
+            {toc}
           </nav>
         </aside>
       )}

@@ -5,16 +5,17 @@ import { CLUSTER_SELECT, NewsCard, type Cluster } from "@/components/NewsCard";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { FilterSelect } from "@/components/FilterSelect";
+import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
 
 export const dynamic = "force-dynamic";
 
 const SORTS = { recent: "Récent", pourmoi: "Pour moi", pertinence: "Pertinence", popularite: "Popularité" } as const;
 const PERIOD_LABELS: Record<Period, string> = { "1h": "Dernière heure", "6h": "6 dernières heures", "24h": "24 heures", "72h": "72 heures" };
-// Fenêtre en heures, sur la date de la publication la plus récente du sujet
+// Fenêtre en heures, sur la première apparition du sujet (publication, sinon repérage) :
+// une vieille news reprise récemment n'est pas une news fraîche.
 const PERIODS = { "1h": 1, "6h": 6, "24h": 24, "72h": 72 } as const;
 const DEFAULT_PERIOD: Period = "6h";
 const PAGE_SIZE = 40;
-const MAX_AGE_HOURS = 72;
 type Sort = keyof typeof SORTS;
 type Period = keyof typeof PERIODS;
 type Params = { cat?: string; tri?: string; periode?: string; masquer?: string; vus?: string; page?: string };
@@ -26,8 +27,8 @@ const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof
  * Tri « Pour moi » : surtout la pertinence, puis la reprise et la fraîcheur (demi-vie 6 h).
  * Une news pas encore notée reçoit une pertinence neutre pour ne pas disparaître.
  */
-function forMeScore(c: { relevance: number | null; popularity: number; latest_at: string }): number {
-  const ageHours = Math.max(0, (Date.now() - new Date(c.latest_at).getTime()) / 3600_000);
+function forMeScore(c: { relevance: number | null; popularity: number; first_at: string }): number {
+  const ageHours = Math.max(0, (Date.now() - new Date(c.first_at).getTime()) / 3600_000);
   const fresh = 100 * 0.5 ** (ageHours / 6);
   return 0.6 * (c.relevance ?? 60) + 0.25 * c.popularity + 0.15 * fresh;
 }
@@ -54,12 +55,10 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const hideSeen = p.vus === "non" && prevIso !== null;
 
   const since = new Date(Date.now() - PERIODS[period] * 3600_000).toISOString();
-  const maxAge = new Date(Date.now() - MAX_AGE_HOURS * 3600_000).toISOString();
   // Filtres communs à toutes les requêtes du fil
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const filtered = <Q extends { gte: any; gt: any; eq: any; or: any }>(q: Q): Q => {
-    // Fenêtre sur la dernière activité, mais jamais un sujet apparu il y a plus de 72 h
-    let r = q.gte("latest_at", since).gte("first_at", maxAge).gt("source_count", 0);
+    let r = q.gte("first_at", since).gt("source_count", 0);
     if (p.cat) r = r.eq("category", p.cat);
     if (hideDisliked) r = r.or("verdict.is.null,verdict.eq.1");
     if (hideSeen) r = r.gt("first_seen_at", prevIso);
@@ -70,7 +69,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     if (sort === "pourmoi") {
       // Tri calculé : on classe d'abord des lignes légères, puis on charge la page demandée
       const { data, error } = await filtered(
-        supabase.from("clusters").select("id, relevance, popularity, latest_at"),
+        supabase.from("clusters").select("id, relevance, popularity, first_at"),
       ).limit(3000);
       if (error) return { rows: [], error };
       const ranked = (data ?? [])
@@ -90,7 +89,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     if (sort === "pertinence")
       q = q.order("relevance", { ascending: false, nullsFirst: false }).order("popularity", { ascending: false });
     else if (sort === "popularite") q = q.order("popularity", { ascending: false });
-    else q = q.order("latest_at", { ascending: false });
+    else q = q.order("first_at", { ascending: false });
     const { data, error } = await q.order("id", { ascending: false });
     return { rows: (data ?? []) as unknown as Cluster[], error };
   };
@@ -110,7 +109,18 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
       active ? "border-accent/50 bg-accent-soft font-semibold text-accent-fg" : "border-line text-muted hover:border-line-strong hover:text-fg"
     }`;
 
+  const wider = period === "1h" ? "6h" : period === "6h" ? "24h" : period === "24h" ? "72h" : null;
+  const link = "text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent";
+  // Message de fin ou d'absence : dire quels filtres limitent la liste, et comment les lever
+  const exits = [
+    hideSeen && { label: "Afficher tous les sujets", href: href(p, { vus: undefined }) },
+    wider && { label: `Élargir à ${PERIOD_LABELS[wider as Period].toLowerCase()}`, href: href(p, { periode: wider }) },
+    p.cat && { label: "Tous les thèmes", href: href(p, { cat: undefined }) },
+  ].filter(Boolean) as { label: string; href: string }[];
+  const scope = `${catLabel ? `en ${catLabel}, ` : ""}sur ${period === "1h" ? "la dernière heure" : `les ${PERIODS[period]} dernières heures`}`;
+
   return (
+    <FilTransition>
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <CollectAlerts s={status} />
 
@@ -119,17 +129,26 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
           <h1 className="m-0 font-serif text-4xl font-bold">{catLabel ?? "Le fil"}</h1>
           {status.lastAt && <span className="text-[13px] text-subtle">Dernière collecte à {formatTime(status.lastAt)}</span>}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href={href(p, { cat: undefined })} className={chip(!p.cat)} aria-current={!p.cat ? "page" : undefined}>
+        <div className="hidden flex-wrap gap-2 sm:flex">
+          <FilLink href={href(p, { cat: undefined })} className={chip(!p.cat)} aria-current={!p.cat ? "page" : undefined}>
             Tout
-          </Link>
+          </FilLink>
           {(categories ?? []).map((c) => (
-            <Link key={c.slug} href={href(p, { cat: c.slug })} className={chip(p.cat === c.slug)} aria-current={p.cat === c.slug ? "page" : undefined}>
+            <FilLink key={c.slug} href={href(p, { cat: c.slug })} className={chip(p.cat === c.slug)} aria-current={p.cat === c.slug ? "page" : undefined}>
               {c.name}
-            </Link>
+            </FilLink>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm text-muted">
+          <FilterSelect
+            className="sm:hidden"
+            label="Thème"
+            value={p.cat ?? ""}
+            options={[
+              { value: "", label: "Tous", href: href(p, { cat: undefined }) },
+              ...(categories ?? []).map((c) => ({ value: c.slug, label: c.name, href: href(p, { cat: c.slug }) })),
+            ]}
+          />
           <FilterSelect
             label="Tri"
             value={sort}
@@ -140,45 +159,69 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
             value={period}
             options={(Object.keys(PERIODS) as Period[]).map((d) => ({ value: d, label: PERIOD_LABELS[d], href: href(p, { periode: d }) }))}
           />
-          {prevIso && (
-            <Link href={href(p, { vus: hideSeen ? undefined : "non" })} className={chip(hideSeen)} aria-pressed={hideSeen}>
-              Nouveaux sujets
-            </Link>
-          )}
-          <Link href={href(p, { masquer: hideDisliked ? "non" : undefined })} className="text-subtle hover:text-fg">
+          {prevIso && <FilCheckbox checked={hideSeen} href={href(p, { vus: hideSeen ? undefined : "non" })} label="Depuis ma dernière visite" />}
+          <FilLink href={href(p, { masquer: hideDisliked ? "non" : undefined })} className="inline-flex min-h-9 items-center text-subtle underline decoration-line-strong underline-offset-4 hover:text-fg">
             {hideDisliked ? "Afficher les sujets écartés" : "Masquer les sujets écartés"}
-          </Link>
+          </FilLink>
         </div>
       </header>
 
-      {error && <p className="text-rose-300">Erreur de lecture de la base : {error.message}</p>}
-      {list.length === 0 && !error && (
-        <p className="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
-          {hideSeen ? "Tu as tout vu depuis ta dernière visite." : "Aucune news pour ces filtres pour l'instant."}
-        </p>
-      )}
-      <div>
-        {list.map((c) => (
-          <NewsCard
-            key={c.id}
-            c={c}
-            categoryName={c.category ? catName.get(c.category) : undefined}
-            isNew={prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit}
-          />
-        ))}
-      </div>
+      <FilResults>
+        {error && (
+          <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
+            Le fil n&apos;a pas pu être chargé.{" "}
+            <Link href={href(p, { page: page > 1 ? String(page) : undefined })} className="font-semibold underline underline-offset-4">
+              Réessayer
+            </Link>
+          </div>
+        )}
+        {list.length === 0 && !error && (
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
+            <p className="m-0">
+              {hideSeen ? `Aucun nouveau sujet depuis ta dernière visite ${scope}.` : `Aucun sujet ${scope}.`}
+            </p>
+            {exits.length > 0 && (
+              <p className="m-0 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm">
+                {exits.map((x) => (
+                  <FilLink key={x.label} href={x.href} className={link}>{x.label}</FilLink>
+                ))}
+              </p>
+            )}
+          </div>
+        )}
+        <div>
+          {list.map((c) => (
+            <NewsCard
+              key={c.id}
+              c={c}
+              categoryName={c.category ? catName.get(c.category) : undefined}
+              isNew={prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit}
+            />
+          ))}
+        </div>
 
-      {(page > 1 || hasNext) && (
-        <nav className="flex justify-between text-sm" aria-label="Pages">
-          {page > 1 ? <Link href={href(p, { page: String(page - 1) })} className="text-muted hover:text-fg">← Précédentes</Link> : <span />}
-          {hasNext && <Link href={href(p, { page: String(page + 1) })} className="text-muted hover:text-fg">Suite →</Link>}
-        </nav>
-      )}
-      {!hasNext && list.length > 0 && hideSeen && (
-        <p className="text-center text-sm text-subtle">
-          Tu as tout vu depuis ta dernière visite. <Link href={href(p, { vus: undefined })} className="text-accent hover:text-accent-fg">Afficher tous les sujets</Link>
-        </p>
-      )}
+        {(page > 1 || hasNext) && (
+          <nav className="mt-6 flex justify-between text-sm" aria-label="Pages">
+            {page > 1 ? <FilLink href={href(p, { page: String(page - 1) })} className="inline-flex min-h-10 items-center text-muted hover:text-fg">Précédentes</FilLink> : <span />}
+            {hasNext && <FilLink href={href(p, { page: String(page + 1) })} className="inline-flex min-h-10 items-center text-muted hover:text-fg">Suite</FilLink>}
+          </nav>
+        )}
+        {!hasNext && list.length > 0 && (
+          <div className="mt-6 flex flex-col items-center gap-2 text-center text-sm text-subtle">
+            <p className="m-0">
+              {hideSeen ? `Tu as vu tous les nouveaux sujets ${scope}.` : `Fin du fil ${scope}.`}
+            </p>
+            {exits.length > 0 && (
+              <p className="m-0 flex flex-wrap justify-center gap-x-5 gap-y-2">
+                {exits.map((x) => (
+                  <FilLink key={x.label} href={x.href} className={link}>{x.label}</FilLink>
+                ))}
+              </p>
+            )}
+          </div>
+        )}
+      </FilResults>
     </div>
+    </FilTransition>
   );
 }

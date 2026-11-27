@@ -10,14 +10,14 @@ const MAIN = [
   { href: "/reglages", label: "Réglages" },
 ];
 
-/** Menu en colonne sur ordinateur, barre défilante en haut sur mobile. */
+/** Menu en colonne sur ordinateur ; sur mobile, une barre avec les seules destinations principales. */
 export function SideNav({ categories }: { categories: Category[] }) {
   const path = usePathname();
   const params = useSearchParams();
   const cat = path === "/fil" ? params.get("cat") : null;
 
   const item = (active: boolean) =>
-    `flex min-h-10 items-center whitespace-nowrap rounded-lg px-3 text-sm transition ${
+    `min-h-10 items-center whitespace-nowrap rounded-lg px-3 text-sm transition ${
       active ? "bg-card font-semibold text-fg" : "text-muted hover:bg-card/60 hover:text-fg"
     }`;
 
@@ -34,7 +34,7 @@ export function SideNav({ categories }: { categories: Category[] }) {
         {MAIN.map((m) => {
           const active = m.href === "/" ? path === "/" : path === m.href && !(m.href === "/fil" && cat);
           return (
-            <Link key={m.href} href={m.href} aria-current={active ? "page" : undefined} className={item(active)}>
+            <Link key={m.href} href={m.href} aria-current={active ? "page" : undefined} className={`flex ${item(active)}`}>
               {m.label}
             </Link>
           );
@@ -47,7 +47,7 @@ export function SideNav({ categories }: { categories: Category[] }) {
             key={c.slug}
             href={`/fil?cat=${encodeURIComponent(c.slug)}`}
             aria-current={cat === c.slug ? "page" : undefined}
-            className={item(cat === c.slug)}
+            className={`hidden md:flex ${item(cat === c.slug)}`}
           >
             {c.name}
           </Link>
