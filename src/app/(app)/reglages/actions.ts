@@ -154,12 +154,12 @@ function topicProblem(f: ReturnType<typeof topicFields>): string | null {
   return null;
 }
 
-/** Rattache les news des 14 derniers jours au sujet et renvoie le message de fin. */
+/** Rattache les news de toute l'archive (90 jours) au sujet et renvoie le message de fin. */
 async function matchTopic(id: number, name: string): Promise<string> {
-  const { data, error } = await db().rpc("refresh_topic_matches", { p_topic: id, p_ids: null, p_days: 14 });
+  const { data, error } = await db().rpc("refresh_topic_matches", { p_topic: id, p_ids: null, p_days: 90 });
   if (error) return `Sujet « ${name} » enregistré, mais la recherche des news a échoué : ${error.message}`;
   const n = Number(data ?? 0);
-  return `Sujet « ${name} » enregistré : ${n} news trouvée${n > 1 ? "s" : ""} sur les 14 derniers jours.`;
+  return `Sujet « ${name} » enregistré : ${n} news trouvée${n > 1 ? "s" : ""} sur les 90 derniers jours.`;
 }
 
 export async function addTopic(form: FormData) {

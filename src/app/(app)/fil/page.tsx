@@ -143,6 +143,11 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
             )}
             <h1 className="m-0 font-serif text-4xl font-bold">{topic?.name ?? catLabel ?? "Le fil"}</h1>
             {p.sujet && !topic && <p className="m-0 text-sm text-muted">Ce sujet n&apos;existe plus.</p>}
+            {topic && (
+              <Link href={`/archives?sujet=${encodeURIComponent(topic.slug)}`} className="w-fit text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
+                Voir la chronologie sur 90 jours
+              </Link>
+            )}
           </div>
           {status.lastAt && <span className="text-[13px] text-subtle">Dernière collecte à {formatTime(status.lastAt)}</span>}
         </div>
@@ -242,6 +247,9 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
             <p className="m-0">
               {hideSeen ? `Tu as vu tous les nouveaux sujets ${scope}.` : `Fin du fil ${scope}.`}
             </p>
+            <Link href={topic ? `/archives?sujet=${encodeURIComponent(topic.slug)}` : "/archives"} className={link}>
+              Plus ancien : voir les archives
+            </Link>
             {exits.length > 0 && (
               <p className="m-0 flex flex-wrap justify-center gap-x-5 gap-y-2">
                 {exits.map((x) => (

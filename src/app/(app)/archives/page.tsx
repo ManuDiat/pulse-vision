@@ -1,0 +1,198 @@
+import Link from "next/link";
+import { db } from "@/lib/supabase";
+import { CLUSTER_SELECT, NewsCard, type Cluster } from "@/components/NewsCard";
+import { FilterSelect } from "@/components/FilterSelect";
+import { FilLink, FilResults, FilTransition } from "@/components/FilTransition";
+import { IconArchive, IconEmpty, IconError, IconFollow, IconInteresting, IconNext, IconPrev, IconSearch } from "@/components/Icons";
+import { getTopics, topicMap } from "@/lib/topics";
+
+export const dynamic = "force-dynamic";
+
+// Les archives couvrent tout ce que la base garde : 90 jours, et les « Intéressant » pour toujours.
+const SORTS = { recent: "Récent", pertinence: "Pertinence" } as const;
+const PERIODS = { "7j": 7, "30j": 30, "90j": 90, tout: null } as const;
+const PERIOD_LABELS: Record<Period, string> = { "7j": "7 derniers jours", "30j": "30 derniers jours", "90j": "90 derniers jours", tout: "Tout" };
+const PAGE_SIZE = 30;
+type Sort = keyof typeof SORTS;
+type Period = keyof typeof PERIODS;
+type Params = { q?: string; sujet?: string; cat?: string; tri?: string; periode?: string; avis?: string; page?: string };
+
+const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
+  key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
+
+function href(p: Params, change: Partial<Params>) {
+  const next: Params = { ...p, page: undefined, ...change };
+  const qs = new URLSearchParams(Object.entries(next).filter(([, v]) => v !== undefined && v !== "") as [string, string][]);
+  const s = qs.toString();
+  return s ? `/archives?${s}` : "/archives";
+}
+
+/** Requête de recherche nettoyée : lettres, chiffres, espaces, guillemets et tirets seulement. */
+const cleanQuery = (q: string | undefined) =>
+  (q ?? "").replace(/[^\p{L}\p{N}\s"'-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+
+/** Lundi de la semaine d'une date, à l'heure de Dubaï, pour la chronologie. */
+function weekOf(iso: string): { key: string; label: string } {
+  const local = new Date(new Date(iso).toLocaleString("en-US", { timeZone: "Asia/Dubai" }));
+  const day = (local.getDay() + 6) % 7;
+  local.setDate(local.getDate() - day);
+  const label = local.toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+  return { key: local.toDateString(), label: `Semaine du ${label}` };
+}
+
+export default async function Archives({ searchParams }: { searchParams: Promise<Params> }) {
+  const p = await searchParams;
+  const sort = pick(SORTS, p.tri, "recent") as Sort;
+  const period = pick(PERIODS, p.periode, "tout") as Period;
+  const liked = p.avis === "interessant";
+  const query = cleanQuery(p.q);
+  const page = Math.max(1, Math.min(100, Number.parseInt(p.page ?? "1", 10) || 1));
+  const supabase = db();
+  const topics = await getTopics();
+  const topic = p.sujet ? topics.find((t) => t.slug === p.sujet) ?? null : null;
+
+  let q = supabase
+    .from("clusters")
+    .select((p.sujet ? `${CLUSTER_SELECT}, ft:cluster_topics!inner(topic_id)` : CLUSTER_SELECT) as typeof CLUSTER_SELECT)
+    .gt("source_count", 0);
+  const days = PERIODS[period];
+  if (days) q = q.gte("first_at", new Date(Date.now() - days * 86400_000).toISOString());
+  if (p.sujet) q = q.eq("ft.topic_id", topic?.id ?? -1);
+  if (p.cat) q = q.eq("category", p.cat);
+  q = liked ? q.eq("verdict", 1) : q.or("verdict.is.null,verdict.eq.1");
+  // Recherche en français (titre et résumé FR) et en anglais (titre d'origine)
+  if (query) q = q.or(`search_fr.wfts(french).${query},search_en.wfts(english).${query}`);
+  q = sort === "pertinence"
+    ? q.order("relevance", { ascending: false, nullsFirst: false }).order("first_at", { ascending: false })
+    : q.order("first_at", { ascending: false });
+
+  const [{ data, error }, { data: categories }] = await Promise.all([
+    q.order("id", { ascending: false }).range((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    supabase.from("categories").select("slug, name").eq("active", true).order("position"),
+  ]);
+  const rows = (data ?? []) as unknown as Cluster[];
+  const hasNext = rows.length > PAGE_SIZE;
+  const list = rows.slice(0, PAGE_SIZE);
+  const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
+  const tMap = topicMap(topics);
+
+  // Chronologie : en tri récent, les news sont groupées par semaine de première apparition
+  const groups: { key: string; label: string; items: Cluster[] }[] = [];
+  for (const c of list) {
+    const w = sort === "recent" ? weekOf(c.published_at ?? c.first_seen_at) : { key: "all", label: "" };
+    const last = groups[groups.length - 1];
+    if (last && last.key === w.key) last.items.push(c);
+    else groups.push({ ...w, items: [c] });
+  }
+
+  const title = liked ? "Mes intéressants" : topic ? topic.name : "Archives";
+  const link = "text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent";
+  const exits = [
+    query && { label: "Effacer la recherche", href: href(p, { q: undefined }) },
+    period !== "tout" && { label: "Toute l'archive", href: href(p, { periode: undefined }) },
+    p.cat && { label: "Tous les thèmes", href: href(p, { cat: undefined }) },
+    p.sujet && { label: "Tous les sujets", href: href(p, { sujet: undefined }) },
+  ].filter(Boolean) as { label: string; href: string }[];
+
+  return (
+    <FilTransition>
+      <div className="mx-auto flex max-w-3xl flex-col gap-6">
+        <header className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <p className="m-0 inline-flex items-center gap-1.5 text-sm font-semibold uppercase tracking-widest text-accent">
+              {liked ? <IconInteresting size={16} /> : topic ? <IconFollow size={16} /> : <IconArchive size={16} />}
+              {liked ? "Gardés pour toujours" : topic ? "Chronologie du sujet" : "90 jours d'historique"}
+            </p>
+            <h1 className="m-0 font-serif text-4xl font-bold">{title}</h1>
+            {topic && (
+              <Link href={`/fil?sujet=${encodeURIComponent(topic.slug)}`} className={`w-fit text-sm ${link}`}>
+                Revenir aux dernières 72 h du sujet
+              </Link>
+            )}
+          </div>
+
+          <form action="/archives" role="search" className="flex gap-2">
+            {Object.entries({ sujet: p.sujet, cat: p.cat, tri: p.tri, periode: p.periode, avis: p.avis })
+              .filter(([, v]) => v)
+              .map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+            <label className="relative flex min-w-0 flex-1 items-center">
+              <span className="sr-only">Rechercher dans les archives</span>
+              <IconSearch size={18} className="pointer-events-none absolute left-3 text-subtle" />
+              <input
+                type="search"
+                name="q"
+                defaultValue={query}
+                placeholder="Rechercher : Gemini, quotas, robot humanoïde…"
+                className="min-h-11 w-full rounded-lg border border-line-strong bg-card pl-10 pr-3 text-base text-fg placeholder:text-subtle focus:border-accent"
+              />
+            </label>
+            <button className="min-h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-bg hover:bg-accent-fg">Chercher</button>
+          </form>
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm text-muted">
+            {topics.length > 0 && !liked && (
+              <FilterSelect
+                label="Sujet"
+                value={p.sujet ?? ""}
+                options={[{ value: "", label: "Tous", href: href(p, { sujet: undefined }) }, ...topics.map((t) => ({ value: t.slug, label: t.name, href: href(p, { sujet: t.slug }) }))]}
+              />
+            )}
+            <FilterSelect
+              label="Thème"
+              value={p.cat ?? ""}
+              options={[{ value: "", label: "Tous", href: href(p, { cat: undefined }) }, ...(categories ?? []).map((c) => ({ value: c.slug, label: c.name, href: href(p, { cat: c.slug }) }))]}
+            />
+            <FilterSelect label="Tri" value={sort} options={(Object.keys(SORTS) as Sort[]).map((s) => ({ value: s, label: SORTS[s], href: href(p, { tri: s }) }))} />
+            <FilterSelect
+              label="Période"
+              value={period}
+              options={(Object.keys(PERIODS) as Period[]).map((d) => ({ value: d, label: PERIOD_LABELS[d], href: href(p, { periode: d === "tout" ? undefined : d }) }))}
+            />
+          </div>
+          {query && <p className="m-0 text-sm text-muted">Résultats pour « {query} »</p>}
+        </header>
+
+        <FilResults>
+          {error && (
+            <div role="alert" className="flex items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
+              <IconError size={18} className="text-rose-300" />
+              Les archives n&apos;ont pas pu être chargées.{" "}
+              <Link href={href(p, {})} className="font-semibold underline underline-offset-4">Réessayer</Link>
+            </div>
+          )}
+          {list.length === 0 && !error && (
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
+              <IconEmpty size={24} className="text-subtle" />
+              <p className="m-0">
+                {liked && !query ? "Aucune news marquée « Intéressant » pour l'instant." : "Aucune news ne correspond."}
+              </p>
+              {exits.length > 0 && (
+                <p className="m-0 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm">
+                  {exits.map((x) => <FilLink key={x.label} href={x.href} className={link}>{x.label}</FilLink>)}
+                </p>
+              )}
+            </div>
+          )}
+          {groups.map((g) => (
+            <section key={g.key} aria-label={g.label || undefined}>
+              {g.label && (
+                <h2 className="m-0 mt-6 border-b border-line-strong pb-2 text-sm font-semibold uppercase tracking-widest text-muted first:mt-0">
+                  {g.label} <span className="font-normal normal-case tracking-normal text-subtle">· {g.items.length}{hasNext && g === groups[groups.length - 1] ? "+" : ""} news</span>
+                </h2>
+              )}
+              {g.items.map((c) => (
+                <NewsCard key={c.id} c={c} categoryName={c.category ? catName.get(c.category) : undefined} topics={tMap} />
+              ))}
+            </section>
+          ))}
+          {(page > 1 || hasNext) && (
+            <nav className="mt-6 flex justify-between text-sm" aria-label="Pages">
+              {page > 1 ? <FilLink href={href(p, { page: String(page - 1) })} className="inline-flex min-h-10 items-center gap-2 text-muted hover:text-fg"><IconPrev />Plus récentes</FilLink> : <span />}
+              {hasNext && <FilLink href={href(p, { page: String(page + 1) })} className="inline-flex min-h-10 items-center gap-2 text-muted hover:text-fg">Plus anciennes<IconNext /></FilLink>}
+            </nav>
+          )}
+        </FilResults>
+      </div>
+    </FilTransition>
+  );
+}

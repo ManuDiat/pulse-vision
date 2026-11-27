@@ -6,6 +6,7 @@
  */
 import type { SVGProps } from "react";
 import {
+  Archive,
   ArrowLeft,
   ArrowRight,
   Bot,
@@ -19,6 +20,7 @@ import {
   Radar,
   Plus,
   Scale,
+  Search,
   Tag,
   Trash2,
   TriangleAlert,
@@ -80,6 +82,8 @@ export const IconWarning = lucide(TriangleAlert);
 export const IconClock = lucide(Clock);
 export const IconEmpty = lucide(Inbox);
 export const IconAdd = lucide(Plus);
+export const IconArchive = lucide(Archive);
+export const IconSearch = lucide(Search);
 /** Sujet suivi */
 export const IconFollow = lucide(Radar);
 export const IconDelete = lucide(Trash2);

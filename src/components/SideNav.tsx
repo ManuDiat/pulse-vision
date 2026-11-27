@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { CategoryIcon, IconAdd, IconFollow, IconBrand, IconBriefing, IconFeed, IconSettings } from "./Icons";
+import { CategoryIcon, IconAdd, IconArchive, IconFollow, IconBrand, IconInteresting, IconBriefing, IconFeed, IconSettings } from "./Icons";
 
 type Category = { slug: string; name: string };
 type Topic = { slug: string; name: string };
@@ -9,6 +9,8 @@ type Topic = { slug: string; name: string };
 const MAIN = [
   { href: "/", label: "Briefing", Icon: IconBriefing },
   { href: "/fil", label: "Fil", Icon: IconFeed },
+  { href: "/archives", label: "Archives", Icon: IconArchive },
+  { href: "/archives?avis=interessant", label: "Mes intéressants", Icon: IconInteresting },
   { href: "/reglages", label: "Réglages", Icon: IconSettings },
 ];
 
@@ -35,11 +37,20 @@ export function SideNav({ categories, topics }: { categories: Category[]; topics
           <span className="hidden min-[440px]:inline">Pulse Vision</span>
         </Link>
         {MAIN.map((m) => {
-          const active = m.href === "/" ? path === "/" : path === m.href && !(m.href === "/fil" && (cat || sujet));
+          const liked = path === "/archives" && params.get("avis") === "interessant";
+          const active =
+            m.href === "/"
+              ? path === "/"
+              : m.href === "/archives?avis=interessant"
+                ? liked
+                : m.href === "/archives"
+                  ? path === "/archives" && !liked
+                  : path === m.href && !(m.href === "/fil" && (cat || sujet));
           return (
             <Link key={m.href} href={m.href} aria-current={active ? "page" : undefined} className={`flex gap-2.5 ${item(active)}`}>
               <m.Icon size={18} className={active ? "text-accent" : ""} />
-              {m.label}
+              {/* Sur mobile, seule la page active garde son nom pour que la barre tienne sur une ligne */}
+              <span className={active ? "" : "sr-only md:not-sr-only"}>{m.label}</span>
             </Link>
           );
         })}
