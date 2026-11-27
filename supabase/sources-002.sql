@@ -65,7 +65,27 @@ insert into sources (name, kind, url, reliability, default_category, needs_ai_fi
   ('Lobsters (tag ai)', 'rss', 'https://lobste.rs/t/ai.rss', 3, null, false, '{}', true),
   ('arXiv cs.CV', 'arxiv', 'cs.CV', 4, 'recherche', false, '{"max": 100}', true),
   ('r/StableDiffusion', 'reddit', 'StableDiffusion', 2, 'outils', false, '{}', true),
-  ('r/MLOps', 'reddit', 'MLOps', 3, 'outils', false, '{}', true)
+  ('r/MLOps', 'reddit', 'MLOps', 3, 'outils', false, '{}', true),
+  -- Sources jugées bruyantes par Codex, remises à la demande d'Emmanuel (la pertinence fera le tri)
+  ('Karpathy (bearblog)', 'rss', 'https://karpathy.bearblog.dev/feed/', 5, 'llm', false, '{}', true),
+  ('Karpathy (GitHub blog)', 'rss', 'https://karpathy.github.io/feed.xml', 5, 'recherche', false, '{}', true),
+  ('Jay Alammar', 'rss', 'https://jalammar.github.io/feed.xml', 4, 'recherche', false, '{}', true),
+  ('Gary Marcus', 'rss', 'https://garymarcus.substack.com/feed', 3, 'regulation', false, '{}', true),
+  ('Exponential View', 'rss', 'https://www.exponentialview.co/feed', 3, 'business', true, '{}', true),
+  ('The Batch (DeepLearning.AI)', 'rss', 'https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_the_batch.xml', 4, 'llm', false, '{}', true),
+  ('Ben''s Bites', 'rss', 'https://www.bensbites.com/feed', 3, 'outils', false, '{}', true),
+  ('The Rundown AI', 'rss', 'https://rss.beehiiv.com/feeds/2R3C6Bt5wj.xml', 3, 'outils', false, '{}', true),
+  ('Futurism', 'rss', 'https://futurism.com/feed', 2, null, true, '{}', true),
+  ('Engadget', 'rss', 'https://www.engadget.com/rss.xml', 3, 'outils', true, '{}', true),
+  ('Fortune', 'rss', 'https://fortune.com/feed/', 4, 'business', true, '{}', true),
+  ('Business Insider', 'rss', 'https://www.businessinsider.com/rss', 3, 'business', true, '{}', true),
+  ('Frandroid', 'rss', 'https://www.frandroid.com/feed', 3, 'outils', true, '{}', true),
+  ('01net', 'rss', 'https://www.01net.com/feed/', 3, 'outils', true, '{}', true),
+  ('Journal du Geek', 'rss', 'https://www.journaldugeek.com/feed/', 3, 'outils', true, '{}', true),
+  ('Clubic', 'rss', 'https://www.clubic.com/feed/news.rss', 3, 'outils', true, '{}', true),
+  ('Product Hunt', 'rss', 'https://www.producthunt.com/feed', 2, 'outils', true, '{}', true),
+  ('r/artificial', 'reddit', 'artificial', 2, null, false, '{}', true),
+  ('r/LangChain', 'reddit', 'LangChain', 3, 'outils', false, '{}', true)
 on conflict (kind, url) do nothing;
 
 -- Adresses de remplacement pour des sources bloquées depuis GitHub Actions
