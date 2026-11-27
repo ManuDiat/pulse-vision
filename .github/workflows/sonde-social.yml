@@ -3,9 +3,9 @@ on:
   push:
     branches: [claude/project-thread-hamvv4]
 jobs:
-  jeton:
+  comparer:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Jeton invite X
-        run: python3 -u outils/sonde/sonde_x.py
+      - name: Comparer jeton invite et FxTwitter
+        run: python3 -u outils/sonde/compare.py
