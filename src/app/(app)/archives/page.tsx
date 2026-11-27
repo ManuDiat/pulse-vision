@@ -29,8 +29,8 @@ function href(p: Params, change: Partial<Params>) {
 }
 
 /** Requête de recherche nettoyée : lettres, chiffres, espaces, guillemets et tirets seulement. */
-const cleanQuery = (q: string | undefined) =>
-  (q ?? "").replace(/[^\p{L}\p{N}\s"'-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+const cleanQuery = (q: unknown) =>
+  (typeof q === "string" ? q : "").replace(/[^\p{L}\p{N}\s"'-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 
 /** Lundi de la semaine d'une date, à l'heure de Dubaï, pour la chronologie. */
 function weekOf(iso: string): { key: string; label: string } {
@@ -62,7 +62,16 @@ export default async function Archives({ searchParams }: { searchParams: Promise
   if (p.cat) q = q.eq("category", p.cat);
   q = liked ? q.eq("verdict", 1) : q.or("verdict.is.null,verdict.eq.1");
   // Recherche en français (titre et résumé FR), en anglais (titre d'origine) et dans le texte complet des articles
-  if (query) q = q.or(`search_fr.wfts(french).${query},search_en.wfts(english).${query},search_body.wfts(simple).${query}`);
+  if (query) {
+    // Texte complet : les news dont un article contient les mots (recherche faite en base)
+    const { data: bodyIds } = await supabase.rpc("search_body_clusters", { p_query: query, p_limit: 1000 });
+    const ids = ((bodyIds ?? []) as number[]).filter(Number.isInteger);
+    q = q.or(
+      [`search_fr.wfts(french).${query}`, `search_en.wfts(english).${query}`, ids.length ? `id.in.(${ids.join(",")})` : null]
+        .filter(Boolean)
+        .join(","),
+    );
+  }
   q = sort === "pertinence"
     ? q.order("relevance", { ascending: false, nullsFirst: false }).order("first_at", { ascending: false })
     : q.order("first_at", { ascending: false });

@@ -31,10 +31,12 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
   await requireAuth();
   const { msg } = await searchParams;
   const supabase = db();
-  const [{ data: categories }, { data: sources }] = await Promise.all([
+  const [{ data: categories }, { data: sources }, { data: dbBytes }] = await Promise.all([
     supabase.from("categories").select("*").order("position"),
     supabase.from("sources").select("*").order("kind").order("name"),
+    supabase.rpc("db_size_bytes"),
   ]);
+  const dbMb = typeof dbBytes === "number" ? Math.round(dbBytes / 1_000_000) : null;
 
   const catOptions = () => (
     <>
@@ -55,6 +57,20 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
         </p>
       )}
       <TopicSettings />
+
+      {dbMb !== null && (
+        <section>
+          <h1 className="mb-1 text-xl font-semibold">Espace de la base</h1>
+          <p className="mb-2 text-sm text-neutral-500">
+            {dbMb} Mo utilisés sur 500 Mo gratuits. Les news et leur texte complet sont gardés 90 jours,
+            les « Intéressant » et les dates clés pour toujours.
+          </p>
+          <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-neutral-800" aria-hidden="true">
+            <div className={`h-full ${dbMb > 400 ? "bg-rose-400" : "bg-amber-400"}`} style={{ width: `${Math.min(100, (dbMb / 500) * 100)}%` }} />
+          </div>
+          {dbMb > 400 && <p className="mt-2 text-sm text-rose-300">La base approche de la limite gratuite : il faudra réduire la durée de conservation du texte.</p>}
+        </section>
+      )}
 
       <section>
         <h1 className="mb-1 text-xl font-semibold">Catégories</h1>

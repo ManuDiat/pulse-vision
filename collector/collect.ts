@@ -67,20 +67,24 @@ const feedHtml = new Map<string, string>();
 // Texte complet : au plus TEXT_LIMIT articles par collecte, dans un temps borné, les plus récents d'abord.
 // Les articles non traités le seront à la collecte suivante (jusqu'à 72 h après leur détection).
 const TEXT_LIMIT = 150;
-const TEXT_BUDGET_MS = 4 * 60_000;
+const TEXT_BUDGET_MS = 3 * 60_000;
+/** Si la collecte a déjà pris ce temps, on remet le texte complet à la suivante (job limité à 10 min) */
+const TEXT_SKIP_AFTER_MS = 5 * 60_000;
 const TEXT_CONCURRENCY = 6;
 
-async function fillTexts(): Promise<Record<string, number>> {
+async function fillTexts(startedAt: number): Promise<Record<string, number>> {
+  if (Date.now() - startedAt > TEXT_SKIP_AFTER_MS) return { reporte: 1 };
+  // Jamais tentés, ou en erreur depuis plus d'une heure (une seule nouvelle tentative)
   const todo = must(
     await supabase
       .from("articles")
-      .select("id, url, url_norm")
-      .is("content_status", null)
+      .select("id, url, url_norm, content_attempts")
+      .or(`content_status.is.null,and(content_status.eq.erreur,content_attempts.lt.2,content_at.lt.${new Date(Date.now() - 3600_000).toISOString()})`)
       .gt("first_seen_at", new Date(Date.now() - 72 * 3600_000).toISOString())
       .order("first_seen_at", { ascending: false })
       .limit(TEXT_LIMIT),
     "articles sans texte",
-  ) as { id: number; url: string; url_norm: string }[];
+  ) as { id: number; url: string; url_norm: string; content_attempts: number }[];
   const stats: Record<string, number> = { ok: 0, flux: 0, page: 0, vide: 0, erreur: 0, ignore: 0, restant: 0 };
   const deadline = Date.now() + TEXT_BUDGET_MS;
   let next = 0;
@@ -91,16 +95,23 @@ async function fillTexts(): Promise<Record<string, number>> {
         return;
       }
       const a = todo[next++];
-      const html = feedHtml.get(a.url_norm);
-      const r = await articleText(a.url, html ? htmlToText(html) : null);
-      const patch =
-        r.status === "ok"
-          ? { content: r.text, content_source: r.source, content_status: "ok", content_at: new Date().toISOString() }
-          : { content_status: r.status, content_at: new Date().toISOString() };
-      const { error } = await supabase.from("articles").update(patch).eq("id", a.id);
-      if (error) throw new Error(`texte de l'article ${a.id} : ${error.message}`);
-      stats[r.status]++;
-      if (r.status === "ok") stats[r.source]++;
+      try {
+        const html = feedHtml.get(a.url_norm);
+        const r = await articleText(a.url, html ? htmlToText(html) : null);
+        const base = { content_at: new Date().toISOString(), content_attempts: a.content_attempts + 1 };
+        const patch =
+          r.status === "ok"
+            ? { ...base, content: r.text, content_source: r.source, content_status: "ok" }
+            : { ...base, content_status: r.status };
+        const { error } = await supabase.from("articles").update(patch).eq("id", a.id);
+        if (error) throw new Error(error.message);
+        stats[r.status]++;
+        if (r.status === "ok") stats[r.source]++;
+      } catch (e) {
+        // Un article qui échoue n'arrête pas les autres
+        stats.erreur++;
+        console.warn(`Texte de l'article ${a.id} : ${e instanceof Error ? e.message : e}`);
+      }
     }
   };
   await Promise.all(Array.from({ length: TEXT_CONCURRENCY }, worker));
@@ -196,6 +207,7 @@ async function processSource(
 
 async function main() {
   const started = new Date().toISOString();
+  const startedAt = Date.now();
   const sources = must(
     await supabase.from("sources").select("*").eq("active", true).order("id"),
     "lecture des sources",
@@ -272,7 +284,7 @@ async function main() {
   // Texte complet des nouveaux articles (non bloquant : une erreur n'arrête pas la collecte)
   let texts: Record<string, number> | string = {};
   try {
-    texts = await fillTexts();
+    texts = await fillTexts(startedAt);
     console.log(`Texte complet : ${JSON.stringify(texts)}`);
   } catch (e) {
     texts = e instanceof Error ? e.message : String(e);

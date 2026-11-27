@@ -3,36 +3,44 @@
 -- du contenu principal). Il sert à la notation et aux résumés, et à la recherche des Archives.
 -- Durée de vie : celle de la news (90 jours), pour toujours si elle est « Intéressant » ou date clé,
 -- puisque le nettoyage garde déjà ces news avec leurs articles.
-alter table articles add column if not exists content text check (length(content) <= 20000);
+alter table articles add column if not exists content text check (length(content) <= 12000);
 alter table articles add column if not exists content_source text check (content_source in ('flux', 'page'));
--- null = pas encore tenté ; ok ; vide (rien d'exploitable) ; erreur ; ignore (vidéo, PDF, dépôt…)
+-- null = pas encore tenté ; ok ; vide (rien d'exploitable) ; erreur (réessayée une fois) ; ignore (vidéo, PDF, dépôt…)
 alter table articles add column if not exists content_status text check (content_status in ('ok', 'vide', 'erreur', 'ignore'));
 alter table articles add column if not exists content_at timestamptz;
-create index if not exists articles_content_todo_idx on articles (first_seen_at desc) where content_status is null;
+alter table articles add column if not exists content_attempts smallint not null default 0;
+create index if not exists articles_content_todo_idx on articles (first_seen_at desc)
+  where content_status is null or content_status = 'erreur';
 
--- Index de recherche du texte complet, au niveau de la news (tous ses articles).
+-- Index de recherche du texte complet, par article (colonne calculée : jamais périmée, aucun trigger).
 -- Configuration « simple » : sans racinisation, valable pour le français comme pour l'anglais.
-alter table clusters add column if not exists search_body tsvector;
-create index if not exists clusters_search_body_idx on clusters using gin (search_body);
+alter table articles add column if not exists search_body tsvector
+  generated always as (to_tsvector('simple', left(coalesce(content, ''), 8000))) stored;
+create index if not exists articles_search_body_idx on articles using gin (search_body);
 
-create or replace function _refresh_search_body() returns trigger
-language plpgsql
+-- News dont un article contient les mots cherchés (utilisé par la recherche des Archives)
+create or replace function search_body_clusters(p_query text, p_limit int default 1000)
+returns setof bigint
+language sql stable
 security definer
 set search_path = public
 as $$
-begin
-  update clusters c
-  set search_body = (
-    select to_tsvector('simple', left(string_agg(a.content, ' ' order by a.id), 30000))
-    from articles a where a.cluster_id = c.id and a.content is not null)
-  where c.id = new.cluster_id;
-  return null;
-end;
+  select distinct a.cluster_id from articles a
+  where length(trim(coalesce(p_query, ''))) between 2 and 80
+    and a.search_body @@ websearch_to_tsquery('simple', p_query)
+  limit least(greatest(coalesce(p_limit, 1000), 1), 2000)
 $$;
-drop trigger if exists articles_search_body on articles;
-create trigger articles_search_body after insert or update of content, cluster_id on articles
-  for each row when (new.content is not null) execute function _refresh_search_body();
-revoke execute on function _refresh_search_body() from public, anon, authenticated;
+revoke execute on function search_body_clusters(text, int) from public, anon, authenticated;
+grant execute on function search_body_clusters(text, int) to service_role;
+
+-- Taille de la base, affichée dans les Réglages (quota gratuit de 500 Mo)
+create or replace function db_size_bytes() returns bigint
+language sql stable
+security definer
+set search_path = public
+as $$ select pg_database_size(current_database()) $$;
+revoke execute on function db_size_bytes() from public, anon, authenticated;
+grant execute on function db_size_bytes() to service_role;
 
 -- La notation reçoit aussi le début du texte complet de chaque article.
 create or replace function scoring_pending(p_token text, p_limit int default 60)
@@ -73,9 +81,10 @@ begin
         select coalesce(jsonb_agg(x), '[]'::jsonb) from (
           select jsonb_build_object(
             'title', a.title, 'url', a.url, 'excerpt', a.excerpt,
-            -- Texte complet raccourci (4000 caractères pour le premier article, 800 pour les reprises)
-            -- pour garder des lots d'une taille raisonnable
-            'content', left(a.content, case when a.id = (select min(a2.id) from articles a2 where a2.cluster_id = c.id) then 4000 else 800 end),
+            -- Texte complet raccourci pour garder des lots d'une taille raisonnable : 3000 caractères
+            -- pour le premier article qui a un texte, 600 pour les autres
+            'content', left(a.content, case when a.id = (select a2.id from articles a2 where a2.cluster_id = c.id and a2.content is not null
+                                                        order by a2.id limit 1) then 3000 else 600 end),
             'sources', (
               select jsonb_agg(jsonb_build_object('name', s.name, 'reliability', s.reliability,
                                                   'points', m.points, 'comments', m.comments))

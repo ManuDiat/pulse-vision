@@ -5,7 +5,11 @@ import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { safeFetch } from "./http";
 
-export const MAX_CHARS = 20_000;
+export const MAX_CHARS = 12_000;
+/** Au-delà, la page est coupée avant l'analyse (mémoire et temps bornés) */
+const MAX_HTML_CHARS = 1_500_000;
+/** Un chapeau de flux plus court n'est pas gardé comme texte */
+const MIN_FALLBACK_CHARS = 300;
 /** En dessous, le texte du flux n'est qu'un chapeau : on va chercher la page. */
 export const MIN_FEED_CHARS = 1500;
 /** En dessous, l'extraction n'a rien trouvé d'utile (page vide, mur payant, consentement). */
@@ -48,7 +52,7 @@ export function shouldSkip(url: string): boolean {
 
 /** Contenu principal d'une page HTML, ou null. */
 export function extractFromHtml(html: string, url: string): string | null {
-  const { document } = parseHTML(html);
+  const { document } = parseHTML(html.length > MAX_HTML_CHARS ? html.slice(0, MAX_HTML_CHARS) : html);
   // Readability a besoin de l'adresse pour résoudre les liens relatifs
   try {
     Object.defineProperty(document, "documentURI", { value: url });
@@ -68,17 +72,19 @@ export type TextResult =
 export async function articleText(url: string, feedText?: string | null): Promise<TextResult> {
   const fromFeed = cleanText(feedText);
   if (fromFeed && fromFeed.length >= MIN_FEED_CHARS) return { status: "ok", text: fromFeed, source: "flux" };
-  if (shouldSkip(url)) return { status: "ignore" };
+  // À défaut de mieux, le début donné par le flux, s'il dit quelque chose
+  const fallback: TextResult | null =
+    fromFeed && fromFeed.length >= MIN_FALLBACK_CHARS ? { status: "ok", text: fromFeed, source: "flux" } : null;
+  if (shouldSkip(url)) return fallback ?? { status: "ignore" };
   try {
     const res = await safeFetch(url, { headers: { Accept: "text/html,application/xhtml+xml" } });
     const type = res.headers.get("content-type") ?? "";
-    if (type && !/html|xml/i.test(type)) return { status: "ignore" };
+    if (type && !/text\/html|application\/xhtml\+xml/i.test(type)) return fallback ?? { status: "ignore" };
     const text = extractFromHtml(res.text, url);
-    if (text) return { status: "ok", text, source: "page" };
-    // Le flux avait au moins un début : mieux que rien
-    return fromFeed ? { status: "ok", text: fromFeed, source: "flux" } : { status: "vide" };
+    // Le texte de la page, sauf s'il est plus court que celui du flux (page de blocage, consentement)
+    if (text && (!fallback || text.length >= (fromFeed?.length ?? 0))) return { status: "ok", text, source: "page" };
+    return fallback ?? { status: "vide" };
   } catch (e) {
-    if (fromFeed) return { status: "ok", text: fromFeed, source: "flux" };
-    return { status: "erreur", error: e instanceof Error ? e.message : String(e) };
+    return fallback ?? { status: "erreur", error: e instanceof Error ? e.message : String(e) };
   }
 }
