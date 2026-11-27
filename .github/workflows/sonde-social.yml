@@ -3,9 +3,15 @@ on:
   push:
     branches: [claude/project-thread-hamvv4]
 jobs:
-  sonde:
+  jeton:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Jeton invite X
         run: python3 -u outils/sonde/sonde_x.py
+  comptes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verifier les comptes via FxTwitter
+        run: bash outils/sonde/verif.sh

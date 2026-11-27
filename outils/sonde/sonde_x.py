@@ -21,15 +21,31 @@ def req(url, headers=None, data=None, method=None):
 st, _, html = req("https://x.com/")
 print("page x.com :", st, len(html))
 qids = {}
-scripts = sorted(set(re.findall(r'https://abs\.twimg\.com/[^"\'\s]+?\.js', html)))
-print("scripts trouvés :", len(scripts), [x.split('/')[-1] for x in scripts][:15])
-if not scripts:
-    print("extrait page :", re.sub(r"\s+", " ", html)[:1500])
-scripts.sort(key=lambda x: 0 if "main" in x else 1)
-for s in scripts[:25]:
-    _, _, js = req(s)
-    for qid, name in re.findall(r'queryId:"([^"]+)",operationName:"([^"]+)"', js):
+todo = re.findall(r'https://abs\.twimg\.com/[^"\'\s]+?\.js', html)
+vus = set()
+apis = set()
+while todo and len(vus) < 80:
+    u = todo.pop(0)
+    if u in vus:
+        continue
+    vus.add(u)
+    _, _, js = req(u)
+    for qid, name in re.findall(r'queryId:\s*"([^"]+)",\s*operationName:\s*"([^"]+)"', js):
         qids[name] = qid
+    for qid, name in re.findall(r'"([A-Za-z0-9_-]{20,24})/(UserByScreenName|UserTweets|SearchTimeline|TweetResultByRestId|UserTweetsAndReplies)"', js):
+        qids[name] = qid
+    for a in re.findall(r'["\'`](https?://[a-z.]*(?:x|twitter)\.com/[^"\'`\s]{0,80})', js):
+        apis.add(a)
+    for a in re.findall(r'["\'`](/(?:i/api|graphql|1\.1|2)/[^"\'`\s]{0,80})', js):
+        apis.add(a)
+    d = u.rsplit("/", 1)[0] + "/"
+    for rel in re.findall(r'["\'`]((?:\./|/)?[A-Za-z0-9_./-]+?-[A-Za-z0-9_-]{6,}\.js)["\'`]', js):
+        full = urllib.parse.urljoin(d, rel)
+        if "twimg.com" in full and full not in vus:
+            todo.append(full)
+print("fichiers JS parcourus :", len(vus), sorted(x.split('/')[-1] for x in vus)[:20])
+print("operations trouvées :", len(qids), sorted(qids)[:60])
+print("adresses d'API vues :", sorted(apis)[:60])
 for n in ["UserByScreenName", "UserTweets", "SearchTimeline", "TweetResultByRestId"]:
     print("  queryId", n, "=", qids.get(n))
 
@@ -107,7 +123,7 @@ for c in COMPTES:
 st, hd, body = gql("SearchTimeline", {"rawQuery": "openai lang:en", "count": 20, "querySource": "typed_query", "product": "Latest"})
 print("\nRecherche sans compte :", st, body[:200])
 print(f"\nBILAN comptes OK={ok} KO={ko} ; jeton utilisé {int(time.time()-t0)} s")
-# 3. Durée de vie : réutiliser le jeton après une pause
-time.sleep(120)
-st, hd, body = gql("UserByScreenName", {"screen_name": "OpenAI"})
-print("Même jeton 2 min plus tard :", st, hd.get("x-rate-limit-remaining"))
+if ok:
+    time.sleep(120)
+    st, hd, body = gql("UserByScreenName", {"screen_name": "OpenAI"})
+    print("Même jeton 2 min plus tard :", st, hd.get("x-rate-limit-remaining"))
