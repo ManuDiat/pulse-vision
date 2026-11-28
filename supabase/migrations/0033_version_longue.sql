@@ -26,6 +26,7 @@ as $$
       or coalesce((select e.editors from public.cluster_editors e where e.cluster_id = c.id), 0) >= 2
     )
 $$;
+revoke execute on function public._long_eligible(public.clusters) from public, anon, authenticated;
 
 -- Lot à rédiger : les plus récentes d'abord, avec le texte complet le plus long de la news
 create or replace function public.long_pending(p_token text, p_limit int default 20)
@@ -39,20 +40,21 @@ begin
   return coalesce((
     select jsonb_agg(jsonb_build_object(
              'id', c.id, 'title_fr', c.title_fr, 'summary_fr', c.summary_fr,
-             'source_title', a.title, 'text', left(a.content, 9000)) order by c.first_at desc)
+             'source_title', c.a_title, 'text', left(c.a_content, 9000)) order by c.first_at desc, c.id desc)
     from (
-      select c.* from public.clusters c
+      -- La news n'entre dans le lot que si un article lisible existe (sinon elle masquerait les suivantes)
+      select c.*, a.title as a_title, a.content as a_content from public.clusters c
+      cross join lateral (
+        select a.title, a.content from public.articles a
+        where a.cluster_id = c.id and a.content_status = 'ok' and length(a.content) >= 800
+        order by length(a.content) desc, a.id limit 1
+      ) a
       where c.long_at is null and c.long_fr is null
         and c.first_at > now() - interval '72 hours'
         and public._long_eligible(c)
-      order by c.first_at desc
+      order by c.first_at desc, c.id desc
       limit least(greatest(coalesce(p_limit, 20), 1), 40)
     ) c
-    cross join lateral (
-      select a.title, a.content from public.articles a
-      where a.cluster_id = c.id and a.content_status = 'ok' and length(a.content) >= 800
-      order by length(a.content) desc limit 1
-    ) a
   ), '[]'::jsonb);
 end;
 $$;
@@ -74,19 +76,23 @@ declare
   v_text text;
 begin
   perform public._check_scorer(p_token);
-  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) > 40 then
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) > 40 then
     raise exception 'p_items : tableau de 40 éléments au plus attendu';
   end if;
   for v_item in select * from jsonb_array_elements(p_items) loop
-    if jsonb_typeof(v_item -> 'id') <> 'number' then
+    if jsonb_typeof(v_item) <> 'object' or coalesce(jsonb_typeof(v_item -> 'id'), '') <> 'number' then
       raise exception 'id manquant';
+    end if;
+    if not (v_item ? 'text') or jsonb_typeof(v_item -> 'text') not in ('string', 'null') then
+      raise exception 'texte de la news % : chaîne ou null explicite attendu', v_item ->> 'id';
     end if;
     v_text := nullif(btrim(v_item ->> 'text'), '');
     if v_text is not null and length(v_text) not between 600 and 6000 then
       raise exception 'texte de la news % : 600 à 6000 caractères attendus', v_item ->> 'id';
     end if;
     update public.clusters c set long_fr = v_text, long_at = now()
-    where c.id = (v_item ->> 'id')::bigint and c.long_at is null and public._long_eligible(c);
+    where c.id = (v_item ->> 'id')::bigint and c.long_at is null and c.long_fr is null
+      and c.first_at > now() - interval '72 hours' and public._long_eligible(c);
     if found then
       if v_text is null then v_skipped := v_skipped + 1; else v_written := v_written + 1; end if;
     end if;

@@ -149,7 +149,7 @@ export function CardText(props: Props) {
             type="button"
             onClick={() => setLong(!long)}
             aria-expanded={long}
-            aria-controls={longId}
+            aria-controls={long ? longId : undefined}
             className="mt-1 inline-flex min-h-9 w-fit items-center gap-1 text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
           >
             {long ? "Fermer la version longue" : `Lire la version longue en français (${longMinutes} min)`}

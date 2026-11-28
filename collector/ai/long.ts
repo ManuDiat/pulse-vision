@@ -39,12 +39,15 @@ async function apply(resultsFile: string, pendingFile: string, token: string) {
     if (!Number.isInteger(o.id) || !pending.has(o.id as number)) errors.push(`élément ${i} : id ${String(o.id)} absent du lot`);
     else if (seen.has(o.id as number)) errors.push(`élément ${i} : id ${String(o.id)} en double`);
     else seen.add(o.id as number);
+    if (!("text" in o)) errors.push(`élément ${i} : clé text manquante (mettre null s'il n'y a rien à écrire)`);
+    else if (o.text !== null && typeof o.text !== "string") errors.push(`élément ${i} : text doit être une chaîne ou null`);
+    else if (typeof o.text === "string" && !o.text.trim()) errors.push(`élément ${i} : text vide (mettre null)`);
     const text = typeof o.text === "string" ? o.text.trim() : null;
-    if (o.text != null && typeof o.text !== "string") errors.push(`élément ${i} : text doit être une chaîne ou null`);
     if (text && (text.length < MIN || text.length > MAX)) errors.push(`élément ${i} : ${text.length} caractères (${MIN} à ${MAX} attendus)`);
     return { id: o.id, text: text || null };
   });
   if (errors.length) throw new Error("Versions longues refusées :\n" + errors.join("\n"));
+  if (items.length > 40) throw new Error("40 versions longues au plus par envoi.");
   if (!items.length) return console.log("Rien à envoyer.");
   const res = must(await publicDb().rpc("long_apply", { p_token: token, p_items: items }), "enregistrement des versions longues") as { written: number; skipped: number };
   console.log(`${res.written} versions longues enregistrées, ${res.skipped} news sans texte utile.`);
