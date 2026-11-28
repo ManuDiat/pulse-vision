@@ -109,9 +109,10 @@ export function CardText(props: Props) {
         {switcher && <div className="hidden sm:block">{switcher}</div>}
       </div>
       {(meta || switcher) && (
-        <div className="mt-2 flex items-center justify-between gap-3">
+        <div className="mt-2 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
           <div className="min-w-0">{meta}</div>
-          {switcher && <div className="sm:hidden">{switcher}</div>}
+          {/* Sur téléphone, VO | FR a sa propre rangée sous le titre, pour ne pas chevaucher la ligne d'infos */}
+          {switcher && <div className="order-first sm:hidden">{switcher}</div>}
         </div>
       )}
       {preview && (
