@@ -4,7 +4,9 @@ name: Vérif sources étrangères
 on:
   push:
     branches: [claude/project-thread-0ozfo4]
-    paths: ["outils/verif-etrangeres/**", ".github/workflows/verif-etrangeres.yml"]
+    paths: ["outils/verif-etrangeres/*.mjs", "outils/verif-etrangeres/candidats-*.csv", ".github/workflows/verif-etrangeres.yml"]
+permissions:
+  contents: write
 jobs:
   verif:
     runs-on: ubuntu-latest
@@ -14,5 +16,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: node outils/verif-etrangeres/verif.mjs
-      - uses: actions/upload-artifact@v4
-        with: { name: verif-etrangeres, path: outils/verif-etrangeres/*-verifies.csv }
+      - name: Ranger les résultats sur la branche
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add outils/verif-etrangeres/*-verifies.csv
+          git commit -m "Résultats de la vérif des sources étrangères" || exit 0
+          git push

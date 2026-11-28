@@ -1,4 +1,90 @@
 pays,nom,type,flux_url
+JP,ITmedia AI+,IA spécialisée,https://rss.itmedia.co.jp/rss/2.0/aiplus.xml
+JP,ITmedia NEWS,Tech,https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml
+JP,@IT,Tech pro,https://rss.itmedia.co.jp/rss/2.0/ait.xml
+JP,Ledge.ai,IA spécialisée,https://ledge.ai/feed/
+JP,AINOW,IA spécialisée,https://ainow.ai/feed/
+JP,Robot Start,Robotique,https://robotstart.info/feed
+JP,GIGAZINE,Tech,https://gigazine.net/news/rss_2.0/
+JP,Publickey,Tech pro,https://www.publickey1.jp/atom.xml
+JP,Impress Watch,Tech,https://www.watch.impress.co.jp/data/rss/1.0/ipw/feed.rdf
+JP,ASCII.jp,Tech,https://ascii.jp/rss.xml
+JP,Gizmodo Japan,Tech,https://www.gizmodo.jp/index.xml
+JP,Nikkei xTECH,Tech pro,https://xtech.nikkei.com/rss/index.rdf
+JP,Hatena IT populaire,Communauté,https://b.hatena.ne.jp/hotentry/it.rss
+JP,Zenn IA,Communauté,https://zenn.dev/topics/ai/feed
+JP,Zenn LLM,Communauté,https://zenn.dev/topics/llm/feed
+JP,Qiita IA,Communauté,https://qiita.com/tags/ai/feed
+JP,Preferred Networks blog,Labo,https://tech.preferred.jp/ja/feed/
+JP,Sakana AI,Labo,https://sakana.ai/feed.xml
+JP,MONOist robotique,Robotique,https://rss.itmedia.co.jp/rss/2.0/monoist.xml
+CN,36Kr,Business,https://36kr.com/feed
+CN,机器之心 Jiqizhixin,IA spécialisée,https://www.jiqizhixin.com/rss
+CN,量子位 QbitAI,IA spécialisée,https://www.qbitai.com/feed
+CN,InfoQ Chine,Tech pro,https://www.infoq.cn/feed
+CN,爱范儿 ifanr,Tech,https://www.ifanr.com/feed
+CN,少数派 sspai,Tech,https://sspai.com/feed
+CN,IT之家 ITHome,Tech,https://www.ithome.com/rss/
+CN,雷锋网 Leiphone,IA spécialisée,https://www.leiphone.com/feed
+CN,钛媒体 TMTPost,Business,https://www.tmtpost.com/rss
+CN,虎嗅 Huxiu,Business,https://www.huxiu.com/rss/0.xml
+CN,cnBeta,Tech,https://www.cnbeta.com.tw/backend.php
+CN,V2EX,Communauté,https://www.v2ex.com/index.xml
+CN,Solidot,Tech,https://www.solidot.org/index.rss
+CN,OSChina,Tech pro,https://www.oschina.net/news/rss
+CN,Pandaily (EN),Business,https://pandaily.com/feed/
+CN,TechNode (EN),Business,https://technode.com/feed/
+TW,iThome Taïwan,Tech pro,https://www.ithome.com.tw/rss
+TW,數位時代 Bnext,Business,https://www.bnext.com.tw/rss
+TW,DigiTimes Asia (EN),Business,https://www.digitimes.com/rss/daily.xml
+KR,AI타임스 AI Times,IA spécialisée,https://www.aitimes.com/rss/allArticle.xml
+KR,인공지능신문 AI Times KR,IA spécialisée,https://www.aitimes.kr/rss/allArticle.xml
+KR,로봇신문 Robot Newspaper,Robotique,https://www.irobotnews.com/rss/allArticle.xml
+KR,전자신문 ETNews,Tech,https://rss.etnews.com/Section901.xml
+KR,지디넷코리아 ZDNet Korea,Tech,https://feeds.feedburner.com/zdkorea
+KR,블로터 Bloter,Tech,https://www.bloter.net/rss/allArticle.xml
+KR,더에이아이 The AI,IA spécialisée,https://www.newstheai.com/rss/allArticle.xml
+KR,디지털데일리,Tech,https://www.ddaily.co.kr/rss/allArticle.xml
+KR,GeekNews,Communauté,https://news.hada.io/rss/news
+KR,Korea Herald Tech (EN),Généraliste,https://www.koreaherald.com/rss/020000000000.xml
+DE,heise KI,Tech,https://www.heise.de/rss/heise-Rubrik-KI.rss
+DE,heise online,Tech,https://www.heise.de/rss/heise-atom.xml
+DE,t3n KI,Tech,https://t3n.de/tag/kuenstliche-intelligenz/rss.xml
+DE,t3n,Tech,https://t3n.de/rss.xml
+DE,golem.de,Tech,https://rss.golem.de/rss.php?feed=RSS2.0
+DE,The Decoder DE,IA spécialisée,https://the-decoder.de/feed/
+DE,Spiegel Netzwelt,Généraliste,https://www.spiegel.de/netzwelt/index.rss
+DE,netzpolitik.org,Régulation,https://netzpolitik.org/feed/
+DE,Robotik und Produktion,Robotique,https://www.robotik-produktion.de/feed/
+DE,Handelsblatt Technik,Business,https://www.handelsblatt.com/contentexport/feed/technik
+DE,FAZ Digitec,Généraliste,https://www.faz.net/rss/aktuell/wirtschaft/digitec/
+DE,Computerwoche,Tech pro,https://www.computerwoche.de/feed/
+DE,Mixed.de (VR/IA),IA spécialisée,https://mixed.de/feed/
+DE,Basic Thinking,Tech,https://www.basicthinking.de/blog/feed/
+CH,Netzwoche,Tech pro,https://www.netzwoche.ch/rss.xml
+IN,Analytics India Magazine (EN),IA spécialisée,https://analyticsindiamag.com/feed/
+IN,Inc42 (EN),Business,https://inc42.com/feed/
+IN,YourStory (EN),Business,https://yourstory.com/feed
+IN,MediaNama (EN),Régulation,https://www.medianama.com/feed/
+IN,ET Tech (EN),Business,https://tech.economictimes.indiatimes.com/rss/topstories
+IN,Entrackr (EN),Business,https://entrackr.com/feed/
+ES,Xataka,Tech,https://www.xataka.com/feedburner.xml
+ES,Hipertextual,Tech,https://hipertextual.com/feed
+IT,AI4Business,IA spécialisée,https://www.ai4business.it/feed/
+IT,Wired Italia,Tech,https://www.wired.it/feed/rss
+BR,Tecnoblog,Tech,https://tecnoblog.net/feed/
+BR,Olhar Digital,Tech,https://olhardigital.com.br/feed/
+RU,Habr IA,Communauté,https://habr.com/ru/rss/hubs/artificial_intelligence/articles/
+IL,Geektime,Business,https://www.geektime.co.il/feed/
+NL,Tweakers,Tech,https://feeds.feedburner.com/tweakers/mixed
+JP,Zenn robotique,Communauté,https://zenn.dev/topics/robotics/feed
+CN,V2EX robotique,Communauté,https://www.v2ex.com/feed/robot.xml
+CN,机器人大讲堂 Leaderobot,Robotique,https://www.leaderobot.com/feed
+KR,PyTorchKR,Communauté,https://discuss.pytorch.kr/latest.rss
+DE,Robotics Institute Germany,Labo,https://robotics-institute-germany.de/de/feed/
+VN,VnExpress Sci-Tech,Généraliste,https://vnexpress.net/rss/khoa-hoc-cong-nghe.rss
+VN,GenK,Tech,https://genk.vn/rss/home.rss
+FI,Tekniikka&Talous,Tech pro,https://www.tekniikkatalous.fi/rss.xml
 KR,AI타임스 (GN),IA spécialisée,https://news.google.com/rss/search?q=site%3Aaitimes.com+when%3A3d&hl=ko&gl=KR&ceid=KR:ko
 KR,인공지능신문 (GN),IA spécialisée,https://news.google.com/rss/search?q=site%3Aaitimes.kr+when%3A3d&hl=ko&gl=KR&ceid=KR:ko
 KR,로봇신문 (GN),Robotique,https://news.google.com/rss/search?q=site%3Airobotnews.com+when%3A3d&hl=ko&gl=KR&ceid=KR:ko
