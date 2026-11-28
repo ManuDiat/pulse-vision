@@ -45,6 +45,8 @@ function firstSentence(text: string | null, max = 180): string | null {
 /** Une brève : titre, infos, une phrase, puis scores et avis (toujours, pour pouvoir trier sur place). */
 function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolean; category?: string; full?: boolean; topics: TopicMap }) {
   const d = describe(c);
+  // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
+  if (d.awaitingTranslation) return null;
   return (
     <CardText
       href={d.href}
@@ -53,6 +55,7 @@ function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolea
       titleFr={c.title_fr}
       summaryFr={firstSentence(c.summary_fr, 220)}
       originalIsFrench={d.originalIsFrench}
+      translatedFrom={d.foreignLang}
       why={c.why_fr} longFr={c.long_fr}
       whyMode={full ? "always" : "fr"}
       size="sm"
@@ -281,6 +284,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
                 titleFr={lead.title_fr}
                 summaryFr={lead.summary_fr}
                 originalIsFrench={leadInfo.originalIsFrench}
+                translatedFrom={leadInfo.foreignLang}
                 why={lead.why_fr} longFr={lead.long_fr}
                 whyMode="always"
                 size="lg"

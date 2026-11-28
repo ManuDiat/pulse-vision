@@ -11,7 +11,7 @@ type Mention = {
   points?: number;
   comments?: number;
   first_seen_at?: string;
-  sources: { name: string; reliability: number; kind: string; url?: string } | null;
+  sources: { name: string; reliability: number; kind: string; url?: string; lang?: string | null } | null;
 };
 
 /**
@@ -33,7 +33,7 @@ function outletOf(a: Article, s: NonNullable<Mention["sources"]>): { key: string
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, origin_host, origin_name, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind, url)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
+  "id, title, title_fr, summary_fr, title_en, summary_en, lang, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, origin_host, origin_name, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind, url, lang)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
 
 type XStats = { views: number | null; likes: number; reposts: number; quotes: number; posted_at?: string | null };
 export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; origin_host?: string | null; origin_name?: string | null; mentions: Mention[]; x_posts?: XStats[] };
@@ -43,6 +43,11 @@ export type Cluster = {
   title: string;
   title_fr: string | null;
   summary_fr: string | null;
+  /** Traduction anglaise d'une news venue d'une source en langue étrangère (affichée par défaut) */
+  title_en?: string | null;
+  /** Langue d'origine retenue à la notation (ja, zh, ko, de…), null pour l'anglais et le français */
+  lang?: string | null;
+  summary_en?: string | null;
   why_fr: string | null;
   /** Version longue en français (300 à 500 mots), pour les news qui ont du poids */
   long_fr?: string | null;
@@ -138,7 +143,20 @@ export function describe(c: Cluster) {
   const press = articles.filter((a) => pressReliability(a) >= 0 && a.title?.trim());
   const bestPress = press.reduce<Article | undefined>((best, a) => (!best || pressReliability(a) > pressReliability(best) ? a : best), undefined);
   const main = (!c.x_only && bestPress) || articles[0];
-  const title = main && bestPress && main === bestPress ? main.title : c.title;
+  const original = main && bestPress && main === bestPress ? main.title : c.title;
+  // Source en langue étrangère : on montre la traduction anglaise (bascule vers le français), à défaut le
+  // français seul, jamais le texte d'origine. La langue retenue à la notation fait foi ; avant, celle de la
+  // source la plus fiable de l'article principal (comme la base la calcule).
+  const mainLang =
+    [...(main?.mentions ?? [])]
+      .filter((m) => m.sources && (c.x_only || m.sources.kind !== "x"))
+      .sort((a, b) => b.sources!.reliability - a.sources!.reliability)[0]?.sources?.lang ?? null;
+  const foreignLang = c.lang ?? mainLang;
+  const englishReady = Boolean(foreignLang && c.title_en);
+  const frenchOnly = Boolean(foreignLang && !c.title_en && c.title_fr);
+  /** Source étrangère pas encore traduite : la carte attend la prochaine notation (moins d'une heure) */
+  const awaitingTranslation = Boolean(foreignLang && !c.title_en && !c.title_fr);
+  const title = englishReady ? c.title_en! : frenchOnly ? c.title_fr! : original;
   const bySource = new Map<string, SourceLink>();
   for (const a of articles) {
     for (const m of a.mentions) {
@@ -160,7 +178,11 @@ export function describe(c: Cluster) {
   const firstAt = c.published_at ?? c.first_seen_at;
   const relayed = new Date(c.latest_at).getTime() - new Date(firstAt).getTime() > RELAY_MIN_MS;
   const hot = c.source_count >= 2 && c.popularity >= HOT_POPULARITY && Date.now() - new Date(firstAt).getTime() < HOT_HOURS * 3600_000;
-  const excerpt = cleanExcerpt(main?.excerpt, title) ?? cleanExcerpt(articles.find((a) => cleanExcerpt(a.excerpt, a.title))?.excerpt, title);
+  const excerpt = englishReady
+    ? (c.summary_en ?? null)
+    : frenchOnly
+      ? (c.summary_fr ?? null)
+    : (cleanExcerpt(main?.excerpt, title) ?? cleanExcerpt(articles.find((a) => cleanExcerpt(a.excerpt, a.title))?.excerpt, title));
   const xPosts = xPostsOf(articles);
   const xCount = Math.max(c.x_count ?? 0, xPosts.length);
   const xViews = Math.max(c.x_views ?? 0, xPosts.reduce((t, p) => t + (p.views ?? 0), 0));
@@ -169,7 +191,12 @@ export function describe(c: Cluster) {
     title,
     href: safeHref(main?.url),
     excerpt,
-    originalIsFrench: isFrench(title),
+    // Traduction française seule : affichée comme un texte français, sans bascule
+    originalIsFrench: frenchOnly || (!foreignLang && isFrench(title)),
+    /** Langue d'origine d'une source étrangère (ja, zh, ko, de…), sinon null : drapeau et bascule EN | FR */
+    foreignLang,
+    /** Source étrangère pas encore traduite : ne pas afficher la carte (jamais le texte d'origine) */
+    awaitingTranslation,
     sources: [...sources].sort((x, y) => y.reliability - x.reliability),
     mainSource,
     others,
@@ -490,6 +517,7 @@ export function topicsOf(c: Cluster, map?: TopicMap) {
 
 export function NewsCard({ c, categoryName, isNew, topics }: { c: Cluster; categoryName?: string; isNew?: boolean; topics?: TopicMap }) {
   const d = describe(c);
+  if (d.awaitingTranslation) return null;
   return (
     <article className="border-b border-line py-6">
       <CardText
@@ -499,6 +527,7 @@ export function NewsCard({ c, categoryName, isNew, topics }: { c: Cluster; categ
         titleFr={c.title_fr}
         summaryFr={c.summary_fr}
         originalIsFrench={d.originalIsFrench}
+        translatedFrom={d.foreignLang}
         why={c.why_fr}
         longFr={c.long_fr}
         whyMode="fr"

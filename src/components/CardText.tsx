@@ -1,5 +1,6 @@
 "use client";
 import { useId, useState } from "react";
+import { LangFlag } from "./Flags";
 import { IconExternal, IconLanguage } from "./Icons";
 
 type Props = {
@@ -10,6 +11,12 @@ type Props = {
   summaryFr: string | null;
   /** L'article d'origine est déjà en français : pas de bascule VO / FR */
   originalIsFrench: boolean;
+  /**
+   * Source en langue étrangère (ja, zh, ko, de…) : `title` et `excerpt` sont alors la traduction
+   * anglaise, montrée par défaut ; la bascule devient EN | FR, avec le drapeau de la langue d'origine.
+   * Le texte d'origine n'est jamais affiché.
+   */
+  translatedFrom?: string | null;
   size?: "lg" | "md" | "sm";
   /** Niveau du titre dans la page (h2 sous une rubrique h1, h3 sous un thème…) */
   as?: "h2" | "h3" | "h4";
@@ -41,7 +48,7 @@ function firstSentence(text: string, max = 200): string {
 }
 
 /** Contrôle segmenté VO | FR : deux radios natifs, navigation aux flèches, sélection visible. */
-function LangSwitch({ fr, onChange, label }: { fr: boolean; onChange: (fr: boolean) => void; label: string }) {
+function LangSwitch({ fr, onChange, label, english }: { fr: boolean; onChange: (fr: boolean) => void; label: string; english?: boolean }) {
   const name = useId();
   const seg = (active: boolean) =>
     `inline-flex min-h-9 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-md px-2.5 text-xs font-semibold tracking-wide transition-colors motion-reduce:transition-none ${
@@ -52,7 +59,7 @@ function LangSwitch({ fr, onChange, label }: { fr: boolean; onChange: (fr: boole
       <legend className="sr-only">Langue de lecture : {label}</legend>
       <IconLanguage size={16} className="mx-1.5 text-muted" />
       {[
-        { value: false, short: "VO", long: "Version originale" },
+        english ? { value: false, short: "EN", long: "Traduction anglaise" } : { value: false, short: "VO", long: "Version originale" },
         { value: true, short: "FR", long: "Français" },
       ].map((o) => (
         <label key={o.short} className="relative">
@@ -75,7 +82,8 @@ function LangSwitch({ fr, onChange, label }: { fr: boolean; onChange: (fr: boole
 
 /** Titre, infos et texte d'un sujet, dans la langue d'origine avec bascule vers le français. */
 export function CardText(props: Props) {
-  const { href, title, excerpt, titleFr, summaryFr, originalIsFrench, size = "md", as: H = "h2", why, whyMode = "fr", longFr, compact, meta, children } = props;
+  const { href, title, excerpt, titleFr, summaryFr, originalIsFrench, translatedFrom, size = "md", as: H = "h2", why, whyMode = "fr", longFr, compact, meta, children } =
+    props;
   const [fr, setFr] = useState(false);
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
@@ -88,19 +96,26 @@ export function CardText(props: Props) {
   const shownTitle = showsFrTitle ? titleFr! : title;
   // En VO : l'extrait de la source ; sans extrait (Hacker News, GitHub…), le résumé IA
   const shownText = french ? summaryFr || excerpt : excerpt || summaryFr;
-  const isAiText = Boolean(shownText) && shownText === summaryFr;
-  const textLang = isAiText || originalIsFrench ? "fr" : undefined;
+  const isAiText = Boolean(shownText) && (shownText === summaryFr || Boolean(translatedFrom));
+  const textLang = (french && isAiText) || originalIsFrench ? "fr" : translatedFrom ? "en" : undefined;
   const showWhy = Boolean(why) && (whyMode === "always" || french);
   // Aperçu : la première phrase ; « Lire la suite » ouvre le texte complet et le « Pourquoi ça compte »
   const preview = compact && shownText ? firstSentence(shownText) : shownText;
   const hasMore = Boolean(compact) && ((shownText && preview !== shownText) || showWhy);
   const expanded = !compact || open;
-  const switcher = canSwitch && <LangSwitch fr={fr} onChange={setFr} label={title} />;
+  const flag = translatedFrom ? <LangFlag lang={translatedFrom} /> : null;
+  const switcher =
+    canSwitch || flag ? (
+      <div className="flex items-center gap-2">
+        {flag}
+        {canSwitch && <LangSwitch fr={fr} onChange={setFr} label={title} english={Boolean(translatedFrom)} />}
+      </div>
+    ) : null;
 
   return (
     <div className="flex flex-col">
       <div className="flex items-start justify-between gap-6">
-        <H className={`m-0 min-w-0 font-serif text-pretty ${TITLE[size]}`} lang={showsFrTitle || originalIsFrench ? "fr" : undefined}>
+        <H className={`m-0 min-w-0 font-serif text-pretty ${TITLE[size]}`} lang={showsFrTitle || originalIsFrench ? "fr" : translatedFrom ? "en" : undefined}>
           {href ? (
             <a href={href} target="_blank" rel="noreferrer noopener" className="group/t text-fg decoration-accent/60 underline-offset-4 hover:underline">
               {shownTitle}
@@ -122,7 +137,9 @@ export function CardText(props: Props) {
       )}
       {preview && (
         <p id={textId} className="m-0 mt-3 max-w-prose text-base/7 text-body" lang={textLang}>
-          {isAiText && <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-subtle">Résumé IA</span>}
+          {isAiText && (
+            <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-subtle">Résumé IA</span>
+          )}
           {expanded ? shownText : preview}
         </p>
       )}

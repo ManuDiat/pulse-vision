@@ -89,7 +89,27 @@ async function readCapped(res: Response): Promise<string> {
     }
     chunks.push(value);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return decodeBody(Buffer.concat(chunks), res.headers.get("content-type"));
+}
+
+/**
+ * Décode selon le jeu de caractères annoncé (en-tête HTTP, sinon déclaration XML ou balise meta) :
+ * des flux allemands, japonais ou coréens sont encore en ISO-8859-1, Shift_JIS, EUC-KR… UTF-8 par défaut.
+ */
+export function decodeBody(buf: Buffer, contentType: string | null): string {
+  const head = buf.subarray(0, 1024).toString("latin1");
+  const label =
+    contentType?.match(/charset=["']?([\w.:-]+)/i)?.[1] ??
+    head.match(/<\?xml[^>]*encoding=["']([\w.:-]+)["']/i)?.[1] ??
+    head.match(/<meta[^>]+charset=["']?([\w.:-]+)/i)?.[1];
+  if (label && !/^utf-?8$/i.test(label)) {
+    try {
+      return new TextDecoder(label.toLowerCase()).decode(buf);
+    } catch {
+      // Jeu de caractères inconnu : on garde l'UTF-8
+    }
+  }
+  return buf.toString("utf8");
 }
 
 export type FetchResult = { status: number; text: string; headers: Headers };
