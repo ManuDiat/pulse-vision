@@ -12,6 +12,7 @@ import { TrendsSection } from "@/components/Trends";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { BubbleLegend, BubbleMap, colorOf } from "@/components/BubbleMap";
 import { toBubbles } from "@/lib/bubbles";
+import { viewHref } from "@/lib/viewdata";
 import { BriefRow, MagnitudeBadge, TierTitle } from "@/components/Magnitude";
 import { Suites } from "@/components/Suites";
 import { LIGHT_SELECT, buildTiers, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
@@ -134,7 +135,9 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   const tiers = tiersRes.tiers;
   const error = main.error ?? tiersRes.error;
   const shown = new Set(tiers ? [...tiers.une, ...tiers.pourToi, ...tiers.notables, ...tiers.brief].map((c) => c.id) : []);
-  const bubbles = toBubbles(main.rows, main.names, shown, period === "7j" ? BUBBLES_MAX.week : BUBBLES_MAX.short);
+  const bubbles = toBubbles(main.rows, main.names, shown, period === "7j" ? BUBBLES_MAX.week : BUBBLES_MAX.short, undefined, (id) =>
+    viewHref({ periode: period, theme: theme?.slug }, "loupe", { news: id }),
+  );
   const tMap = topicMap(topicList);
   const topicSlugs = new Map(topicList.map((t) => [String(t.id), t.slug]));
   const gems = (gemsRes.data ?? []) as unknown as Cluster[];
