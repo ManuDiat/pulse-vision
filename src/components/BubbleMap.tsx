@@ -194,14 +194,17 @@ export function BubbleMap({
       const d = r + 7 * textScale + s;
       const sx = x + d * Math.cos(ang);
       const sy = y + d * Math.sin(ang);
-      const lines = wrap(it.title || "Sans titre", 34).slice(0, 3);
-      if (wrap(it.title || "", 34).length > 3) lines[2] = `${lines[2].replace(/[\s,.;:]+$/, "")}…`;
-      const w = Math.max(...lines.map((l) => l.length)) * tipFs * 0.52 + tipFs * 1.4;
+      // Titre entier, coupé en lignes qui tiennent dans la largeur de la carte
+      const perLine = Math.max(12, Math.min(34, Math.floor((W - 8 - tipFs * 1.4) / (tipFs * 0.52))));
+      const lines = wrap(it.title || "Sans titre", perLine);
+      const w = Math.min(W - 8, Math.max(...lines.map((l) => l.length)) * tipFs * 0.52 + tipFs * 1.4);
       const h = lines.length * tipFs * 1.3 + tipFs * 0.9;
       const tx = Math.min(Math.max(4, sx - w / 2), W - w - 4);
-      // Au-dessus du rond si la place le permet, sinon en dessous
-      const above = sy - s - 8 - h >= y0;
-      const ty = above ? sy - s - 8 - h : sy + s + 8;
+      // Du côté qui a le plus de place (au-dessus ou en dessous du rond), toujours dans le cadre visible
+      const roomAbove = sy - s - 8 - y0;
+      const roomBelow = y0 + VH - (sy + s + 8);
+      const wanted = roomAbove >= h || roomAbove >= roomBelow ? sy - s - 8 - h : sy + s + 8;
+      const ty = Math.min(Math.max(y0 + 4, wanted), y0 + VH - h - 4);
       return { key: `${b.key}-${it.id}`, href: it.href, color: c, x: sx, y: sy, r: s, x1: x + r * Math.cos(ang), y1: y + r * Math.sin(ang), tip: { x: tx, y: ty, w, h, lines, fs: tipFs } };
     });
   });
@@ -216,7 +219,7 @@ export function BubbleMap({
             </a>
             {b.items.length > 1 && (
               <ul className="m-0 list-none pl-4">
-                {b.items.slice(1, 1 + SATELLITES_MAX).map((it) => (
+                {b.items.map((it) => (
                   <li key={it.id}>
                     <a href={it.href}>Épisode : {it.title || "Sans titre"}</a>
                   </li>
