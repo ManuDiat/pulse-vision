@@ -2,6 +2,7 @@ import { describe, ago, type Cluster } from "./NewsCard";
 import { MAGNITUDE_LABEL, type Magnitude } from "@/lib/magnitude";
 import type { ReactNode } from "react";
 import { IconChevron } from "./Icons";
+import { Dismissable } from "./Dismissable";
 
 const TONE: Record<Magnitude, { text: string; on: number }> = {
   majeure: { text: "text-accent", on: 3 },
@@ -57,6 +58,7 @@ export function BriefRow({ c, children }: { c: Cluster; children?: ReactNode }) 
   );
   if (children)
     return (
+      <Dismissable clusterId={c.id} className="last:border-b-0">
       <details data-cid={c.id} className="group/brief border-b border-line last:border-b-0">
         <summary className="flex cursor-pointer list-none items-baseline gap-3 py-2.5 [&::-webkit-details-marker]:hidden">
           {label}
@@ -64,6 +66,7 @@ export function BriefRow({ c, children }: { c: Cluster; children?: ReactNode }) 
         </summary>
         <div className="border-t border-line/60 pb-3 [&>article]:border-b-0 [&>article]:pb-3 [&>article]:pt-3">{children}</div>
       </details>
+      </Dismissable>
     );
   return href ? (
     <a href={href} data-cid={c.id} target="_blank" rel="noopener noreferrer" className="group flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">
