@@ -106,15 +106,19 @@ type SourceLink = { name: string; url: string; reliability: number; discussion: 
 
 /**
  * Ce qu'on affiche d'un sujet, partagé entre le fil et le Briefing.
- * L'article principal est le premier enregistré : il fournit le lien, la source principale,
+ * L'article principal est celui de la rédaction la plus fiable (sinon le premier enregistré) : il fournit le lien, la source principale,
  * l'extrait et la langue d'origine.
  */
 export function describe(c: Cluster) {
   const articles = [...c.articles].sort((a, b) => a.id - b.id);
-  // Une news faite d'un post X puis d'articles : l'article de presse sert de lien et de titre d'origine
-  const isPress = (a: Article) => a.mentions.some((m) => m.sources && m.sources.kind !== "x");
-  const main = (!c.x_only && articles.find(isPress)) || articles[0];
-  const title = main && main !== articles[0] ? main.title : c.title;
+  // Dès qu'il y a de la presse, le titre et le lien viennent de l'article de la rédaction la plus fiable
+  // (le plus ancien à fiabilité égale), jamais d'un post X
+  const pressReliability = (a: Article) =>
+    Math.max(-1, ...a.mentions.filter((m) => m.sources && m.sources.kind !== "x").map((m) => m.sources!.reliability));
+  const press = articles.filter((a) => pressReliability(a) >= 0 && a.title?.trim());
+  const bestPress = press.reduce<Article | undefined>((best, a) => (!best || pressReliability(a) > pressReliability(best) ? a : best), undefined);
+  const main = (!c.x_only && bestPress) || articles[0];
+  const title = main && bestPress && main === bestPress ? main.title : c.title;
   const bySource = new Map<string, SourceLink>();
   for (const a of articles) {
     for (const m of a.mentions) {
