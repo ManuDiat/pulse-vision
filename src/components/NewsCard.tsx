@@ -257,16 +257,18 @@ function timelineOf(c: Cluster, d: Info): TimelineEvent[] {
       // Une discussion (Hacker News, Reddit) date du moment où on l'a vue, pas de l'article qu'elle commente
       const published = isDiscussion ? null : a.published_at;
       const at = published ?? m.first_seen_at ?? c.first_seen_at;
-      const prev = bySource.get(s.name);
+      // Un fil de discussion par lien (plusieurs fils d'un même site restent distincts) ; un article par source
+      const key = isDiscussion ? `d-${m.discussion_url ?? s.name}` : `s-${s.name}`;
+      const prev = bySource.get(key);
       if (prev && new Date(prev.at) <= new Date(at)) continue;
       const stats = [m.points ? plural(m.points, "point", "points") : null, m.comments ? plural(m.comments, "commentaire", "commentaires") : null].filter(Boolean).join(" · ");
-      bySource.set(s.name, {
-        key: `s-${s.name}`,
+      bySource.set(key, {
+        key,
         at,
         seen: !isDiscussion && !published,
         kind: isDiscussion ? "discussion" : "article",
         label: isDiscussion ? `Discussion sur ${s.name}` : s.name,
-        url: safeHref(isDiscussion ? (m.discussion_url ?? a.url) : a.url),
+        url: safeHref(isDiscussion ? m.discussion_url : a.url),
         reliability: isDiscussion ? 0 : s.reliability,
         detail: stats || null,
         discussion: isDiscussion ? undefined : safeHref(m.discussion_url),
@@ -298,10 +300,14 @@ function timelineOf(c: Cluster, d: Info): TimelineEvent[] {
 function Reliability({ value }: { value: number }) {
   if (!value) return null;
   return (
-    <span className="inline-flex gap-0.5 align-middle" role="img" tabIndex={0} title={`Fiabilité : ${RELIABILITY[value]}`} aria-label={`Fiabilité : ${RELIABILITY[value]}`}>
+    <span className="group/rel relative inline-flex gap-0.5 rounded-sm align-middle" role="img" tabIndex={0} aria-label={`Fiabilité : ${RELIABILITY[value]}`}>
       {[1, 2, 3, 4, 5].map((i) => (
         <span key={i} className={`h-2.5 w-1 rounded-[1px] ${i <= value ? "bg-subtle" : "bg-line-strong"}`} />
       ))}
+      {/* Libellé visible au survol et au focus clavier (un title ne s'affiche pas au clavier) */}
+      <span aria-hidden className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-line-strong bg-raised px-2 py-1 text-xs text-fg group-hover/rel:block group-focus-visible/rel:block">
+        Fiabilité : {RELIABILITY[value]}
+      </span>
     </span>
   );
 }
@@ -367,9 +373,13 @@ export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <Icon size={14} className="shrink-0 text-subtle" />
-                    <a href={e.url} target="_blank" rel="noreferrer noopener" className="text-fg underline-offset-4 hover:underline">
-                      {e.label}
-                    </a>
+                    {e.url ? (
+                      <a href={e.url} target="_blank" rel="noreferrer noopener" className="text-fg underline-offset-4 hover:underline">
+                        {e.label}
+                      </a>
+                    ) : (
+                      <span className="text-fg">{e.label}</span>
+                    )}
                     <Reliability value={e.reliability} />
                     {e.discussion && (
                       <a href={e.discussion} target="_blank" rel="noreferrer noopener" className="text-xs text-muted underline-offset-4 hover:text-fg hover:underline">
