@@ -17,6 +17,7 @@ import {
   QuartiersView,
   type ViewProps,
 } from "@/components/Views";
+import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 
 export const dynamic = "force-dynamic";
 
@@ -32,9 +33,17 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   flash: FlashView,
   bruit: BruitView,
   pile: PileView,
+  silence: SilenceView,
+  durees: DureesView,
+  intervalles: IntervallesView,
+  anneaux: AnneauxView,
+  horloge: HorlogeView,
+  nuit: NuitView,
+  "demi-vie": DemiVieView,
+  heures: HeuresView,
 };
 const DEFAULT_PERIOD: ViewPeriod = "24h";
-const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", C: "Idée de Claude" };
+const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", "3": "Galerie 3", C: "Idée de Claude" };
 
 type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
