@@ -22,6 +22,7 @@ import { ArchipelView, CalendrierView, DiptyqueView, EchosView, MetroView, Mosai
 import { AppartenancesView, AvantCoureursView, CheminView, CotoieView, DossiersLiesView, GrapheActeursView, MemoireActeurView, PasserellesView, PeriodiqueView, RelaisView, SkylineView, ToileView, VoisinagesView } from "@/components/ViewsLinks";
 import { AccordView, CouvertureView, CroiseesView, CurseurView, DeuxPeriodesView, EssaiSujetView, ExempleView, FocusView, GoutsView, MixageView, OutilsView, RetraitView, SensibleView, SuspensView } from "@/components/ViewsYou";
 import { BandeauContexteView, BourseView, DefilantView, EprouvettesView, EtagereView, FeuxView, IndexPouceView, MeteoView, NotificationView, SousPressionView, StoriesView, UneMainView, WidgetView } from "@/components/ViewsPhone";
+import { CarteJourView, CarteMentaleView, IntegrationsView, KiosqueView } from "@/components/ViewsShow";
 import { EnChiffresView, FacettesView, FilContinuView, LectureLongueView, ParDateView, PhrasesView } from "@/components/ViewsNav";
 import { AvisDossierView, EnvahissantsView, ExAequoView, FraicheurView } from "@/components/ViewsTri";
 import { CoteACoteView, DoublonsView, JournalView, LanceursView, MasquesView, RattachesView, ThermometreView, TweetNewsView, VoixOfficiellesView } from "@/components/ViewsX";
@@ -158,6 +159,10 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   phrases: PhrasesView,
   "lecture-longue": LectureLongueView,
   "en-chiffres": EnChiffresView,
+  kiosque: KiosqueView,
+  "carte-jour": CarteJourView,
+  "carte-mentale": CarteMentaleView,
+  integrations: IntegrationsView,
   consequence: ConsequenceView,
   archipel: ArchipelView,
   metro: MetroView,

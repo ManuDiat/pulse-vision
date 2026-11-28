@@ -138,7 +138,7 @@ const MARKETS = [...new Set(PRODUCTS.map(([, m]) => m))].map((m) => ({ slug: slu
  * ne compte pas pour « Claude ») ; une autre mention autonome du nom court compte toujours. Mémorisé par titre.
  */
 const HITS = new Map<string, typeof ITEMS>();
-const productHits = (s: string) => {
+export const productHits = (s: string) => {
   const cached = HITS.get(s);
   if (cached) return cached;
   const spans = ITEMS.flatMap((p) => [...s.matchAll(p.all)].map((m) => ({ p, a: m.index ?? 0, b: (m.index ?? 0) + m[0].length })));
