@@ -24,6 +24,7 @@ export const FAMILIES = [
   { key: "toi", name: "Toi et explorer" },
   { key: "objets", name: "Téléphone et objets" },
   { key: "mots", name: "Mots et lecture" },
+  { key: "sources", name: "Les sources" },
   { key: "controle", name: "Contrôle de l'algo" },
 ] as const;
 export type Family = (typeof FAMILIES)[number]["key"];
@@ -35,6 +36,7 @@ const FAMILY_OF: Record<string, Family> = {
   accord: "toi", suspens: "toi", exemple: "toi", gouts: "toi", retrait: "toi", croisees: "toi", couverture: "toi", sensible: "toi", curseur: "toi", "deux-periodes": "toi", "essai-sujet": "toi", focus: "toi", outils: "toi", mixage: "toi",
   "index-pouce": "objets", "bandeau-contexte": "objets", "sous-pression": "objets", widget: "objets", stories: "objets", "une-main": "objets", defilant: "objets", notification: "objets", etagere: "objets", eprouvettes: "objets", meteo: "objets", bourse: "objets", feux: "objets", skyline: "objets", periodique: "objets",
   chiffres: "mots", concordance: "mots", expressions: "mots", citations: "mots", lexique: "mots", marge: "mots", incipits: "mots", sigles: "mots", bristol: "mots", orphelines: "controle", consequence: "comparer", index: "mots",
+  duels: "sources", ticket: "sources", binomes: "sources", "tableau-sources": "sources", premiers: "sources", suiveurs: "sources", "sans-elle": "sources", "carte-source": "sources", endormies: "sources", exclusivites: "sources", horaires: "sources", "mur-sources": "sources", "source-sujet": "sources",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
@@ -142,6 +144,19 @@ export const VIEWS: ViewDef[] = [
   { slug: "bristol", name: "Fiche bristol", question: "Qui, quoi, quand, combien, en un coup d'œil ?", from: "3", ready: true },
   { slug: "orphelines", name: "Étiquettes orphelines", question: "Quel sujet paraît vide alors qu'un titre en parle ?", from: "3", ready: true },
   { slug: "consequence", name: "Échelle de conséquence", question: "Qu'est-ce qui change vraiment quelque chose ?", from: "3", ready: true },
+  { slug: "duels", name: "Duels de vitesse", question: "Entre deux rédactions, qui publie en premier ?", from: "4", ready: true },
+  { slug: "ticket", name: "Ticket de retard", question: "Combien de temps après la première, et avant d'entrer dans Pulse ?", from: "4", ready: true },
+  { slug: "binomes", name: "Binômes complémentaires", question: "Ce que deux rédactions couvrent seules ou ensemble ?", from: "4", ready: true },
+  { slug: "tableau-sources", name: "Tableau de bord des sources", question: "Que pèse chaque rédaction ?", from: "4", ready: true },
+  { slug: "premiers", name: "Premiers sur l'info", question: "Qui publie en premier sur les grosses news ?", from: "4", ready: true },
+  { slug: "suiveurs", name: "Suiveurs", question: "Qui suit vite, qui suit tard ?", from: "4", ready: true },
+  { slug: "sans-elle", name: "Ce que je perds sans elle", question: "Quelles news n'arrivent que par cette rédaction ?", from: "4", ready: true },
+  { slug: "carte-source", name: "Carte de visite d'une source", question: "Qui est cette rédaction, en un coup d'œil ?", from: "4", ready: true },
+  { slug: "endormies", name: "Sources endormies", question: "Quelles sources n'apportent plus rien, et pourquoi ?", from: "4", ready: true },
+  { slug: "exclusivites", name: "Exclusivités devenues majeures", question: "Quels scoops sont devenus des affaires majeures ?", from: "4", ready: true },
+  { slug: "horaires", name: "Horaires des sources", question: "À quelle heure publie chaque rédaction ?", from: "4", ready: true },
+  { slug: "mur-sources", name: "Mur des sources", question: "Quelles sources ont apporté le plus ?", from: "4", ready: true },
+  { slug: "source-sujet", name: "Source par sujet", question: "Quelle rédaction couvre mes sujets suivis ?", from: "4", ready: true },
   { slug: "depuis", name: "Depuis mon passage", question: "Qu'ai-je manqué sur les affaires que je connais ?", from: "2", ready: false, needs: "l'heure de chaque lecture" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "accelerations", name: "Accélérations", question: "Quelle affaire prend ou perd de la vitesse ?", from: "2", ready: false, needs: "l'heure de chaque reprise" },
