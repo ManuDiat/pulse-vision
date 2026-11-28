@@ -115,3 +115,22 @@ export async function buildTiers(supabase: SupabaseClient, rows: Ranked[], lim: 
   const mag = new Map(rows.map((c) => [c.id, c.m]));
   return { tiers: { une: get(une), pourToi: get(pourToi), notables: get(notables), brief: get(briefIds), briefTotal: rest.length, mag }, error: null };
 }
+
+/**
+ * Lit toutes les lignes d'une requête par pages de 1000 (plafond de lignes de Supabase),
+ * dans un ordre stable fourni par l'appelant, jusqu'à `max` lignes.
+ */
+export async function fetchPaged<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>,
+  max = 6000,
+  size = 1000,
+): Promise<{ data: T[]; error: { message: string } | null }> {
+  const out: T[] = [];
+  for (let from = 0; from < max; from += size) {
+    const { data, error } = await page(from, Math.min(from + size, max) - 1);
+    if (error) return { data: out, error };
+    out.push(...((data ?? []) as T[]));
+    if (!data || data.length < size) break;
+  }
+  return { data: out, error: null };
+}

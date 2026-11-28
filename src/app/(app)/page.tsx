@@ -12,7 +12,7 @@ import { TrendsSection } from "@/components/Trends";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { BubbleLegend, BubbleMap, colorOf, type Bubble } from "@/components/BubbleMap";
 import { BriefRow, MagnitudeBadge, TierTitle } from "@/components/Magnitude";
-import { LIGHT_SELECT, buildTiers, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
+import { LIGHT_SELECT, buildTiers, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 import type { Magnitude } from "@/lib/magnitude";
 
 export const dynamic = "force-dynamic";
@@ -63,25 +63,32 @@ function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolea
   );
 }
 
-type Params = { periode?: string; theme?: string };
+type Params = { periode?: string | string[]; theme?: string | string[] };
+const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
 /** Un rond par dossier présent dans la période, sinon par news seule */
-function toBubbles(rows: Ranked[], dossierNames: Map<number, string>, max: number): Bubble[] {
+function toBubbles(rows: Ranked[], dossierNames: Map<number, string>, shown: Set<number>, max: number): Bubble[] {
   const groups = new Map<string, Ranked[]>();
   for (const r of rows) {
-    const key = r.dossier_id != null && dossierNames.has(r.dossier_id) ? `d${r.dossier_id}` : `n${r.id}`;
-    groups.set(key, [...(groups.get(key) ?? []), r]);
+    const key = r.dossier_id != null ? `d${r.dossier_id}` : `n${r.id}`;
+    const g = groups.get(key);
+    if (g) g.push(r);
+    else groups.set(key, [r]);
   }
   const all = [...groups.entries()].map(([key, items]) => {
     const sorted = [...items].sort((a, b) => RANK[b.m] - RANK[a.m] || b.weight - a.weight || b.forMe - a.forMe);
     const top = sorted[0];
     return {
       key,
-      name: key.startsWith("d") ? dossierNames.get(top.dossier_id!)! : top.title_fr ?? "",
+      name: (key.startsWith("d") && dossierNames.get(top.dossier_id!)) || sorted.find((i) => i.title_fr?.trim())?.title_fr || "Sans titre",
       category: top.category,
       magnitude: top.m,
       weight: top.weight,
-      href: `#n-${top.id}`,
+      // Vers un épisode affiché dans la liste, sinon vers « En bref »
+      href: (() => {
+        const target = sorted.find((i) => shown.has(i.id));
+        return target ? `#n-${target.id}` : "#bref";
+      })(),
       editors: Math.max(...sorted.map((i) => i.editors)),
       items: sorted.map((i) => ({ id: i.id, title: i.title_fr ?? "", weight: i.weight, editors: i.editors })),
       forMe: top.forMe,
@@ -92,12 +99,13 @@ function toBubbles(rows: Ranked[], dossierNames: Map<number, string>, max: numbe
     RANK[b.magnitude] - RANK[a.magnitude] || b.weight + b.items.length * 0.3 - (a.weight + a.items.length * 0.3) || b.forMe - a.forMe;
   const strong = all.filter((b) => b.magnitude !== "mineure").sort(order);
   const filler = all.filter((b) => b.magnitude === "mineure").sort((a, b) => b.forMe - a.forMe);
-  return [...strong, ...filler.slice(0, Math.max(0, 6 - strong.length))].slice(0, max).filter((b) => b.name);
+  return [...strong, ...filler.slice(0, Math.max(0, 6 - strong.length))].slice(0, max);
 }
 
 export default async function Briefing({ searchParams }: { searchParams: Promise<Params> }) {
   const p = await searchParams;
-  const period: Period = p.periode && Object.hasOwn(PERIODS, p.periode) ? (p.periode as Period) : DEFAULT_PERIOD;
+  const asked = one(p.periode);
+  const period: Period = asked && Object.hasOwn(PERIODS, asked) ? (asked as Period) : DEFAULT_PERIOD;
   const [periodLabel, hours] = PERIODS[period];
   const supabase = db();
   const jar = await cookies();
@@ -106,7 +114,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
 
   const { data: categories } = await supabase.from("categories").select("slug, name").eq("active", true).order("position");
   const cats = (categories ?? []) as { slug: string; name: string }[];
-  const theme = cats.find((c) => c.slug === p.theme) ?? null;
+  const theme = cats.find((c) => c.slug === one(p.theme)) ?? null;
   const catName = new Map(cats.map((c) => [c.slug, c.name]));
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -119,20 +127,23 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   };
 
   const loadMain = async () => {
-    const { data, error } = await inWindow(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
-      .eq("x_only", false)
-      .order("first_at", { ascending: false })
-      .limit(3000);
+    const { data: light, error } = await fetchPaged<LightRow & { kind: string | null; scored_at: string | null }>((from, to) =>
+      inWindow(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
+        .eq("x_only", false)
+        .order("first_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    );
     if (error) return { error, rows: [] as Ranked[], pending: 0, total: 0, names: new Map<number, string>() };
-    const light = (data ?? []) as unknown as (LightRow & { kind: string | null; scored_at: string | null })[];
     // Les dépôts de code bruts restent dans le fil ; les news pas encore notées attendent leur résumé
     const usable = light.filter((c) => c.scored_at && c.kind !== "depot");
     const ranked = await rankRows(supabase, usable);
     if (ranked.error) return { error: ranked.error, rows: [] as Ranked[], pending: 0, total: 0, names: new Map<number, string>() };
     const dossierIds = [...new Set(usable.map((c) => c.dossier_id).filter((d): d is number => d != null))];
     const names = new Map<number, string>();
-    if (dossierIds.length) {
-      const { data: ds } = await supabase.from("dossiers").select("id, title_fr").in("id", dossierIds.slice(0, 300));
+    // Un nom manquant n'empêche pas de grouper : on prend alors le titre de l'épisode principal
+    for (const part of chunks(dossierIds)) {
+      const { data: ds } = await supabase.from("dossiers").select("id, title_fr").in("id", part);
       for (const d of (ds ?? []) as { id: number; title_fr: string }[]) names.set(d.id, d.title_fr);
     }
     return { error: null, rows: ranked.rows, pending: light.filter((c) => !c.scored_at).length, total: light.length, names };
@@ -154,7 +165,8 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   const tiersRes = main.error ? { tiers: null, error: main.error } : await buildTiers(supabase, main.rows, TIER_LIMITS);
   const tiers = tiersRes.tiers;
   const error = main.error ?? tiersRes.error;
-  const bubbles = toBubbles(main.rows, main.names, period === "7j" ? BUBBLES_MAX.week : BUBBLES_MAX.short);
+  const shown = new Set(tiers ? [...tiers.une, ...tiers.pourToi, ...tiers.notables, ...tiers.brief].map((c) => c.id) : []);
+  const bubbles = toBubbles(main.rows, main.names, shown, period === "7j" ? BUBBLES_MAX.week : BUBBLES_MAX.short);
   const tMap = topicMap(topicList);
   const topicSlugs = new Map(topicList.map((t) => [String(t.id), t.slug]));
   const gems = (gemsRes.data ?? []) as unknown as Cluster[];
@@ -165,7 +177,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   const shownCount = main.rows.length;
   const newCount = prevVisit === null ? null : main.rows.filter((c) => new Date(c.first_at).getTime() > prevVisit).length;
 
-  const href = (change: Params) => {
+  const href = (change: { periode?: string; theme?: string }) => {
     const next = { periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug, ...change };
     const qs = new URLSearchParams(Object.entries(next).filter(([, v]) => v) as [string, string][]).toString();
     return qs ? `/?${qs}` : "/";
@@ -281,7 +293,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
                 <BubbleMap bubbles={bubbles} label={`Carte des affaires ${scopeLabel}`} />
               </div>
               <div className="sm:hidden">
-                <BubbleMap bubbles={bubbles.slice(0, 7)} width={520} height={560} label={`Carte des affaires ${scopeLabel}`} />
+                <BubbleMap bubbles={bubbles.slice(0, 7)} width={520} height={820} textScale={1.35} label={`Carte des affaires ${scopeLabel}`} />
               </div>
             </div>
             <BubbleLegend categories={theme ? [theme] : cats} />
@@ -430,7 +442,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
 
         {anyNews && (
           <p className="m-0 border-t border-line pt-6 text-center text-base text-muted">
-            Fin du briefing. <Link href={filHref} className={link}>Toutes les news {scopeLabel} dans le fil</Link>
+            Fin du briefing. <Link href={filHref} className={link}>Toutes les news {period === "7j" ? "des 72 dernières heures" : scopeLabel} dans le fil</Link>
           </p>
         )}
       </div>

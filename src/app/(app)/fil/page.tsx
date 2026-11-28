@@ -11,7 +11,7 @@ import { getSeries } from "@/lib/trends";
 import { Sparkline } from "@/components/Trends";
 import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
 import { BriefRow, MagnitudeBadge, TierTitle } from "@/components/Magnitude";
-import { LIGHT_SELECT, buildTiers, forMeScore, rankRows, type LightRow, type Tiers } from "@/lib/tiers";
+import { LIGHT_SELECT, buildTiers, fetchPaged, forMeScore, rankRows, type LightRow, type Tiers } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
 
@@ -130,11 +130,14 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const loadClusters = async (): Promise<{ rows: Cluster[]; error: { message: string } | null }> => {
     if (sort === "pourmoi") {
       // Tri calculé : on classe d'abord des lignes légères, puis on charge la page demandée
-      const { data, error } = await filtered(
-        supabase.from("clusters").select(`id, relevance, popularity, first_at${topicJoin}` as "id, relevance, popularity, first_at"),
-      ).limit(3000);
+      const { data, error } = await fetchPaged<{ id: number; relevance: number | null; popularity: number; first_at: string }>((from, to) =>
+        filtered(supabase.from("clusters").select(`id, relevance, popularity, first_at${topicJoin}` as "id, relevance, popularity, first_at"))
+          .order("first_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      );
       if (error) return { rows: [], error };
-      const ranked = (data ?? [])
+      const ranked = data
         .map((c) => ({ id: c.id as number, score: forMeScore(c) }))
         .sort((x, y) => y.score - x.score || y.id - x.id);
       const ids = ranked.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE + 1).map((c) => c.id);
@@ -159,11 +162,14 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
 
   const loadTiers = async (): Promise<{ tiers: Tiers | null; error: { message: string } | null }> => {
     if (sort !== "importance") return { tiers: null, error: null };
-    const { data, error } = await filtered(supabase.from("clusters").select(`${LIGHT_SELECT}${topicJoin}` as typeof LIGHT_SELECT))
-      .order("first_at", { ascending: false })
-      .limit(3000);
+    const { data, error } = await fetchPaged<LightRow>((from, to) =>
+      filtered(supabase.from("clusters").select(`${LIGHT_SELECT}${topicJoin}` as typeof LIGHT_SELECT))
+        .order("first_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    );
     if (error) return { tiers: null, error };
-    const ranked = await rankRows(supabase, (data ?? []) as unknown as LightRow[]);
+    const ranked = await rankRows(supabase, data);
     if (ranked.error) return { tiers: null, error: ranked.error };
     return buildTiers(supabase, ranked.rows, TIER_LIMITS);
   };

@@ -78,31 +78,60 @@ function wrap(text: string, max: number, lines: number): string[] {
 
 const HALO = { paintOrder: "stroke", stroke: "#0c0e12", strokeWidth: 4, strokeLinejoin: "round" } as const;
 
-export function BubbleMap({ bubbles, width = 980, height = 520, label }: { bubbles: Bubble[]; width?: number; height?: number; label: string }) {
+/** Satellites affichés au plus autour d'un rond */
+const SATELLITES_MAX = 12;
+
+export function BubbleMap({
+  bubbles,
+  width = 980,
+  height = 560,
+  label,
+  textScale = 1,
+}: {
+  bubbles: Bubble[];
+  width?: number;
+  height?: number;
+  label: string;
+  /** Agrandit les textes quand la carte est affichée en petit (téléphone) */
+  textScale?: number;
+}) {
   const W = width;
   const H = height;
   // Rayon : de ~18 (mineure seule) à ~100 (majeure très reprise avec plusieurs épisodes), écart marqué
   const scale = Math.min(1, Math.sqrt((W * H) / (980 * 520)));
   const objs = bubbles.map((b) => {
     const r = (16 + 1.6 * b.weight ** 2 + 3 * Math.min(b.items.length - 1, 6)) * scale;
-    const sat = b.items.length > 1 ? 9 * scale + 12 : 4;
-    return { b, r, f: r + sat };
+    // Emprise : satellites (écart + diamètre maximal) et libellé placé sous les petits ronds
+    const sat = b.items.length > 1 ? 9 * scale + 18 * scale + 2 : 4;
+    const labelRoom = r >= 40 * textScale ? 0 : (b.items.length > 1 ? 56 : 44) * textScale;
+    return { b, r, f: r + Math.max(sat, labelRoom) };
   });
   const placed = pack(objs, W, H, 8 * scale);
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} className="block h-auto w-full font-sans">
+    <>
+      <ul aria-label={label} className="sr-only m-0 list-none p-3 text-sm focus-within:not-sr-only">
+        {placed.map(({ b }) => (
+          <li key={b.key}>
+            <a href={b.href}>
+              {b.name} ({b.magnitude}, {b.items.length} news)
+            </a>
+          </li>
+        ))}
+      </ul>
+      <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true" className="block h-auto w-full font-sans">
       {placed.map(({ b, r, x, y }) => {
         const c = colorOf(b.category);
         const major = b.magnitude === "majeure";
-        const others = b.items.slice(1);
-        const fs = r > 70 ? 16 : r > 52 ? 13.5 : 12;
-        const inside = r >= 40;
-        const lines = inside ? wrap(b.name, Math.max(8, Math.floor((r * 1.55) / (fs * 0.55))), r > 60 ? 4 : 3) : wrap(b.name, 18, 2);
+        const others = b.items.slice(1, 1 + SATELLITES_MAX);
+        const fs = (r > 70 ? 16 : r > 52 ? 13.5 : 12) * textScale;
+        const small = 11 * textScale;
+        const inside = r >= 40 * textScale;
+        const lines = inside ? wrap(b.name, Math.max(8, Math.floor((r * 1.55) / (fs * 0.55))), r > 60 ? 4 : 3) : wrap(b.name, Math.round(18 / textScale), 2);
         const sr = (n: number) => Math.max(3, Math.min(9, 3 + n * 0.8)) * scale;
         return (
-          <a key={b.key} href={b.href} aria-label={b.name}>
-            <g className="cursor-pointer [&:hover>circle.main]:fill-opacity-30">
+          <a key={b.key} href={b.href} tabIndex={-1} className="group/bubble">
+            <g className="cursor-pointer">
               {others.map((it, i) => {
                 const ang = -Math.PI / 2 + ((i + 0.5) * 2 * Math.PI) / others.length;
                 const s = sr(it.editors);
@@ -118,7 +147,7 @@ export function BubbleMap({ bubbles, width = 980, height = 520, label }: { bubbl
                   </g>
                 );
               })}
-              <circle className="main" cx={x} cy={y} r={r} fill={c} fillOpacity={major ? 0.2 : 0.11} stroke={c} strokeWidth={major ? 2 : 1.2}>
+              <circle className="main transition-[fill-opacity] group-hover/bubble:fill-opacity-30" cx={x} cy={y} r={r} fill={c} fillOpacity={major ? 0.2 : 0.11} stroke={c} strokeWidth={major ? 2 : 1.2}>
                 <title>{b.name}</title>
               </circle>
               {inside ? (
@@ -130,17 +159,17 @@ export function BubbleMap({ bubbles, width = 980, height = 520, label }: { bubbl
                       </tspan>
                     ))}
                   </text>
-                  {r > 52 && (
-                    <text x={x} y={y + ((lines.length - 1) * fs * 1.15) / 2 + fs + 6} textAnchor="middle" fontSize={11} fill="#b0b7c5">
+                  {r > 52 * textScale && (
+                    <text x={x} y={y + ((lines.length - 1) * fs * 1.15) / 2 + fs + 6} textAnchor="middle" fontSize={small} fill="#b0b7c5">
                       {b.editors} rédaction{b.editors > 1 ? "s" : ""}
                       {b.items.length > 1 ? ` · ${b.items.length} news` : ""}
                     </text>
                   )}
                 </>
               ) : (
-                <text x={x} y={y + r + (others.length ? 2 * sr(3) + 22 : 15)} textAnchor="middle" fontSize={11} fill="#d9dce3" {...HALO}>
+                <text x={x} y={y + r + (others.length ? 2 * sr(3) + 22 : 15) * textScale} textAnchor="middle" fontSize={small} fill="#d9dce3" {...HALO}>
                   {lines.map((l, i) => (
-                    <tspan key={i} x={x} dy={i === 0 ? 0 : 13}>
+                    <tspan key={i} x={x} dy={i === 0 ? 0 : small * 1.2}>
                       {l}
                     </tspan>
                   ))}
@@ -150,7 +179,8 @@ export function BubbleMap({ bubbles, width = 980, height = 520, label }: { bubbl
           </a>
         );
       })}
-    </svg>
+      </svg>
+    </>
   );
 }
 
