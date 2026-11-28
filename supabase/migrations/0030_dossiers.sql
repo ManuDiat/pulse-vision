@@ -17,7 +17,7 @@ alter table clusters
   add column if not exists dossier_id bigint references dossiers(id) on delete set null,
   -- Examinée par l'IA pour les dossiers (qu'elle en ait un ou pas)
   add column if not exists dossier_at timestamptz;
-create index if not exists clusters_dossier on clusters (dossier_id) where dossier_id is not null;
+create index if not exists clusters_dossier on clusters (dossier_id, first_at desc) where dossier_id is not null;
 create index if not exists clusters_dossier_todo on clusters (first_at desc)
   where dossier_at is null and scope is not null and not x_only;
 
@@ -55,6 +55,10 @@ begin
     update clusters set dossier_id = s.dossier_id where id = p_dst;
   end if;
   delete from clusters where id = p_src;
+  -- Dossier de la news supprimée resté vide : on le retire
+  if s.dossier_id is not null then
+    delete from dossiers x where x.id = s.dossier_id and not exists (select 1 from clusters where dossier_id = x.id);
+  end if;
   perform refresh_clusters(array[p_dst]);
   return true;
 end;
@@ -75,7 +79,7 @@ revoke execute on function _dossier_eligible(clusters) from public, anon, authen
 -- Ce que l'IA doit examiner :
 --  items     : news des 72 dernières heures, déjà évaluées en ampleur, pas encore examinées (150 au plus) ;
 --  dossiers  : dossiers actifs (un épisode depuis 21 jours, 80 au plus) avec leurs 3 derniers titres ;
---  earlier   : news des 7 derniers jours sans dossier, pour former un dossier avec un épisode antérieur (200 au plus).
+--  earlier   : news des 7 derniers jours sans dossier, pour former un dossier avec un épisode antérieur (400 au plus).
 create or replace function dossier_pending(p_token text, p_limit int default 150)
 returns jsonb
 language plpgsql
@@ -94,7 +98,7 @@ begin
     into v_items, v_ids
   from (
     select * from clusters c
-    where c.dossier_at is null and c.scope is not null and _dossier_eligible(c)
+    where c.dossier_at is null and c.dossier_id is null and c.scope is not null and _dossier_eligible(c)
       and c.first_at > now() - interval '72 hours'
     order by c.first_at desc
     limit least(greatest(p_limit, 1), 150)
@@ -114,7 +118,7 @@ begin
       from (select * from clusters c
             where c.dossier_id is null and _dossier_eligible(c) and not (c.id = any(v_ids))
               and c.first_at > now() - interval '7 days'
-            order by c.first_at desc limit 200) c
+            order by c.first_at desc limit 400) c
     ), '[]'::jsonb)
   );
 end;
@@ -126,7 +130,9 @@ grant execute on function dossier_pending(text, int) to anon;
 -- p_examined : ids des items examinés (marqués même sans dossier, pour ne pas être reproposés).
 -- p_groups   : [{ "dossier_id": <id existant> | null, "title_fr": "<nom si nouveau>", "ids": [<ids>] }].
 --   Un dossier existant gagne les news listées ; un nouveau dossier demande au moins 2 news.
+--   Chaque groupe doit contenir une news encore à examiner (le lot en cours).
 --   Une news qui a déjà un dossier n'en change jamais. Les entrées refusées sont renvoyées.
+--   Une seule tâche de notation tourne à la fois ; les verrous protègent quand même d'un double appel.
 create or replace function dossier_apply(p_token text, p_examined jsonb, p_groups jsonb)
 returns jsonb
 language plpgsql
@@ -142,25 +148,34 @@ declare
   v_linked int := 0;
   v_created int := 0;
   v_examined int := 0;
+  v_one int;
 begin
   perform _check_scorer(p_token);
-  if jsonb_typeof(p_examined) <> 'array' or jsonb_typeof(p_groups) <> 'array' then
+  if jsonb_typeof(p_examined) is distinct from 'array' or jsonb_typeof(p_groups) is distinct from 'array' then
     raise exception 'examined et groups doivent être des tableaux JSON';
   end if;
 
   for g in select * from jsonb_array_elements(p_groups) loop
     if jsonb_typeof(g) is distinct from 'object' or jsonb_typeof(g->'ids') is distinct from 'array'
+       or jsonb_array_length(g->'ids') = 0
        or exists (select 1 from jsonb_array_elements(g->'ids') e
                   where jsonb_typeof(e) <> 'number' or e::text !~ '^[0-9]{1,18}$')
        or (g ? 'dossier_id' and jsonb_typeof(g->'dossier_id') not in ('number', 'null'))
        or (jsonb_typeof(g->'dossier_id') = 'number' and (g->>'dossier_id') !~ '^[0-9]{1,18}$') then
-      v_rejected := v_rejected || jsonb_build_object('item', g, 'error', 'ids (tableau d''entiers) et dossier_id attendus');
+      v_rejected := v_rejected || jsonb_build_object('item', g, 'error', 'ids (tableau d''entiers non vide) et dossier_id attendus');
       continue;
     end if;
     select array_agg(distinct e::text::bigint) into v_ids from jsonb_array_elements(g->'ids') e;
     -- News éligibles, des 7 derniers jours, encore sans dossier
+    -- Verrou dans un ordre stable, puis disponibilité revérifiée sous verrou
+    perform 1 from clusters where id = any(v_ids) order by id for update;
     select coalesce(array_agg(c.id), '{}') into v_free from clusters c
     where c.id = any(v_ids) and c.dossier_id is null and _dossier_eligible(c) and c.first_at > now() - interval '7 days';
+    if not exists (select 1 from clusters c where c.id = any(v_free) and c.dossier_at is null
+                   and c.scope is not null and c.first_at > now() - interval '72 hours') then
+      v_rejected := v_rejected || jsonb_build_object('item', g, 'error', 'le groupe doit contenir une news du lot à examiner');
+      continue;
+    end if;
 
     if jsonb_typeof(g->'dossier_id') = 'number' then
       select id into v_dossier from dossiers where id = (g->>'dossier_id')::bigint;
@@ -169,7 +184,7 @@ begin
         continue;
       end if;
     else
-      if coalesce(char_length(trim(g->>'title_fr')), 0) not between 3 and 80 then
+      if jsonb_typeof(g->'title_fr') is distinct from 'string' or char_length(trim(g->>'title_fr')) not between 3 and 80 then
         v_rejected := v_rejected || jsonb_build_object('item', g, 'error', 'title_fr de 3 à 80 caractères attendu');
         continue;
       end if;
@@ -181,20 +196,21 @@ begin
       v_created := v_created + 1;
     end if;
 
-    update clusters set dossier_id = v_dossier where id = any(v_free);
-    v_linked := v_linked + cardinality(v_free);
+    update clusters set dossier_id = v_dossier where id = any(v_free) and dossier_id is null;
+    get diagnostics v_one = row_count;
+    v_linked := v_linked + v_one;
     update dossiers set last_at = coalesce((select max(first_at) from clusters where dossier_id = v_dossier), last_at)
     where id = v_dossier;
-    if cardinality(v_free) < cardinality(v_ids) then
+    if v_one < cardinality(v_ids) then
       v_rejected := v_rejected || jsonb_build_object('item', g, 'error',
-        (cardinality(v_ids) - cardinality(v_free)) || ' news déjà dans un dossier, trop anciennes ou inconnues, laissées de côté');
+        (cardinality(v_ids) - v_one) || ' news déjà dans un dossier, trop anciennes ou inconnues, laissées de côté');
     end if;
   end loop;
 
   update clusters c set dossier_at = now()
   where c.id in (select e::text::bigint from jsonb_array_elements(p_examined) e
                  where jsonb_typeof(e) = 'number' and e::text ~ '^[0-9]{1,18}$')
-    and c.dossier_at is null;
+    and c.dossier_at is null and c.scope is not null and c.first_at > now() - interval '72 hours';
   get diagnostics v_examined = row_count;
 
   return jsonb_build_object('linked', v_linked, 'created', v_created, 'examined', v_examined, 'rejected', v_rejected);
