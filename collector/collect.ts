@@ -369,14 +369,14 @@ async function main() {
   const fetches = new Map<number, Promise<FetchOutcome>>();
   const CONCURRENCY = 8;
   let next = 0;
-  // Comptes X : au-delà de 14 min, on ne lance plus de nouvelle lecture (le job est coupé à 20 min) ;
+  // Comptes X : au-delà de 42 min, on ne lance plus de nouvelle lecture (le job est coupé à 50 min ; une lecture toutes les ~19 s) ;
   // les comptes restants passent en tête au tour suivant
   const skipped = new Set<number>();
   const startOne = () => {
     if (next >= sources.length) return;
     const src = sources[next++];
     // Compte X en pause (limite de X atteinte, jeton refusé) : on ne lit plus rien pendant ce passage
-    if (ONLY_X && (Date.now() - startedAt > 14 * 60_000 || xReadsPaused())) {
+    if (ONLY_X && (Date.now() - startedAt > 42 * 60_000 || xReadsPaused())) {
       skipped.add(src.id);
       fetches.set(src.id, Promise.resolve({ items: [] }));
       return startOne();

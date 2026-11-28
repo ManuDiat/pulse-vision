@@ -107,14 +107,18 @@ export function xAccountsReport() {
 /** Plus aucun compte disponible pour ce passage (limite de X atteinte, jeton refusé…) */
 export const xReadsPaused = () => accounts.length > 0 && accounts.every((a) => a.paused);
 
-// Une requête à la fois vers X, espacée de 2,5 à 4 s, comme quelqu'un qui passe d'une page à l'autre
+// Une requête à la fois vers X, comme quelqu'un qui passe d'une page à l'autre. X limite chaque compte
+// à environ 50 lectures de fil par quart d'heure (refus HTTP 429 mesuré le 2026-11-27 après ~55 lectures
+// en 6 min) : on espace donc les lectures de fil de 19 s (≈ 47 par quart d'heure), les autres requêtes de 8 s.
+const GAP_MS: Record<string, number> = { UserTweets: 19_000 };
+const DEFAULT_GAP_MS = 8_000;
 let queue: Promise<unknown> = Promise.resolve();
-function paced<T>(fn: () => Promise<T>): Promise<T> {
+function paced<T>(name: string, fn: () => Promise<T>): Promise<T> {
   const run = queue.then(async () => {
     try {
       return await fn();
     } finally {
-      await new Promise((r) => setTimeout(r, 2500 + Math.random() * 1500));
+      await new Promise((r) => setTimeout(r, (GAP_MS[name] ?? DEFAULT_GAP_MS) * (0.95 + Math.random() * 0.1)));
     }
   });
   queue = run.catch(() => {});
@@ -135,7 +139,7 @@ function authHeaders(acc: Account): Record<string, string> {
 async function gql<T>(name: string, variables: Record<string, unknown>, acc: Account): Promise<T> {
   const ids = await queryIds();
   const qs = new URLSearchParams({ variables: JSON.stringify(variables), features: JSON.stringify(FEATURES) });
-  return paced(async () => {
+  return paced(name, async () => {
     acc.uses++;
     // Pas de nouvel essai sur un refus de X : on s'arrête au premier « trop de demandes »
     const r = await safeFetch(`https://api.x.com/graphql/${ids[name]}/${name}?${qs}`, {
