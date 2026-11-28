@@ -17,6 +17,8 @@ type Props = {
   why?: string | null;
   /** « always » : toujours affichée (une du Briefing) ; « fr » : seulement en lecture française */
   whyMode?: "always" | "fr";
+  /** Version longue en français, lisible sur place (le lien vers la source reste) */
+  longFr?: string | null;
   /** Carte compacte : une phrase d'aperçu, le reste derrière « Lire la suite » */
   compact?: boolean;
   /** Ligne d'infos sous le titre */
@@ -73,10 +75,13 @@ function LangSwitch({ fr, onChange, label }: { fr: boolean; onChange: (fr: boole
 
 /** Titre, infos et texte d'un sujet, dans la langue d'origine avec bascule vers le français. */
 export function CardText(props: Props) {
-  const { href, title, excerpt, titleFr, summaryFr, originalIsFrench, size = "md", as: H = "h2", why, whyMode = "fr", compact, meta, children } = props;
+  const { href, title, excerpt, titleFr, summaryFr, originalIsFrench, size = "md", as: H = "h2", why, whyMode = "fr", longFr, compact, meta, children } = props;
   const [fr, setFr] = useState(false);
   const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
   const textId = useId();
+  const longId = useId();
+  const longMinutes = longFr ? Math.max(1, Math.round(longFr.split(/\s+/).length / 220)) : 0;
   const canSwitch = !originalIsFrench && Boolean(titleFr || summaryFr);
   const french = fr || originalIsFrench;
   const showsFrTitle = fr && Boolean(titleFr);
@@ -137,6 +142,39 @@ export function CardText(props: Props) {
         >
           {open ? "Réduire" : "Lire la suite"}
         </button>
+      )}
+      {longFr && (
+        <>
+          <button
+            type="button"
+            onClick={() => setLong(!long)}
+            aria-expanded={long}
+            aria-controls={long ? longId : undefined}
+            className="mt-1 inline-flex min-h-9 w-fit items-center gap-1 text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
+          >
+            {long ? "Fermer la version longue" : `Lire la version longue en français (${longMinutes} min)`}
+          </button>
+          {long && (
+            <div id={longId} lang="fr" className="mt-2 flex max-w-prose flex-col gap-3 border-l-2 border-accent/40 pl-4 text-base/7 text-body">
+              <span className="text-xs font-semibold uppercase tracking-wider text-subtle">Version longue rédigée par l&apos;IA d&apos;après l&apos;article</span>
+              {longFr
+                .split(/\n\s*\n/)
+                .map((p) => p.trim())
+                .filter(Boolean)
+                .map((p, i) => (
+                  <p key={i} className="m-0">
+                    {p}
+                  </p>
+                ))}
+              {href && (
+                <a href={href} target="_blank" rel="noreferrer noopener" className="w-fit text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
+                  Lire l&apos;article d&apos;origine
+                  <span className="sr-only"> (nouvel onglet)</span>
+                </a>
+              )}
+            </div>
+          )}
+        </>
       )}
       {children && <div className={hasMore ? "mt-2" : "mt-4"}>{children}</div>}
     </div>

@@ -16,7 +16,7 @@ type Mention = {
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
+  "id, title, title_fr, summary_fr, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
 
 type XStats = { views: number | null; likes: number; reposts: number; quotes: number; posted_at?: string | null };
 export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[]; x_posts?: XStats[] };
@@ -27,6 +27,8 @@ export type Cluster = {
   title_fr: string | null;
   summary_fr: string | null;
   why_fr: string | null;
+  /** Version longue en français (300 à 500 mots), pour les news qui ont du poids */
+  long_fr?: string | null;
   category: string | null;
   relevance: number | null;
   popularity: number;
@@ -475,6 +477,7 @@ export function NewsCard({ c, categoryName, isNew, topics }: { c: Cluster; categ
         summaryFr={c.summary_fr}
         originalIsFrench={d.originalIsFrench}
         why={c.why_fr}
+        longFr={c.long_fr}
         whyMode="fr"
         compact
         meta={<MetaLine d={d} category={categoryName} isNew={isNew} topics={topicsOf(c, topics)} />}

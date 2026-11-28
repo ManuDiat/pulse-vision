@@ -65,6 +65,10 @@ ai-dossiers.json
 ai-dossiers-results.json
 collector/ai-dossiers.json
 collector/ai-dossiers-results.json
+ai-long.json
+ai-long-results.json
+collector/ai-long.json
+collector/ai-long-results.json
 ai-refit.json
 ai-refit-results.json
 collector/ai-refit.json
