@@ -54,6 +54,8 @@ const WEB_BEARER =
 const FALLBACK_QIDS: Record<string, string> = {
   UserByScreenName: "AMIBMjtxEEATh4z8V9GtRg",
   UserTweets: "D6z-FJI2pKuwEeYYxVIGbg",
+  Following: "eDqlbOS46zda8jDT8dEQ_Q",
+  HomeLatestTimeline: "IVA5BUbeYPTrpYekQH7jiA",
 };
 const FEATURES = Object.fromEntries(
   [
@@ -89,8 +91,19 @@ async function queryIds(): Promise<Record<string, string>> {
   } catch {
     // on garde les valeurs de secours
   }
+  // Le fil « Abonnements » n'est pas dans twscrape : identifiant et options repris de la documentation
+  // libre TwitterInternalAPIDocument (tenue à jour à partir du site de X)
+  try {
+    const r = await safeFetch("https://raw.githubusercontent.com/fa0311/TwitterInternalAPIDocument/master/docs/json/API.json");
+    const h = (JSON.parse(r.text) as { graphql?: Record<string, { queryId?: string; features?: Record<string, boolean> }> }).graphql?.HomeLatestTimeline;
+    if (h?.queryId) qids.HomeLatestTimeline = h.queryId;
+    if (h?.features) homeFeatures = h.features;
+  } catch {
+    // valeurs de secours
+  }
   return qids;
 }
+let homeFeatures: Record<string, boolean> | null = null;
 type Account = { label: string; token: string; ct0: string; uses: number; paused: string | null };
 
 // Un seul compte pour l'instant (@pulsevisionX, secret X_COMPTE_1) ; X_COMPTE_2..3 servent de relève s'ils existent
@@ -138,7 +151,8 @@ function authHeaders(acc: Account): Record<string, string> {
 
 async function gql<T>(name: string, variables: Record<string, unknown>, acc: Account): Promise<T> {
   const ids = await queryIds();
-  const qs = new URLSearchParams({ variables: JSON.stringify(variables), features: JSON.stringify(FEATURES) });
+  const features = name === "HomeLatestTimeline" && homeFeatures ? homeFeatures : FEATURES;
+  const qs = new URLSearchParams({ variables: JSON.stringify(variables), features: JSON.stringify(features) });
   return paced(name, async () => {
     acc.uses++;
     // Pas de nouvel essai sur un refus de X : on s'arrête au premier « trop de demandes »
@@ -201,6 +215,36 @@ async function userId(handle: string, acc: Account): Promise<string | "absent"> 
   return res.rest_id;
 }
 
+/** Post original (ni repost ni réponse) tiré d'une réponse de X, ou null */
+function toPost(tw: GqlTweet): XPost | null {
+  const l = tw.legacy;
+  const author = tw.core?.user_results?.result?.legacy?.screen_name ?? tw.core?.user_results?.result?.core?.screen_name ?? "";
+  if (!tw.rest_id || !l?.created_at || !author) return null;
+  if (l.retweeted_status_result || l.in_reply_to_status_id_str) return null;
+  const d = new Date(l.created_at);
+  if (isNaN(d.getTime())) return null;
+  const text = (tw.note_tweet?.note_tweet_results?.result?.text ?? l.full_text ?? "").replace(/\s*https:\/\/t\.co\/\w+\s*$/g, "").trim();
+  return {
+    id: tw.rest_id,
+    handle: author,
+    url: `https://x.com/${author}/status/${tw.rest_id}`,
+    text,
+    posted_at: d.toISOString(),
+    views: tw.views?.count ? n(Number(tw.views.count)) : null,
+    likes: n(l.favorite_count),
+    reposts: n(l.retweet_count),
+    quotes: n(l.quote_count),
+    replies: n(l.reply_count),
+    bookmarks: n(l.bookmark_count),
+    links: externalLinks((l.entities?.urls ?? []).map((x) => x.expanded_url)),
+    method: "compte",
+  };
+}
+
+const xErr = (t: { errors?: { code?: number; message?: string }[]; data?: unknown }) => {
+  if (!t.data && t.errors?.length) throw new Error(`X : ${t.errors[0].code ?? ""} ${t.errors[0].message ?? ""}`.trim());
+};
+
 /** Page du compte vue par le compte connecté : ses derniers posts, du plus récent au plus ancien */
 async function readProfile(handle: string, uid: string, acc: Account): Promise<XPost[]> {
   const t = await gql<{ errors?: { code?: number; message?: string }[]; data?: unknown }>("UserTweets", {
@@ -210,38 +254,120 @@ async function readProfile(handle: string, uid: string, acc: Account): Promise<X
     withQuickPromoteEligibilityTweetFields: false,
     withVoice: true,
   }, acc);
-  if (!t.data && t.errors?.length) throw new Error(`X : ${t.errors[0].code ?? ""} ${t.errors[0].message ?? ""}`.trim());
+  xErr(t);
   const tweets: GqlTweet[] = [];
   collectTweets(t, tweets);
   const me = handle.toLowerCase();
   const seen = new Set<string>();
   const posts: XPost[] = [];
   for (const tw of tweets) {
-    const l = tw.legacy;
-    const author = tw.core?.user_results?.result?.legacy?.screen_name ?? tw.core?.user_results?.result?.core?.screen_name ?? "";
-    if (!tw.rest_id || !l?.created_at || seen.has(tw.rest_id)) continue;
-    if (author.toLowerCase() !== me || l.retweeted_status_result || l.in_reply_to_status_id_str) continue;
-    const d = new Date(l.created_at);
-    if (isNaN(d.getTime())) continue;
-    seen.add(tw.rest_id);
-    const text = (tw.note_tweet?.note_tweet_results?.result?.text ?? l.full_text ?? "").replace(/\s*https:\/\/t\.co\/\w+\s*$/g, "").trim();
-    posts.push({
-      id: tw.rest_id,
-      handle: author,
-      url: `https://x.com/${author}/status/${tw.rest_id}`,
-      text,
-      posted_at: d.toISOString(),
-      views: tw.views?.count ? n(Number(tw.views.count)) : null,
-      likes: n(l.favorite_count),
-      reposts: n(l.retweet_count),
-      quotes: n(l.quote_count),
-      replies: n(l.reply_count),
-      bookmarks: n(l.bookmark_count),
-      links: externalLinks((l.entities?.urls ?? []).map((x) => x.expanded_url)),
-      method: "compte",
-    });
+    const p = toPost(tw);
+    if (!p || p.handle.toLowerCase() !== me || seen.has(p.id)) continue;
+    seen.add(p.id);
+    posts.push(p);
   }
   return posts;
+}
+
+// ───────────── Fil « Abonnements » : tous les comptes suivis en quelques requêtes ─────────────
+
+/** Curseur « suite » d'une page de X */
+function bottomCursor(node: unknown): string | null {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const x of node) {
+      const c = bottomCursor(x);
+      if (c) return c;
+    }
+    return null;
+  }
+  const o = node as Record<string, unknown>;
+  if (o.cursorType === "Bottom" && typeof o.value === "string") return o.value;
+  for (const v of Object.values(o)) {
+    const c = bottomCursor(v);
+    if (c) return c;
+  }
+  return null;
+}
+
+/** Noms des comptes rencontrés dans une réponse (liste d'abonnements) */
+function collectHandles(node: unknown, out: Set<string>) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const x of node) collectHandles(x, out);
+    return;
+  }
+  const o = node as Record<string, unknown>;
+  const u = (o.user_results as { result?: { legacy?: { screen_name?: string }; core?: { screen_name?: string } } } | undefined)?.result;
+  const name = u?.core?.screen_name ?? u?.legacy?.screen_name;
+  if (name) {
+    out.add(name.toLowerCase());
+    return;
+  }
+  for (const v of Object.values(o)) collectHandles(v, out);
+}
+
+/** Fenêtre lue dans le fil Abonnements : les posts plus anciens ont été vus aux passages précédents */
+const HOME_WINDOW_MS = 24 * 3600_000;
+const HOME_MAX_PAGES = 25;
+
+type Home = { followed: Set<string>; posts: Map<string, XPost[]> };
+let home: Promise<Home | null> | null = null;
+
+/** Comptes suivis par le compte connecté, puis son fil Abonnements (chronologique) sur 24 h */
+async function loadHome(acc: Account): Promise<Home | null> {
+  const self = process.env[`X_COMPTE_${acc.label.split(" ")[1]}_NOM`];
+  if (!self) return null; // nom du compte inconnu : lecture page par page pour tous
+  const uid = await userId(self, acc);
+  if (uid === "absent") return null;
+  const followed = new Set<string>();
+  let cursor: string | null = null;
+  for (let page = 0; page < 5; page++) {
+    const t = await gql<{ errors?: { code?: number; message?: string }[]; data?: unknown }>("Following", {
+      userId: uid,
+      count: 200,
+      includePromotedContent: false,
+      ...(cursor ? { cursor } : {}),
+    }, acc);
+    xErr(t);
+    const before = followed.size;
+    collectHandles(t, followed);
+    followed.delete(self.toLowerCase());
+    cursor = bottomCursor(t);
+    if (!cursor || followed.size === before) break;
+  }
+  const posts = new Map<string, XPost[]>();
+  const seen = new Set<string>();
+  const since = Date.now() - HOME_WINDOW_MS;
+  cursor = null;
+  for (let page = 0; page < HOME_MAX_PAGES; page++) {
+    const t = await gql<{ errors?: { code?: number; message?: string }[]; data?: unknown }>("HomeLatestTimeline", {
+      count: 40,
+      includePromotedContent: false,
+      latestControlAvailable: true,
+      requestContext: page ? undefined : "launch",
+      seenTweetIds: [],
+      ...(cursor ? { cursor } : {}),
+    }, acc);
+    xErr(t);
+    const tweets: GqlTweet[] = [];
+    collectTweets(t, tweets);
+    let oldest = Infinity;
+    for (const tw of tweets) {
+      const ts = tw.legacy?.created_at ? new Date(tw.legacy.created_at).getTime() : NaN;
+      if (Number.isFinite(ts)) oldest = Math.min(oldest, ts);
+      const p = toPost(tw);
+      if (!p || seen.has(p.id)) continue;
+      seen.add(p.id);
+      const k = p.handle.toLowerCase();
+      if (!followed.has(k)) continue;
+      posts.set(k, [...(posts.get(k) ?? []), p]);
+    }
+    cursor = bottomCursor(t);
+    if (!cursor || !tweets.length || oldest < since) break;
+  }
+  console.log(`X : fil Abonnements lu, ${followed.size} comptes suivis, ${seen.size} posts originaux sur 24 h`);
+  return { followed, posts };
 }
 
 /**
@@ -256,6 +382,14 @@ export async function fetchXPosts(handle: string, knownId?: string | null): Prom
     throw new Error(`lecture X suspendue pour ce passage : ${accounts[0].paused}`);
   }
   try {
+    // Compte suivi : ses posts viennent du fil Abonnements, lu une seule fois par passage
+    home ??= loadHome(acc).catch((e) => {
+      console.warn(`X : fil Abonnements illisible, lecture page par page pour tous : ${e instanceof Error ? e.message : e}`);
+      if (/HTTP (401|403|429)|^X :/.test(e instanceof Error ? e.message : "")) throw e;
+      return null;
+    });
+    const h = await home;
+    if (h?.followed.has(handle.toLowerCase())) return { posts: h.posts.get(handle.toLowerCase()) ?? [], userId: knownId ?? "" };
     const uid = knownId && /^\d+$/.test(knownId) ? knownId : await userId(handle, acc);
     if (uid === "absent") throw Object.assign(new Error("compte introuvable sur X (renommé, suspendu ou supprimé ?)"), { absent: true });
     return { posts: await readProfile(handle, uid, acc), userId: uid };
@@ -269,6 +403,17 @@ export async function fetchXPosts(handle: string, knownId?: string | null): Prom
     }
     throw e;
   }
+}
+
+/** Diagnostic : page du compte lue directement (sans le fil Abonnements), et comptes vus comme suivis */
+export async function xProfilePosts(handle: string): Promise<XPost[]> {
+  const acc = accounts.find((a) => !a.paused);
+  if (!acc) throw new Error("aucun compte X disponible");
+  const uid = await userId(handle, acc);
+  return uid === "absent" ? [] : readProfile(handle, uid, acc);
+}
+export async function xFollowed(): Promise<Set<string> | null> {
+  return (await home)?.followed ?? null;
 }
 
 /** Diagnostic : ce que le compte n°i voit d'un compte (suivi ou non, protégé, etc.) */

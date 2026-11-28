@@ -22,14 +22,15 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-          sparse-checkout: |
-            collector
-            supabase
+          sparse-checkout: collector
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - run: npm ci --omit=dev --no-audit --no-fund
-      - run: npx tsx scripts/abonner-x.ts $(grep -ohP "^\s*\('X · [^']*', 'x', '\K[A-Za-z0-9_]+" ../supabase/migrations/0019_x.sql)
+      # Comptes X actifs de la base (ceux retirés dans Réglages ne sont pas suivis)
+      - run: npx tsx scripts/abonner-x.ts
         env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           X_COMPTE_1: ${{ secrets.X_COMPTE_1 }}
           MAX_FOLLOWS: ${{ inputs.max }}
