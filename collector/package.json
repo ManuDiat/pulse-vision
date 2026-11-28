@@ -8,7 +8,8 @@
     "apply": "tsx ai/apply.ts",
     "split": "tsx ai/split.ts",
     "weekly": "tsx ai/weekly.ts",
-    "xlink": "tsx ai/xlink.ts"
+    "xlink": "tsx ai/xlink.ts",
+    "regroup": "tsx ai/regroup.ts"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
