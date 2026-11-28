@@ -22,6 +22,7 @@ import { ArchipelView, CalendrierView, DiptyqueView, EchosView, MetroView, Mosai
 import { AppartenancesView, AvantCoureursView, CheminView, CotoieView, DossiersLiesView, GrapheActeursView, MemoireActeurView, PasserellesView, PeriodiqueView, RelaisView, SkylineView, ToileView, VoisinagesView } from "@/components/ViewsLinks";
 import { AccordView, CouvertureView, CroiseesView, CurseurView, DeuxPeriodesView, EssaiSujetView, ExempleView, FocusView, GoutsView, MixageView, OutilsView, RetraitView, SensibleView, SuspensView } from "@/components/ViewsYou";
 import { BandeauContexteView, BourseView, DefilantView, EprouvettesView, EtagereView, FeuxView, IndexPouceView, MeteoView, NotificationView, SousPressionView, StoriesView, UneMainView, WidgetView } from "@/components/ViewsPhone";
+import { AvisDossierView, EnvahissantsView, ExAequoView, FraicheurView } from "@/components/ViewsTri";
 import { CoteACoteView, DoublonsView, JournalView, LanceursView, MasquesView, RattachesView, ThermometreView, TweetNewsView, VoixOfficiellesView } from "@/components/ViewsX";
 import { ChineUsaView, CohortesView, EmploisView, EuropeView, FuseauxView, LeveesView, PersistantsView, PlancherView, SansVedetteView } from "@/components/ViewsWorld";
 import { BenchmarksView, CalendrierSortiesView, ConcurrentsView, CouverturesView, CourseModelesView, DirigeantsView, FicheEntrepriseView, FicheProduitView, JoursSemaineView, OuvertFermeView, StatutLancementsView, TrombinoscopeView } from "@/components/ViewsMarket";
@@ -146,6 +147,10 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   doublons: DoublonsView,
   masques: MasquesView,
   journal: JournalView,
+  "ex-aequo": ExAequoView,
+  envahissants: EnvahissantsView,
+  "avis-dossier": AvisDossierView,
+  fraicheur: FraicheurView,
   consequence: ConsequenceView,
   archipel: ArchipelView,
   metro: MetroView,
