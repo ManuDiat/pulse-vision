@@ -55,7 +55,7 @@ function LangSwitch({ fr, onChange, label, english }: { fr: boolean; onChange: (
       active ? "bg-accent text-bg" : "text-muted hover:text-fg"
     } peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent`;
   return (
-    <fieldset className="m-0 inline-flex shrink-0 items-center rounded-lg border border-control/60 bg-bg p-0.5">
+    <fieldset data-ev-lang className="m-0 inline-flex shrink-0 items-center rounded-lg border border-control/60 bg-bg p-0.5">
       <legend className="sr-only">Langue de lecture : {label}</legend>
       <IconLanguage size={16} className="mx-1.5 text-muted" />
       {[
@@ -153,6 +153,7 @@ export function CardText(props: Props) {
         <button
           type="button"
           onClick={() => setOpen(!open)}
+          data-ev="expand"
           aria-expanded={open}
           aria-controls={textId}
           className="mt-1 inline-flex min-h-9 w-fit items-center gap-1 text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
@@ -165,6 +166,7 @@ export function CardText(props: Props) {
           <button
             type="button"
             onClick={() => setLong(!long)}
+            data-ev="open_long_fr"
             aria-expanded={long}
             aria-controls={long ? longId : undefined}
             className="mt-1 inline-flex min-h-9 w-fit items-center gap-1 text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"

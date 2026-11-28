@@ -15,6 +15,7 @@ const TABS = [
   { key: "categories", label: "Catégories" },
   { key: "sujets", label: "Sujets suivis" },
   { key: "vues", label: "Usage des vues" },
+  { key: "apprentissage", label: "Apprentissage" },
   { key: "base", label: "Base" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -56,6 +57,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
       {tab === "categories" && <CategoriesTab />}
       {tab === "sujets" && <TopicSettings />}
       {tab === "vues" && <UsageTab />}
+      {tab === "apprentissage" && <LearningTab />}
       {tab === "base" && <BaseTab />}
     </div>
   );
@@ -162,6 +164,99 @@ async function UsageTab() {
         </tbody>
       </table>
       </div>
+    </section>
+  );
+}
+
+/** Ce que la navigation apprend des goûts (migration 0036) : bonus par thème, à l'essai tant qu'il n'est pas activé */
+async function LearningTab() {
+  const supabase = db();
+  const [aff, stats, flag, cats] = await Promise.all([
+    supabase.rpc("taste_affinity"),
+    supabase.rpc("taste_stats"),
+    supabase.from("app_config").select("value").eq("key", "taste_bonus").maybeSingle(),
+    supabase.from("categories").select("slug, name"),
+  ]);
+  if (aff.error || stats.error) return <LoadError what="l'apprentissage" message={(aff.error ?? stats.error)!.message} />;
+  const active = (flag.data as { value?: string } | null)?.value === "on";
+  const name = new Map(((cats.data ?? []) as { slug: string; name: string }[]).map((c) => [c.slug, c.name]));
+  const rows = (aff.data ?? []) as { category: string; seen: number; opened: number; expected: number; bonus: number }[];
+  const days = (stats.data ?? []) as { day: string; visits: number; seen: number; opened: number; top10_visits: number }[];
+  const n = (x: number) => (Math.round(x * 10) / 10).toLocaleString("fr-FR");
+  const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+  const th = "py-2 pr-4 font-medium";
+  return (
+    <section className="flex flex-col gap-8">
+      <div>
+        <h2 className="m-0 mb-1 text-lg font-semibold text-fg">Tes goûts, d&apos;après ta navigation</h2>
+        <p className="m-0 max-w-prose text-sm text-muted">
+          Pour chaque thème : les news que tu as vraiment vues, celles que tu as ouvertes (article, version longue, date clé ou « Intéressant »),
+          et ce que tu aurais ouvert d&apos;habitude aux mêmes places dans la page. Une news vue sans clic ne compte pas contre le thème.
+          Le bonus reste petit tant qu&apos;il y a peu de données, et reste entre −5 et +10 points sur « Toi ».
+        </p>
+        <p className={`m-0 mt-3 inline-flex rounded-lg border px-3 py-1.5 text-sm ${active ? "border-accent/50 text-accent-fg" : "border-line-strong text-muted"}`}>
+          {active ? "Bonus actif : il change l'ordre du Fil et du Briefing." : "Bonus à l'essai : calculé ici, il ne change pas encore l'ordre."}
+        </p>
+      </div>
+      <div className="max-w-2xl overflow-x-auto" tabIndex={0} role="region" aria-label="Affinité par thème">
+        {rows.length === 0 ? (
+          <p className="m-0 text-sm text-subtle">Pas encore de données : elles arrivent au fil de ta lecture.</p>
+        ) : (
+          <table className="w-full min-w-[480px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-subtle">
+                <th scope="col" className={th}>Thème</th>
+                <th scope="col" className={`${th} text-right`}>Vues</th>
+                <th scope="col" className={`${th} text-right`}>Ouvertes</th>
+                <th scope="col" className={`${th} text-right`}>D&apos;habitude</th>
+                <th scope="col" className="py-2 text-right font-medium">Bonus</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.category} className="border-b border-line/60">
+                  <th scope="row" className="py-2 pr-4 text-left font-normal text-fg">{name.get(r.category) ?? r.category}</th>
+                  <td className="py-2 pr-4 text-right tabular-nums text-muted">{n(r.seen)}</td>
+                  <td className="py-2 pr-4 text-right tabular-nums text-fg">{n(r.opened)}</td>
+                  <td className="py-2 pr-4 text-right tabular-nums text-muted">{n(r.expected)}</td>
+                  <td className={`py-2 text-right font-semibold tabular-nums ${r.bonus > 0 ? "text-accent-fg" : r.bonus < 0 ? "text-rose-300" : "text-subtle"}`}>
+                    {r.bonus > 0 ? `+${r.bonus}` : r.bonus}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="m-0 mt-2 text-xs text-subtle">Les observations récentes comptent plus (demi-vie de 30 jours), sur 90 jours au plus.</p>
+      </div>
+      {days.length > 0 && (
+        <div className="max-w-2xl overflow-x-auto" tabIndex={0} role="region" aria-label="Suivi par jour">
+          <h3 className="m-0 mb-2 text-base font-semibold text-fg">Suivi des 14 derniers jours</h3>
+          <table className="w-full min-w-[480px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-subtle">
+                <th scope="col" className={th}>Jour</th>
+                <th scope="col" className={`${th} text-right`}>Visites</th>
+                <th scope="col" className={`${th} text-right`}>News vues</th>
+                <th scope="col" className={`${th} text-right`}>Ouvertes</th>
+                <th scope="col" className="py-2 text-right font-medium">Visites utiles en tête</th>
+              </tr>
+            </thead>
+            <tbody>
+              {days.map((d) => (
+                <tr key={d.day} className="border-b border-line/60">
+                  <th scope="row" className="py-2 pr-4 text-left font-normal text-fg">{day(d.day)}</th>
+                  <td className="py-2 pr-4 text-right tabular-nums text-muted">{d.visits}</td>
+                  <td className="py-2 pr-4 text-right tabular-nums text-muted">{d.seen}</td>
+                  <td className="py-2 pr-4 text-right tabular-nums text-fg">{d.opened}</td>
+                  <td className="py-2 text-right tabular-nums text-fg">{d.visits ? `${Math.round((100 * d.top10_visits) / d.visits)} %` : "–"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="m-0 mt-2 text-xs text-subtle">Visites utiles en tête : la part des visites où tu as ouvert au moins une des 10 premières news. C&apos;est l&apos;indicateur qui doit monter.</p>
+        </div>
+      )}
     </section>
   );
 }

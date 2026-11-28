@@ -3,6 +3,7 @@ import { db } from "@/lib/supabase";
 import { requireAuth } from "@/lib/session";
 import { SideNav } from "@/components/SideNav";
 import { getTopics } from "@/lib/topics";
+import { Tracker } from "@/components/Tracker";
 
 export default async function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   await requireAuth();
@@ -18,6 +19,9 @@ export default async function AppLayout({ children }: Readonly<{ children: React
         <SideNav categories={categories ?? []} topics={topics} failing={failing ?? 0} />
       </Suspense>
       <main className="min-w-0 flex-1 px-4 pb-16 pt-6 md:px-10 md:pt-10">{children}</main>
+      <Suspense>
+        <Tracker />
+      </Suspense>
     </div>
   );
 }

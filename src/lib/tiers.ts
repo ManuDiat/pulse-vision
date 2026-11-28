@@ -75,7 +75,11 @@ export async function rankRows(supabase: SupabaseClient, light: LightRow[], peri
   if (error) return { rows: [], error };
   const halfLife = halfLifeFor(periodHours);
   const now = Date.now();
-  const rows = light.map((c) => {
+  const taste = await tasteBonus(supabase);
+  const rows = light.map((raw) => {
+    // Bonus appris de la navigation (si activé) : de −5 à +10 points sur « Toi », selon le thème
+    const bonus = taste && raw.relevance != null && raw.category ? taste.get(raw.category) ?? 0 : 0;
+    const c = bonus ? { ...raw, relevance: Math.max(0, Math.min(100, raw.relevance! + bonus)) } : raw;
     const ed = editors.get(c.id) ?? 0;
     const input = { ...c, editors: ed, pressReliability: c.press_reliability, followed: followed.has(c.id) };
     return {
@@ -89,6 +93,18 @@ export async function rankRows(supabase: SupabaseClient, light: LightRow[], peri
     };
   });
   return { rows, error: null };
+}
+
+/**
+ * Bonus par thème appris de la navigation (migration 0036), seulement quand app_config.taste_bonus vaut 'on'.
+ * Une lecture ratée laisse l'ordre tel quel plutôt que de bloquer la page.
+ */
+export async function tasteBonus(supabase: SupabaseClient): Promise<Map<string, number> | null> {
+  const { data: flag } = await supabase.from("app_config").select("value").eq("key", "taste_bonus").maybeSingle();
+  if ((flag as { value?: string } | null)?.value !== "on") return null;
+  const { data, error } = await supabase.rpc("taste_affinity");
+  if (error || !Array.isArray(data)) return null;
+  return new Map((data as { category: string; bonus: number }[]).filter((r) => r.bonus).map((r) => [r.category, r.bonus]));
 }
 
 /** Charge en entier les news demandées, dans l'ordre donné */

@@ -491,6 +491,7 @@ export function CardFooter({ c, d, details = true }: { c: Cluster; d: Info; deta
         <FeedbackButtons clusterId={c.id} verdict={c.verdict} reason={c.verdict_reason}>
             <Link
               href={`/frise?ajout=${c.id}#ajout`}
+              data-ev="date_cle"
               title="Garder cette news dans la frise des dates clés"
               className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-sm text-muted transition-colors hover:border-control hover:text-fg motion-reduce:transition-none"
             >
@@ -519,7 +520,7 @@ export function NewsCard({ c, categoryName, isNew, topics }: { c: Cluster; categ
   const d = describe(c);
   if (d.awaitingTranslation) return null;
   return (
-    <article className="border-b border-line py-6">
+    <article data-cid={c.id} className="border-b border-line py-6">
       <CardText
         href={d.href}
         title={d.title}
