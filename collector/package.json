@@ -12,7 +12,8 @@
     "regroup": "tsx ai/regroup.ts",
     "magnitude": "tsx ai/magnitude.ts",
     "dossiers": "tsx ai/dossiers.ts",
-    "refit": "tsx ai/refit.ts"
+    "refit": "tsx ai/refit.ts",
+    "long": "tsx ai/long.ts"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
