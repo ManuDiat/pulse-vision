@@ -39,7 +39,7 @@ async function textsOf(supabase: ViewProps["supabase"], ids: number[]) {
   for (const part of chunks(ids)) {
     const { data, error } = await supabase.from("clusters").select("id, summary_fr, long_fr").in("id", part);
     if (error) return { texts: out, error: true };
-    for (const c of (data ?? []) as { id: number; summary_fr: string | null; long_fr: string | null }[]) out.set(c.id, { summary: c.summary_fr, long: c.long_fr });
+    for (const c of (data ?? []) as { id: number; summary_fr: string | null; long_fr: string | null }[]) out.set(c.id, { summary: c.summary_fr?.trim() || null, long: c.long_fr?.trim() || null });
   }
   return { texts: out, error: false };
 }
@@ -52,17 +52,17 @@ export function IndexPouceView({ rows, scope, base }: ViewProps) {
   const letterOf = (w: string) => w.normalize("NFD").charAt(0).toUpperCase();
   const letters = [...new Set(words.map(letterOf))];
   return (
-    <div className="relative flex flex-col gap-6 pr-10">
-      <p className="m-0 text-sm text-muted">Les mots de 5 lettres ou plus des {plural(rows.length, "titre")} {scope}, de A à Z (sans les mots-outils ni les noms d&apos;acteurs). Le rail de lettres, à droite, reste à portée du pouce.</p>
-      <nav aria-label="Lettres" className="fixed right-2 top-1/2 z-10 flex -translate-y-1/2 flex-col rounded-full border border-line bg-bg/90 py-1 backdrop-blur">
+    <div className="grid grid-cols-[1fr_36px] gap-x-3 gap-y-6">
+      <p className="col-span-2 m-0 text-sm text-muted">Les mots de 5 lettres ou plus des {plural(rows.length, "titre")} {scope}, de A à Z (sans les mots-outils ni les noms d&apos;acteurs). Le rail de lettres, à droite, reste à portée du pouce.</p>
+      <nav aria-label="Lettres" className="sticky top-4 col-start-2 row-span-[200] row-start-2 flex max-h-[calc(100dvh-2rem)] flex-col self-start overflow-y-auto rounded-full border border-line bg-bg/90 py-1">
         {letters.map((l) => (
-          <a key={l} href={`#pouce-${l}`} className="flex h-6 w-7 items-center justify-center text-[11px] font-semibold text-muted hover:text-accent">
+          <a key={l} href={`#pouce-${l}`} className="flex min-h-8 w-9 shrink-0 items-center justify-center text-xs font-semibold text-muted hover:text-accent">
             {l}
           </a>
         ))}
       </nav>
       {letters.map((l) => (
-        <section key={l} id={`pouce-${l}`} className="flex scroll-mt-20 flex-col">
+        <section key={l} id={`pouce-${l}`} className="col-start-1 flex scroll-mt-20 flex-col">
           <TierTitle>{l}</TierTitle>
           <dl className="m-0 flex flex-col">
             {words
@@ -94,21 +94,25 @@ export function IndexPouceView({ rows, scope, base }: ViewProps) {
 
 // 2. Bandeau de contexte : pendant une longue lecture, un bandeau collant rappelle ce qu'on lit
 export async function BandeauContexteView({ supabase, rows, cats, scope, params, base }: ViewProps) {
+  // Les 40 news les plus importantes, plus celle demandée par lien si elle est dans la période
+  const asked = rows.find((r) => String(r.id) === params.news);
   const top = [...rows].sort(byImportance).slice(0, 40);
+  if (asked && !top.includes(asked)) top.unshift(asked);
   const { texts, error } = await textsOf(supabase, top.map((r) => r.id));
   const readable = top.filter((r) => texts.get(r.id)?.long || texts.get(r.id)?.summary);
   if (error) return <Empty>Les textes n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
-  if (!readable.length) return <Empty>Aucune news avec un texte à lire {scope}.</Empty>;
-  const r = readable.find((x) => String(x.id) === params.news) ?? readable.find((x) => texts.get(x.id)?.long) ?? readable[0];
+  if (!readable.length) return <Empty>Aucun texte à lire parmi les 40 news les plus importantes {scope}.</Empty>;
+  const r = readable.find((x) => x.id === asked?.id) ?? readable.find((x) => texts.get(x.id)?.long) ?? readable[0];
   const text = texts.get(r.id)!;
-  const body = text.long ?? text.summary ?? "";
+  const body = text.long || text.summary || "";
+  const choices = readable.slice(0, 8).includes(r) ? readable.slice(0, 8) : [r, ...readable.slice(0, 7)];
   const minutes = Math.max(1, Math.round(body.split(/\s+/).length / 230));
   return (
     <div className="flex flex-col gap-6">
       <nav aria-label="Texte à lire" className="flex flex-wrap gap-1.5">
-        {readable.slice(0, 8).map((x) => (
-          <Link key={x.id} href={viewHref(base, "bandeau-contexte", { news: x.id })} aria-current={x.id === r.id ? "true" : undefined} className={chip(x.id === r.id)}>
-            {short(title(x), 36)}
+        {choices.map((x) => (
+          <Link key={x.id} href={viewHref(base, "bandeau-contexte", { news: x.id })} aria-current={x.id === r.id ? "true" : undefined} className={`${chip(x.id === r.id)} max-w-[260px]`}>
+            <span className="truncate">{title(x)}</span>
           </Link>
         ))}
       </nav>
@@ -147,9 +151,10 @@ export async function SousPressionView({ supabase, rows, scope, base }: ViewProp
   const { texts, error } = await textsOf(supabase, list.map((r) => r.id));
   return (
     <div className="flex flex-col gap-6">
-      <p className="m-0 text-sm text-muted">Les 30 news les plus importantes {scope}. Touche un titre pour déplier son résumé sans quitter ta place dans la liste.{error && " Les résumés n'ont pas pu être lus."}</p>
+      <p className="m-0 text-sm text-muted">Les {list.length} news les plus importantes {scope}. Touche un titre pour déplier son résumé sans quitter ta place dans la liste.{error && " Une partie des résumés n'a pas pu être lue."}</p>
       <ul className="m-0 flex list-none flex-col p-0">
         {list.map((r) => {
+          const loaded = texts.has(r.id);
           const summary = texts.get(r.id)?.summary;
           return (
             <li key={r.id} className="border-b border-line last:border-b-0">
@@ -161,7 +166,7 @@ export async function SousPressionView({ supabase, rows, scope, base }: ViewProp
                   <span className="hidden shrink-0 text-xs text-subtle group-open:inline">replier</span>
                 </summary>
                 <div className="flex flex-col gap-2 pb-3 pl-4">
-                  <p className="m-0 text-sm text-muted">{summary ?? "Pas encore de résumé pour cette news."}</p>
+                  <p className="m-0 text-sm text-muted">{summary ?? (loaded ? "Pas encore de résumé pour cette news." : "Résumé indisponible pour l'instant.")}</p>
                   <Link href={loupe(base, r.id)} className="text-xs text-accent underline decoration-accent/40 underline-offset-4">
                     Ouvrir la news
                   </Link>
@@ -201,11 +206,11 @@ export function WidgetView({ rows, scope, base }: ViewProps) {
           </span>
         </div>
         <div className="flex w-full max-w-sm flex-col gap-1 rounded-3xl border border-line-strong bg-[#171b22] p-4">
-          <span className="text-[11px] uppercase tracking-wide text-subtle">Les trois qui comptent</span>
+          <span className="text-[11px] uppercase tracking-wide text-subtle">À retenir</span>
           {top.slice(0, 3).map((r, i) => (
             <Link key={r.id} href={loupe(base, r.id)} className="flex items-baseline gap-2 py-1 text-sm text-body hover:text-fg">
               <span className="w-3 shrink-0 tabular-nums text-subtle">{i + 1}</span>
-              <span className="min-w-0">{short(title(r), 70)}</span>
+              <span className="line-clamp-2 min-w-0">{title(r)}</span>
             </Link>
           ))}
         </div>
@@ -227,7 +232,7 @@ export function StoriesView({ rows, dossiers, cats, scope, params, base }: ViewP
   return (
     <div className="flex flex-col gap-6">
       <nav aria-label="Dossiers" className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2">
-        {ds.slice(0, 20).map((x) => (
+        {(ds.slice(0, 20).includes(d) ? ds.slice(0, 20) : [d, ...ds.slice(0, 19)]).map((x) => (
           <Link key={x.id} href={viewHref(base, "stories", { dossier: x.id })} aria-current={x.id === d.id ? "true" : undefined} className="flex w-16 shrink-0 flex-col items-center gap-1">
             <span className={`flex size-14 items-center justify-center rounded-full border-2 p-0.5 ${x.id === d.id ? "border-accent" : "border-line-strong"}`}>
               <span className="flex size-full items-center justify-center rounded-full font-serif text-lg font-bold text-fg" style={{ background: `${x.category ? colorOf(x.category) : "#8a8f98"}33` }}>
@@ -239,10 +244,8 @@ export function StoriesView({ rows, dossiers, cats, scope, params, base }: ViewP
         ))}
       </nav>
       <article className={`${frame} mx-auto flex w-full max-w-sm flex-col gap-4 p-5`} style={{ minHeight: 420 }}>
-        <div className="flex gap-1" aria-hidden="true">
-          {d.items.map((x, k) => (
-            <span key={x.id} className={`h-0.5 flex-1 rounded-full ${k <= i ? "bg-accent" : "bg-line-strong"}`} />
-          ))}
+        <div className="h-0.5 w-full rounded-full bg-line-strong" aria-hidden="true">
+          <div className="h-full rounded-full bg-accent" style={{ width: `${((i + 1) / d.items.length) * 100}%` }} />
         </div>
         <p className="m-0 text-xs text-subtle">
           {d.name} · épisode {i + 1} sur {d.items.length}
@@ -288,12 +291,12 @@ const ONE_HAND = [
 export function UneMainView({ rows, scope, params, base }: ViewProps) {
   const sort = ONE_HAND.find((s) => s.key === params.tri) ?? ONE_HAND[0];
   const list = [...rows]
-    .sort(sort.key === "moi" ? (a, b) => (b.relevance ?? -1) - (a.relevance ?? -1) || byPriority(a, b) : sort.key === "maj" ? byImportance : (a, b) => t(b) - t(a))
+    .sort(sort.key === "moi" ? (a, b) => Number(forMe(b)) - Number(forMe(a)) || (b.relevance ?? -1) - (a.relevance ?? -1) || byPriority(a, b) : sort.key === "maj" ? byImportance : (a, b) => t(b) - t(a))
     .slice(0, 30);
   if (!list.length) return <Empty>Aucune news {scope}.</Empty>;
   return (
-    <div className="flex flex-col gap-4 pb-24">
-      <p className="m-0 text-sm text-muted">Pensée pour le métro : de grandes cartes, les avis à droite sous le pouce, le tri collé en bas de l&apos;écran. 30 news {scope}.</p>
+    <div className="flex flex-col gap-4 pb-28">
+      <p className="m-0 text-sm text-muted">Pensée pour le métro : de grandes cartes, les avis à droite sous le pouce, le tri fixé en bas de l&apos;écran. {plural(list.length, "news")} {scope}.</p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {list.map((r) => (
           <li key={r.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-4">
@@ -309,7 +312,7 @@ export function UneMainView({ rows, scope, params, base }: ViewProps) {
           </li>
         ))}
       </ul>
-      <nav aria-label="Tri" className="sticky bottom-3 z-10 mx-auto flex gap-1 rounded-full border border-line-strong bg-bg/95 p-1 backdrop-blur">
+      <nav aria-label="Tri" className="fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-20 mx-auto flex w-fit gap-1 rounded-full border border-line-strong bg-bg/95 p-1 backdrop-blur">
         {ONE_HAND.map((s) => (
           <Link key={s.key} href={viewHref(base, "une-main", { tri: s.key })} aria-current={s.key === sort.key ? "true" : undefined} className={`flex min-h-11 items-center rounded-full px-4 text-sm ${s.key === sort.key ? "bg-accent-soft font-semibold text-accent-fg" : "text-muted"}`}>
             {s.name}
@@ -324,22 +327,35 @@ export function UneMainView({ rows, scope, params, base }: ViewProps) {
 export function DefilantView({ rows, scope, base }: ViewProps) {
   const top = [...rows].sort(byImportance).slice(0, 12);
   if (!top.length) return <Empty>Aucune news {scope}.</Empty>;
-  const items = (hidden: boolean) =>
-    top.map((r) => (
-      <Link key={`${hidden}-${r.id}`} href={loupe(base, r.id)} tabIndex={hidden ? -1 : undefined} aria-hidden={hidden || undefined} className="flex shrink-0 items-center gap-2 px-6 text-sm text-body hover:text-accent">
-        <Dot slug={r.category} />
-        {r.m === "majeure" && <span className="text-[11px] font-semibold uppercase tracking-wide text-accent">Majeure</span>}
-        {title(r)}
-      </Link>
-    ));
+  const inner = (r: ViewRow) => (
+    <>
+      <Dot slug={r.category} />
+      {r.m === "majeure" && <span className="text-[11px] font-semibold uppercase tracking-wide text-accent">Majeure</span>}
+      {title(r)}
+    </>
+  );
   return (
     <div className="flex flex-col gap-6">
-      <style>{`@keyframes pv-defile{from{transform:translateX(0)}to{transform:translateX(-50%)}}.pv-defile{animation:pv-defile 90s linear infinite}.pv-defile:hover,.pv-defile:focus-within{animation-play-state:paused}@media (prefers-reduced-motion:reduce){.pv-defile{animation:none;flex-wrap:wrap;width:auto}}`}</style>
-      <p className="m-0 text-sm text-muted">Les 12 titres les plus importants {scope} défilent en continu, comme un bandeau en haut de chaque page. Le survol ou le clavier met le défilement en pause ; il est figé si ton système demande moins d&apos;animations.</p>
+      <style>{`@keyframes pv-defile{from{transform:translateX(0)}to{transform:translateX(-50%)}}.pv-defile{animation:pv-defile 90s linear infinite}.pv-defile:hover,.pv-defile:focus-within,#pv-pause:checked~div .pv-defile{animation:none;flex-wrap:wrap;width:auto}.pv-defile:focus-within .pv-copie,#pv-pause:checked~div .pv-copie{display:none}@media (prefers-reduced-motion:reduce){.pv-defile{animation:none;flex-wrap:wrap;width:auto}.pv-copie{display:none}}`}</style>
+      <p className="m-0 text-sm text-muted">Les {top.length} titres les plus importants {scope} défilent en continu, comme un bandeau qu&apos;on pourrait placer en haut des pages. Le survol, le clavier ou le bouton Pause l&apos;arrêtent et l&apos;affichent en liste ; il est figé si ton système demande moins d&apos;animations.</p>
+      <input type="checkbox" id="pv-pause" className="peer sr-only" />
+      <label htmlFor="pv-pause" className={`${chip(false)} w-fit cursor-pointer peer-checked:border-accent/50 peer-checked:text-accent-fg peer-focus-visible:ring-2 peer-focus-visible:ring-accent`}>
+        Pause / Reprendre
+      </label>
       <div className={`${frame} py-3`}>
-        <div className="pv-defile flex w-max">
-          {items(false)}
-          {items(true)}
+        <div className="pv-defile flex w-max gap-y-2">
+          {top.map((r) => (
+            <Link key={r.id} href={loupe(base, r.id)} className="flex shrink-0 items-center gap-2 px-6 text-sm text-body hover:text-accent">
+              {inner(r)}
+            </Link>
+          ))}
+          <span className="pv-copie flex" aria-hidden="true">
+            {top.map((r) => (
+              <span key={r.id} className="flex shrink-0 items-center gap-2 px-6 text-sm text-body">
+                {inner(r)}
+              </span>
+            ))}
+          </span>
         </div>
       </div>
     </div>
@@ -348,15 +364,20 @@ export function DefilantView({ rows, scope, base }: ViewProps) {
 
 // 8. Notification du matin : ce que dirait la notification à ton réveil
 export function NotificationView({ rows, scope, base }: ViewProps) {
-  const night = rows.filter((r) => Date.now() - t(r) <= Math.min(periodHours(base), 12) * H);
+  const now = Date.now();
+  const win = Math.min(periodHours(base), 12);
+  const night = rows.filter((r) => now - t(r) >= 0 && now - t(r) <= win * H);
   const maj = night.filter((r) => r.m === "majeure").sort(byImportance);
   const mine = night.filter((r) => forMe(r) && r.m !== "majeure").sort((a, b) => (b.relevance ?? 0) - (a.relevance ?? 0));
-  if (!night.length) return <Empty>Rien de neuf sur les {Math.min(periodHours(base), 12)} dernières heures.</Empty>;
+  if (!night.length) return <Empty>Rien de neuf sur {win === 1 ? "la dernière heure" : `les ${win} dernières heures`}.</Empty>;
   const head = maj[0] ?? mine[0] ?? [...night].sort(byImportance)[0];
-  const line = maj.length ? `${plural(maj.length, "majeure")}${mine.length ? ` et ${mine.length} pour toi` : ""}` : `${plural(night.length, "news")}, dont ${mine.length} pour toi`;
+  const mineAll = night.filter(forMe).length;
+  const line = maj.length ? `${plural(maj.length, "majeure")}${mine.length ? ` et ${mine.length} autre${mine.length > 1 ? "s" : ""} pour toi` : ""}` : `${plural(night.length, "news")}, dont ${mineAll} pour toi`;
+  const detail = [...maj, ...mine].length ? [...maj, ...mine] : [head];
+  const span = win === 1 ? "la dernière heure" : `les ${win} dernières heures`;
   return (
     <div className="flex flex-col gap-6">
-      <p className="m-0 text-sm text-muted">La notification qu&apos;on t&apos;enverrait maintenant, sur les {Math.min(periodHours(base), 12)} dernières heures{base.theme ? ` (${scope.split(" en ").slice(1).join(" en ")})` : ""}, en version courte et en version détaillée.</p>
+      <p className="m-0 text-sm text-muted">La notification qu&apos;on t&apos;enverrait à l&apos;instant, sur {span}{base.theme ? ` (${scope.split(" en ").slice(1).join(" en ")})` : ""}, en version courte et en version détaillée.</p>
       <div className="flex max-w-md flex-col gap-3">
         <div className="flex gap-3 rounded-2xl border border-line-strong bg-[#171b22]/90 p-3 backdrop-blur">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft font-serif font-bold text-accent">P</span>
@@ -373,7 +394,7 @@ export function NotificationView({ rows, scope, base }: ViewProps) {
           <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft font-serif font-bold text-accent">P</span>
           <span className="flex min-w-0 flex-col gap-1">
             <span className="text-sm font-semibold text-fg">{line}</span>
-            {[...maj, ...mine].slice(0, 4).map((r) => (
+            {detail.slice(0, 4).map((r) => (
               <Link key={r.id} href={loupe(base, r.id)} className="text-sm text-body hover:text-accent">
                 {title(r)}
               </Link>
@@ -397,7 +418,7 @@ export function EtagereView({ rows, dossiers, cats, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les 40 dossiers les plus lourds {scope}, rangés en livres : l&apos;épaisseur suit le nombre de news, la hauteur le poids. {books} font un vrai livre (4 news ou plus), les autres une brochure.
+        Jusqu&apos;à 40 dossiers parmi les plus lourds {scope}, rangés en livres : l&apos;épaisseur suit le nombre de news (plafonnée à 12), la hauteur le poids cumulé sans fraîcheur. {books} font un vrai livre (4 news ou plus), les autres une brochure.
       </p>
       <ul className={`${frame} m-0 flex list-none flex-wrap items-end gap-x-1 gap-y-6 p-4 [background-image:linear-gradient(to_top,#2a2f38_3px,transparent_3px)] [background-size:100%_216px]`}>
         {ds.map((d) => (
@@ -406,7 +427,7 @@ export function EtagereView({ rows, dossiers, cats, scope, base }: ViewProps) {
               href={viewHref(base, "loupe", { dossier: d.id })}
               className="flex items-end justify-center overflow-hidden rounded-t-sm border border-black/30 px-0.5 pb-2 hover:brightness-125"
               style={{ width: 18 + Math.min(d.items.length, 12) * 4, height: 90 + (d.heft / maxHeft) * 110, background: `${d.category ? colorOf(d.category) : "#8a8f98"}55` }}
-              aria-label={`${d.name} : ${plural(d.items.length, "news")}, ${themeName(cats, d.category)}`}
+              aria-label={`${d.name} : ${plural(d.items.length, "news")}, poids ${Math.round((d.heft / maxHeft) * 100)} sur 100, ${themeName(cats, d.category)}`}
             >
               <span className="max-h-full overflow-hidden text-[10.5px] font-semibold text-fg [writing-mode:vertical-rl] rotate-180" aria-hidden="true">
                 {short(d.name, 34)}
@@ -421,8 +442,10 @@ export function EtagereView({ rows, dossiers, cats, scope, base }: ViewProps) {
 
 // 10. Éprouvettes par thème : quel thème déborde ?
 export function EprouvettesView({ rows, cats, scope, base }: ViewProps) {
-  const tubes = cats.map((c) => {
-    const items = rows.filter((r) => r.category === c.slug);
+  const known = new Set(cats.map((c) => c.slug));
+  const groups = [...cats.map((c) => ({ slug: c.slug, name: c.name, test: (r: ViewRow) => r.category === c.slug })), { slug: "autre", name: "Non classé", test: (r: ViewRow) => !r.category || !known.has(r.category) }];
+  const tubes = groups.filter((g) => g.slug !== "autre" || rows.some(g.test)).map((c) => {
+    const items = rows.filter(c.test);
     return { ...c, n: items.length, maj: items.filter((r) => r.m === "majeure").length, top: [...items].sort(byImportance)[0] };
   });
   const total = tubes.reduce((s, x) => s + x.n, 0);
@@ -431,7 +454,7 @@ export function EprouvettesView({ rows, cats, scope, base }: ViewProps) {
   const fair = total / tubes.length;
   return (
     <div className="flex flex-col gap-6">
-      <p className="m-0 text-sm text-muted">Une éprouvette par thème {scope}, remplie selon son nombre de news ; le fond ambre compte les majeures. Elle déborde quand le thème pèse plus d&apos;une fois et demie sa part égale ({Math.round(fair)} news).</p>
+      <p className="m-0 text-sm text-muted">Une éprouvette par thème {scope}, remplie selon son nombre de news ; le fond ambre compte les majeures. Elle déborde à partir de {Math.floor(fair * 1.5) + 1} news, soit plus d&apos;une fois et demie la part égale.</p>
       <ul className="m-0 grid list-none grid-cols-3 gap-4 p-0 md:grid-cols-6">
         {tubes.map((x) => {
           const over = x.n > fair * 1.5;
@@ -445,6 +468,9 @@ export function EprouvettesView({ rows, cats, scope, base }: ViewProps) {
               <span className="text-sm font-semibold tabular-nums text-fg">
                 {x.n}
                 {over && <span className="ml-1 text-xs font-normal text-accent">déborde</span>}
+              </span>
+              <span className="text-[11px] text-subtle" aria-hidden="true">
+                {plural(x.maj, "majeure")}
               </span>
               <span className="text-xs text-muted">{x.name}</span>
               <span className="sr-only">
@@ -468,9 +494,11 @@ export function EprouvettesView({ rows, cats, scope, base }: ViewProps) {
 export function MeteoView({ rows, cats, scope, base }: ViewProps) {
   const total = rows.length;
   if (!total) return <Empty>Aucune news {scope}.</Empty>;
-  const fair = total / Math.max(cats.length, 1);
-  const list = cats.map((c) => {
-    const items = rows.filter((r) => r.category === c.slug);
+  const known = new Set(cats.map((c) => c.slug));
+  const groups = [...cats.map((c) => ({ slug: c.slug, name: c.name, test: (r: ViewRow) => r.category === c.slug })), { slug: "autre", name: "Non classé", test: (r: ViewRow) => !r.category || !known.has(r.category) }].filter((g) => g.slug !== "autre" || rows.some(g.test));
+  const fair = total / Math.max(groups.length, 1);
+  const list = groups.map((c) => {
+    const items = rows.filter(c.test);
     const maj = items.filter((r) => r.m === "majeure").length;
     const notable = items.filter((r) => r.m === "notable").length;
     // Orage : au moins deux majeures ; pluie : une majeure ; nuageux : beaucoup de news sans majeure ; éclaircies : quelques notables ; soleil : calme
@@ -486,7 +514,7 @@ export function MeteoView({ rows, cats, scope, base }: ViewProps) {
   };
   return (
     <div className="flex flex-col gap-6">
-      <p className="m-0 text-sm text-muted">Le temps qu&apos;il fait sur chaque thème {scope} : orageux à partir de deux majeures, averse pour une majeure, chargé quand le volume dépasse la moyenne sans majeure, éclaircies avec des notables, calme sinon.</p>
+      <p className="m-0 text-sm text-muted">Le temps qu&apos;il fait sur chaque thème {scope} : orageux à partir de deux majeures, averse pour une majeure, chargé quand le volume dépasse 120 % de la moyenne sans majeure, éclaircies avec des notables, calme sinon.</p>
       <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
         {list.map((x) => {
           const [label, Icon] = LABEL[x.w];
@@ -523,7 +551,7 @@ export function BourseView({ rows, scope, base }: ViewProps) {
   const mid = Date.now() - (periodHours(base) * H) / 2;
   const a = rows.filter((r) => t(r) < mid);
   const b = rows.filter((r) => t(r) >= mid);
-  if (a.length < 3 || b.length < 3) return <Empty>Pas assez de news dans les deux moitiés {scope} pour coter les sujets.</Empty>;
+  if (a.length < 3 || b.length < 3) return <Empty>Il faut au moins 3 news dans chaque moitié de la période pour coter les sujets ({a.length} puis {b.length} {scope}).</Empty>;
   const { index } = wordIndex(rows);
   const quotes = [
     ...WIDE_ACTORS.map((x) => ({ name: x.name, kind: "acteur", hits: rows.filter((r) => x.test(r.title_fr ?? "")) })),
@@ -545,19 +573,17 @@ export function BourseView({ rows, scope, base }: ViewProps) {
       <span className="min-w-0 text-body">
         {q.name} <span className="text-xs text-subtle">{q.kind}</span>
       </span>
-      <span className="tabular-nums text-subtle">
-        {q.x} puis {q.y}
-      </span>
+      <span className="tabular-nums text-subtle">{q.x === 0 ? `absent puis ${q.y}` : `${q.x} puis ${q.y}`}</span>
       <span className={`flex w-20 items-center justify-end gap-1 tabular-nums ${rising ? "text-accent" : "text-muted"}`}>
         {rising ? <IconTrendUp /> : <IconTrendDown />}
-        {q.ratio == null ? "nouveau" : `${q.ratio > 0 ? "+" : ""}${Math.round(q.ratio * 100)} %`}
+        {`${q.d > 0 ? "+" : ""}${(Math.round(q.d * 1000) / 10).toLocaleString("fr-FR")} pt`}
       </span>
     </li>
   );
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        La cote de chaque acteur et de chaque mot fréquent {scope} : sa part des titres dans la seconde moitié de la période ({b.length} news) comparée à la première ({a.length} news). Au moins 3 mentions pour être coté.
+        La cote de chaque acteur et de chaque mot fréquent {scope} : sa part des titres dans la seconde moitié de la période ({b.length} news) comparée à la première ({a.length} news). L&apos;écart est donné en points de pourcentage. Au moins 3 mentions pour être coté.
       </p>
       <div className="grid gap-8 md:grid-cols-2">
         <section className="flex flex-col">
@@ -569,7 +595,7 @@ export function BourseView({ rows, scope, base }: ViewProps) {
               ))}
             </ul>
           ) : (
-            <p className="m-0 py-3 text-sm text-muted">Rien ne monte.</p>
+            <p className="m-0 py-3 text-sm text-muted">{quotes.length ? "Rien ne monte." : "Aucun sujet n'atteint 3 mentions."}</p>
           )}
         </section>
         <section className="flex flex-col">
@@ -581,7 +607,7 @@ export function BourseView({ rows, scope, base }: ViewProps) {
               ))}
             </ul>
           ) : (
-            <p className="m-0 py-3 text-sm text-muted">Rien ne baisse.</p>
+            <p className="m-0 py-3 text-sm text-muted">{quotes.length ? "Rien ne baisse." : "Aucun sujet n'atteint 3 mentions."}</p>
           )}
         </section>
       </div>
@@ -612,7 +638,10 @@ export async function FeuxView({ supabase, rows, scope, base }: ViewProps) {
     if (e) return <Empty>Tes sujets suivis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
     for (const row of data) {
       const r = byId.get(row.cluster_id);
-      if (r) byTopic.set(row.topic_id, [...(byTopic.get(row.topic_id) ?? []), r]);
+      if (!r) continue;
+      const g = byTopic.get(row.topic_id);
+      if (g) g.push(r);
+      else byTopic.set(row.topic_id, [r]);
     }
   }
   const LIGHT = {
@@ -630,7 +659,7 @@ export async function FeuxView({ supabase, rows, scope, base }: ViewProps) {
     .sort((a, b) => ["rouge", "orange", "vert", "gris"].indexOf(a.light) - ["rouge", "orange", "vert", "gris"].indexOf(b.light) || b.items.length - a.items.length);
   return (
     <div className="flex flex-col gap-6">
-      <p className="m-0 text-sm text-muted">Un feu par sujet suivi {scope} : rouge s&apos;il a une majeure, orange une notable, vert des news mineures seulement, gris rien.</p>
+      <p className="m-0 text-sm text-muted">Un feu par sujet suivi {scope} : rouge s&apos;il a une majeure, orange une notable, vert des news mineures seulement, gris aucune news sur la période.</p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {lights.map((x) => (
           <li key={x.id} className="flex items-start gap-4 rounded-xl border border-line bg-card p-4">
