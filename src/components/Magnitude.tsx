@@ -62,7 +62,7 @@ export function BriefRow({ c, children }: { c: Cluster; children?: ReactNode }) 
           {label}
           <IconChevron size={14} className="shrink-0 self-center text-subtle transition group-open/brief:rotate-180" />
         </summary>
-        <div className="-mx-1 border-t border-line/60 [&>article]:border-b-0 [&>article]:pb-3 [&>article]:pt-3">{children}</div>
+        <div className="border-t border-line/60 pb-3 [&>article]:border-b-0 [&>article]:pb-3 [&>article]:pt-3">{children}</div>
       </details>
     );
   return href ? (

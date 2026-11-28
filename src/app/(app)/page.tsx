@@ -347,11 +347,13 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
 
         {tiers && tiers.brief.length > 0 && (
           <section id="bref" aria-label="En bref" className="flex scroll-mt-24 flex-col">
-            <TierTitle note={`${tiers.briefTotal} autres news, les plus récentes d'abord`}>En bref</TierTitle>
+            <TierTitle note={`${tiers.briefTotal} autres news, les plus récentes d'abord ; clique pour déplier`}>En bref</TierTitle>
             <div className="flex flex-col">
               {tiers.brief.slice(0, BRIEF_SHOWN).map((c) => (
                 <div key={c.id} id={`n-${c.id}`} className="scroll-mt-24">
-                  <BriefRow c={c} />
+                  <BriefRow c={c}>
+                    <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
+                  </BriefRow>
                 </div>
               ))}
             </div>
@@ -364,7 +366,9 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
                 <div className="flex flex-col">
                   {tiers.brief.slice(BRIEF_SHOWN).map((c) => (
                     <div key={c.id} id={`n-${c.id}`} className="scroll-mt-24">
-                      <BriefRow c={c} />
+                      <BriefRow c={c}>
+                        <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
+                      </BriefRow>
                     </div>
                   ))}
                 </div>
