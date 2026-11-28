@@ -1,0 +1,18 @@
+# Outil temporaire : vérifie depuis les serveurs GitHub les flux et comptes X étrangers candidats.
+# Ne tourne que sur cette branche de travail (jamais fusionné dans main).
+name: Vérif sources étrangères
+on:
+  push:
+    branches: [claude/project-thread-0ozfo4]
+    paths: ["outils/verif-etrangeres/**", ".github/workflows/verif-etrangeres.yml"]
+jobs:
+  verif:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node outils/verif-etrangeres/verif.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: verif-etrangeres, path: outils/verif-etrangeres/*-verifies.csv }
