@@ -1,0 +1,1 @@
+nom,site_url,flux_url,langue(FR/EN),type(Généraliste/Tech grand public/Tech pro/IA spécialisée/Business/Agrégateur),taille(Gros/Moyen/Petit),statut_flux(ok/bloqué/général seulement/réparation),items_ia_sur_30,ia_par_jour_estime,avis(Recommandé/Pourquoi pas/Déconseillé),pourquoi
