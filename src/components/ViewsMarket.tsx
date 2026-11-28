@@ -45,15 +45,32 @@ const NewsLine = ({ r, base, note }: { r: ViewRow; base: ViewBase; note?: React.
   </li>
 );
 const More = ({ shown, total }: { shown: number; total: number }) => (total > shown ? <p className="m-0 pt-1 text-xs text-subtle">{shown} affichées sur {total}.</p> : null);
+/** Pastilles pour les 16 premiers (l'élément actif toujours compris) et liste complète dépliable */
 function Picker<T extends { slug: string; name: string }>({ label, list, current, href, count }: { label: string; list: T[]; current: T; href: (slug: string) => string; count?: (x: T) => number }) {
+  const shown = list.slice(0, 16);
+  if (!shown.includes(current)) shown.unshift(current);
   return (
-    <nav aria-label={label} className="flex flex-wrap gap-1.5">
-      {list.map((x) => (
-        <Link key={x.slug} href={href(x.slug)} aria-current={x === current ? "true" : undefined} className={chip(x === current)}>
-          {x.name}
-          {count && <span className="text-xs tabular-nums text-subtle">{count(x)}</span>}
-        </Link>
-      ))}
+    <nav aria-label={label} className="flex flex-col gap-1.5">
+      <span className="flex flex-wrap gap-1.5">
+        {shown.map((x) => (
+          <Link key={x.slug} href={href(x.slug)} aria-current={x === current ? "true" : undefined} className={chip(x === current)}>
+            {x.name}
+            {count && <span className="text-xs tabular-nums text-subtle">{count(x)}</span>}
+          </Link>
+        ))}
+      </span>
+      {list.length > 16 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer py-1 text-xs text-subtle hover:text-fg">Toute la liste ({list.length})</summary>
+          <span className="flex flex-wrap gap-x-3 gap-y-1 pt-1">
+            {list.map((x) => (
+              <Link key={x.slug} href={href(x.slug)} aria-current={x === current ? "true" : undefined} className={`py-1 ${x === current ? "font-semibold text-accent-fg" : "text-muted hover:text-fg"}`}>
+                {x.name}
+              </Link>
+            ))}
+          </span>
+        </details>
+      )}
     </nav>
   );
 }
@@ -61,17 +78,17 @@ function Picker<T extends { slug: string; name: string }>({ label, list, current
 // Personnes : dirigeants et chercheurs les plus cités, avec leur rôle (à la date du 28/11/2026, à vérifier dans l'article)
 const PEOPLE: [string, string, string][] = [
   ["Sam Altman", "PDG d'OpenAI", "Sam Altman|Altman"],
-  ["Dario Amodei", "PDG d'Anthropic", "Dario Amodei|Amodei"],
+  ["Dario Amodei", "PDG d'Anthropic", "Dario Amodei|(?<!Daniela )Amodei"],
   ["Demis Hassabis", "PDG de Google DeepMind", "Demis Hassabis|Hassabis"],
   ["Sundar Pichai", "PDG de Google", "Sundar Pichai|Pichai"],
   ["Satya Nadella", "PDG de Microsoft", "Satya Nadella|Nadella"],
   ["Mark Zuckerberg", "PDG de Meta", "Mark Zuckerberg|Zuckerberg"],
   ["Elon Musk", "xAI, Tesla, SpaceX", "Elon Musk|Musk"],
-  ["Jensen Huang", "PDG de Nvidia", "Jensen Huang"],
+  ["Jensen Huang", "PDG de Nvidia", "Jensen Huang|(?<=Nvidia.{0,40})Huang|Huang(?=.{0,40}Nvidia)"],
   ["Lisa Su", "PDG d'AMD", "Lisa Su"],
   ["Tim Cook", "PDG d'Apple", "Tim Cook"],
   ["Andy Jassy", "PDG d'Amazon", "Andy Jassy|Jassy"],
-  ["Arthur Mensch", "PDG de Mistral AI", "Arthur Mensch|Mensch"],
+  ["Arthur Mensch", "PDG de Mistral AI", "Arthur Mensch"],
   ["Mustafa Suleyman", "Microsoft AI", "Mustafa Suleyman|Suleyman"],
   ["Yann LeCun", "chercheur, ex-Meta", "Yann LeCun|LeCun"],
   ["Geoffrey Hinton", "chercheur, prix Nobel", "Geoffrey Hinton|Hinton"],
@@ -86,11 +103,11 @@ const PERSONS = PEOPLE.map(([name, role, alts]) => ({ slug: slugOf(name), name, 
 // Produits et marchés : chaque produit reconnu en mot entier dans les titres
 const PRODUCTS: [string, string, string][] = [
   ["ChatGPT", "assistants", "ChatGPT"],
-  ["Claude", "assistants", "Claude"],
+  ["Claude", "assistants", "Claude(?! Shannon| Lelouch| François| Chabrol| Monet| Debussy)"],
   ["Gemini", "assistants", "Gemini"],
   ["Copilot", "assistants", "Copilot"],
   ["Grok", "assistants", "Grok"],
-  ["Le Chat", "assistants", "Le Chat"],
+  ["Le Chat", "assistants", "Le Chat de Mistral|Mistral Le Chat|Le Chat Pro|application Le Chat"],
   ["Perplexity", "assistants", "Perplexity"],
   ["Meta AI", "assistants", "Meta AI"],
   ["Siri", "assistants", "Siri"],
@@ -114,24 +131,62 @@ const PRODUCTS: [string, string, string][] = [
   ["Unitree", "robots", "Unitree"],
   ["Figure", "robots", "Figure AI|Figure 0\\d"],
 ];
-const ITEMS = PRODUCTS.map(([name, market, alts]) => ({ slug: slugOf(name), name, market, re: word(alts) }));
+const ITEMS = PRODUCTS.map(([name, market, alts]) => ({ slug: slugOf(name), name, market, re: word(alts), all: new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts})(?![\\p{L}\\p{N}])`, "giu") }));
 const MARKETS = [...new Set(PRODUCTS.map(([, m]) => m))].map((m) => ({ slug: slugOf(m), name: m.charAt(0).toUpperCase() + m.slice(1), key: m }));
-/** « Claude Code » ne doit pas compter pour « Claude » ni « GitHub Copilot » pour « Copilot » */
+/**
+ * Produits cités dans un titre. Une mention contenue dans une mention plus longue ne compte pas (« Claude Code »
+ * ne compte pas pour « Claude ») ; une autre mention autonome du nom court compte toujours. Mémorisé par titre.
+ */
+const HITS = new Map<string, typeof ITEMS>();
 const productHits = (s: string) => {
-  const found = ITEMS.filter((p) => p.re.test(s));
-  return found.filter((p) => !found.some((q) => q !== p && q.name.includes(p.name) && q.re.test(s)));
+  const cached = HITS.get(s);
+  if (cached) return cached;
+  const spans = ITEMS.flatMap((p) => [...s.matchAll(p.all)].map((m) => ({ p, a: m.index ?? 0, b: (m.index ?? 0) + m[0].length })));
+  const kept = spans.filter((x) => !spans.some((y) => y !== x && y.a <= x.a && y.b >= x.b && y.b - y.a > x.b - x.a));
+  const out = [...new Set(kept.map((x) => x.p))];
+  if (HITS.size > 20000) HITS.clear();
+  HITS.set(s, out);
+  return out;
 };
 
 // Sorties de modèles : un verbe de sortie et un nom de modèle dans le titre
-const RELEASE = word("lance|lancent|dévoile|dévoilent|présente|présentent|publie|publient|sort|sortent|déploie|déploient|ouvre|libère|annonce|annoncent|rend disponible|met en ligne");
-const MODEL = /(?<![\p{L}\p{N}])(?:GPT-?\d[\w.-]*|o\d(?:-\w+)?|Claude(?: \w+)? \d[\d.]*|Claude (?:Opus|Sonnet|Haiku|Fable)\b[\w. ]*|Gemini \d[\w. -]*|Gemma ?\d*|Llama ?\d[\w.]*|Mistral \w+|Magistral|Devstral|Codestral|Qwen ?\d?[\w.-]*|DeepSeek[- ][\w.-]+|Kimi ?K?\d*[\w.]*|GLM-?\d[\w.]*|Grok ?\d[\w.]*|MiniMax[- ]?M?\d*|Phi-?\d+|Nova \w+|Sora ?\d*|Veo ?\d*)/u;
-const MODEL_WORD = word("modèle|modèles|LLM|IA open source|open-weight|poids ouverts");
+const RELEASE = word("lance|lancent|lancement de|dévoile|dévoilent|présente|présentent|publie|publient|sort|sortent|sortie de|déploie|déploient|libère|annonce|annoncent|rend disponible|met en ligne|désormais disponible|est disponible|arrive|débarque");
+// Noms de modèles bornés (pas de mots libres après le numéro), insensibles à la casse
+const MODEL_SRC = String.raw`(?<![\p{L}\p{N}])(?:GPT-?\d(?:\.\d+)?(?:-?(?:mini|nano|pro|turbo|o))?|o\d(?:-(?:mini|pro))?|Claude (?:Opus|Sonnet|Haiku|Fable)(?: \d(?:\.\d)?)?|Claude \d(?:\.\d)?|Gemini \d(?:\.\d)?(?: (?:Pro|Flash|Ultra|Nano))?|Gemma ?\d*|Llama ?\d(?:\.\d)?|Mistral (?:Large|Medium|Small)(?: \d(?:\.\d)?)?|Magistral|Devstral|Codestral|Qwen ?\d(?:\.\d)?(?:-\w+)?|DeepSeek[- ](?:V|R)\d(?:\.\d)?|Kimi K\d(?:\.\d)?|GLM-?\d(?:\.\d)?|Grok ?\d(?:\.\d)?|MiniMax[- ]M\d(?:\.\d)?|Phi-?\d+|Sora ?\d?|Veo ?\d?)(?![\p{L}\p{N}])`;
+const MODEL = new RegExp(MODEL_SRC, "iu");
+const MODEL_ALL = new RegExp(MODEL_SRC, "giu");
+const MODEL_WORD = word("modèle d'IA|modèle d’IA|modèle de langage|modèles de langage|grand modèle|LLM|modèle open source|modèle open-weight|modèle de raisonnement");
+const NOT_RELEASE = word("panne|pannes|modèle économique|modèle d'affaires|modèle d’affaires|business model");
 const isRelease = (r: ViewRow) => {
   const s = r.title_fr ?? "";
-  return RELEASE.test(s) && (MODEL.test(s) || MODEL_WORD.test(s));
+  return RELEASE.test(s) && (MODEL.test(s) || MODEL_WORD.test(s)) && !NOT_RELEASE.test(s);
 };
-const OPEN = word("open source|open-source|open weight|open-weight|poids ouverts|poids libres|licence Apache|licence MIT|en libre accès|sur Hugging Face");
-const labOf = (s: string) => ACTORS.find(([, test]) => test(s))?.[0] ?? null;
+const OPEN = word("open source|open-source|open weight|open-weight|poids ouverts|poids libres|publie les poids|publient les poids|licence Apache|licence MIT|en source ouverte");
+// Labo : celui dont le nom apparaît le plus tôt dans le titre
+const B0 = "(?<![\\p{L}\\p{N}])(?:";
+const B1 = ")(?![\\p{L}\\p{N}])";
+const LAB_RES: [string, RegExp][] = [
+  ["OpenAI", "OpenAI|ChatGPT|Codex|Sora|Altman|GPT-\\d|o\\d(?:-mini|-pro)?", "iu"],
+  ["Anthropic", "Anthropic|Claude|Amodei", "iu"],
+  ["Google", "Google|Gemini|Gemma|Veo|DeepMind|Alphabet", "iu"],
+  ["Meta", "Meta|Llama|Zuckerberg", "u"],
+  ["Microsoft", "Microsoft|Copilot|Azure|Phi-?\\d+", "iu"],
+  ["Nvidia", "Nvidia|Nemotron", "iu"],
+  ["Apple", "Apple", "u"],
+  ["xAI", "xAI|Grok", "u"],
+  ["Mistral", "Mistral|Magistral|Devstral|Codestral", "iu"],
+  ["Amazon", "Amazon|AWS|Nova", "u"],
+  ["DeepSeek", "DeepSeek", "iu"],
+  ["Chine (labos)", "Qwen|Alibaba|Moonshot|Kimi|Zhipu|GLM|Baidu|Tencent|ByteDance|MiniMax", "iu"],
+].map(([name, alts, flags]) => [name, new RegExp(B0 + alts + B1, flags)] as [string, RegExp]);
+const labOf = (s: string) => {
+  let best: { name: string; at: number } | null = null;
+  for (const [name, re] of LAB_RES) {
+    const m = re.exec(s);
+    if (m && (!best || m.index < best.at)) best = { name, at: m.index };
+  }
+  return best?.name ?? null;
+};
 const LAB_COLORS = ["#F0BC70", "#7FB3FF", "#C7A0FF", "#6FD3B8", "#FF9F8A", "#E8D27A", "#9AD07A", "#F59BC9", "#8FD0E0", "#D6B48A", "#B5B9C9", "#E0A86B", "#A7C4A0"];
 const labColor = (lab: string | null) => (lab ? LAB_COLORS[ACTORS.findIndex(([n]) => n === lab) % LAB_COLORS.length] : "var(--color-line-strong)");
 
@@ -157,39 +212,51 @@ export async function JoursSemaineView({ supabase, base }: ViewProps) {
   }, 12000);
   if (error) return <Empty>Les quatre dernières semaines n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
   if (!data.length) return <Empty>Aucune news sur les quatre dernières semaines.</Empty>;
+  // Début de la collecte : la plus ancienne news, tous thèmes confondus
+  const { data: oldest } = await supabase.from("clusters").select("first_at").order("first_at", { ascending: true }).limit(1);
+  const origin = Date.parse(((oldest ?? []) as { first_at: string }[])[0]?.first_at ?? new Date(since).toISOString());
+  const startDay = dayOf(Math.max(since, origin) + DAY);
   // Jour de la semaine à l'heure de Dubaï (0 = lundi), et nombre de jours de chaque sorte dans la fenêtre
   const wd = (ms: number) => (["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(new Date(ms).toLocaleDateString("en-US", { timeZone: TZ, weekday: "short" })) + 7) % 7;
-  const counts = Array.from({ length: 7 }, () => 0);
-  for (const c of data) counts[wd(Date.parse(c.first_at))]++;
-  const firstDay = Math.min(...data.map((c) => Date.parse(c.first_at)));
   const days = Array.from({ length: 7 }, () => 0);
-  const seen = new Set<string>();
-  for (let ms = Math.max(since, firstDay); ms <= now; ms += 3600_000) {
+  const covered = new Set<string>();
+  // Journées complètes seulement : du lendemain du début de la collecte (ou de la fenêtre) jusqu'à hier, heure de Dubaï
+  for (let ms = since + DAY; dayOf(ms) !== dayOf(now); ms += DAY) {
     const d = dayOf(ms);
-    if (seen.has(d)) continue;
-    seen.add(d);
-    days[wd(ms)]++;
+    if (d < startDay || covered.has(d)) continue;
+    covered.add(d);
+    days[wd(Date.parse(`${d}T12:00:00+04:00`))]++;
+  }
+  const counts = Array.from({ length: 7 }, () => 0);
+  for (const c of data) {
+    const ms = Date.parse(c.first_at);
+    if (covered.has(dayOf(ms))) counts[wd(ms)]++;
   }
   const avg = counts.map((n, i) => (days[i] ? n / days[i] : 0));
   const max = Math.max(...avg, 1);
-  const top = avg.indexOf(Math.max(...avg));
+  const best = Math.max(...avg);
+  const tops = avg.flatMap((v, i) => (v === best && best > 0 ? [i] : []));
+  const top = tops[0] ?? -1;
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Nombre moyen de news par jour de la semaine sur les quatre dernières semaines{base.theme ? ", pour ce thème" : ""} ({plural(data.length, "news")}, heure de Dubaï, news masquées exclues). Le jour le plus chargé : le {WEEKDAYS[top]}. Cette vue ne dépend pas de la période choisie.
-        {firstDay > since + DAY ? " La collecte a commencé il y a moins de quatre semaines : chaque moyenne porte sur les jours disponibles." : ""}
+        Nombre moyen de news par jour de la semaine sur les quatre dernières semaines{base.theme ? ", pour ce thème" : ""} (journées complètes, heure de Dubaï, news masquées exclues, sur {plural(covered.size, "jour")}).{" "}
+        {top < 0 ? "" : tops.length > 1 ? `Jours les plus chargés, à égalité : ${tops.map((i) => WEEKDAYS[i]).join(", ")}.` : `Le jour le plus chargé : le ${WEEKDAYS[top]}.`} Cette vue ne dépend pas de la période choisie.
+        {covered.size < 28 ? " La collecte a commencé il y a moins de quatre semaines : chaque moyenne porte sur les jours disponibles." : ""}
       </p>
       <ul className="m-0 flex list-none items-end gap-2 p-0" style={{ height: 220 }}>
         {avg.map((v, i) => (
           <li key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-            <span className="text-xs tabular-nums text-muted">{v.toLocaleString("fr-FR", { maximumFractionDigits: 0 })}</span>
+            <span className="text-xs tabular-nums text-muted" aria-hidden="true">
+              {v.toLocaleString("fr-FR", { maximumFractionDigits: 0 })}
+            </span>
             <span className={`w-full rounded-t ${i === top ? "bg-accent" : "bg-accent/40"}`} style={{ height: `${(v / max) * 160}px` }} aria-hidden="true" />
-            <span className="text-xs text-subtle">
+            <span className="text-xs text-subtle" aria-hidden="true">
               <span className="sm:hidden">{WEEKDAYS[i].slice(0, 3)}</span>
               <span className="max-sm:hidden">{WEEKDAYS[i]}</span>
             </span>
             <span className="sr-only">
-              {WEEKDAYS[i]} : {Math.round(v)} news en moyenne, sur {plural(days[i], "jour")}
+              {WEEKDAYS[i]} : {Math.round(v)} news en moyenne, sur {plural(days[i], "jour")} ({counts[i]} au total)
             </span>
           </li>
         ))}
@@ -220,7 +287,7 @@ export async function CouverturesView({ supabase }: ViewProps) {
                 {rest.length > 0 && (
                   <span className="flex flex-col gap-1 text-xs text-muted">
                     {rest.slice(0, 3).map((h) => (
-                      <span key={h.cluster_id} className="line-clamp-1">
+                      <span key={h.cluster_id} className="sm:line-clamp-1">
                         {h.title}
                       </span>
                     ))}
@@ -264,7 +331,7 @@ export function TrombinoscopeView({ rows, scope, base }: ViewProps) {
               </Link>
               <span className="text-xs text-subtle">{p.role}</span>
               <span className="text-xs text-muted">{plural(p.hits.length, "news")}</span>
-              <Link href={loupe(base, p.hits[0].id)} className="line-clamp-2 text-xs text-muted hover:text-fg">
+              <Link href={loupe(base, p.hits[0].id)} className="text-xs text-muted hover:text-fg sm:line-clamp-2">
                 {title(p.hits[0])}
               </Link>
             </span>
@@ -318,25 +385,29 @@ export function DirigeantsView({ rows, dossiers, scope, params, base }: ViewProp
 }
 
 // 61. Fiche entreprise : news, produits, levées, personnes et procès d'une entreprise
-const MONEY = word("lève|lèvent|levée|levées|financement|valorisation|valorisée|investit|investissement|rachète|rachat|acquiert|acquisition|introduction en Bourse|IPO");
-const LAW = word("procès|plainte|poursuit|poursuivi|poursuites|tribunal|juge|justice|amende|condamné|condamnée|enquête|antitrust");
+const MONEY_RE = word("lève|lèvent|levée|levées|financement|valorisation|valorisée|investit|investissement|injecte|rachète|rachat|acquiert|acquisition|introduction en Bourse|IPO");
+const LAW_RE = word("procès|plainte|poursuit en justice|poursuivi|poursuivie|poursuites|tribunal|juge|justice|amende|condamné|condamnée|enquête|antitrust|fait appel");
+const MONEY = { test: (s: string) => MONEY_RE.test(s.replace(/lèvent? le voile/giu, "")) };
+const LAW = { test: (s: string) => LAW_RE.test(s.replace(/poursuit (?:son|sa|ses|le|la|les) /giu, "")) };
 export function FicheEntrepriseView({ rows, scope, params, base }: ViewProps) {
   const present = WIDE_ACTORS.map((a) => ({ ...a, hits: rows.filter((r) => a.test(r.title_fr ?? "")).sort(byImportance) })).filter((a) => a.hits.length && !["union-europeenne", "gouvernement-americain", "chine-labos"].includes(a.slug)).sort((a, b) => b.hits.length - a.hits.length);
   if (!present.length) return <Empty>Aucune entreprise suivie n&apos;est citée dans les titres {scope}.</Empty>;
   const cur = present.find((a) => a.slug === params.a) ?? present[0];
   const s = (r: ViewRow) => r.title_fr ?? "";
-  const products = ITEMS.map((p) => ({ ...p, n: cur.hits.filter((r) => productHits(s(r)).includes(p)).length })).filter((p) => p.n);
+  const pc = new Map<string, number>();
+  for (const r of cur.hits) for (const p of productHits(s(r))) pc.set(p.slug, (pc.get(p.slug) ?? 0) + 1);
+  const products = ITEMS.map((p) => ({ ...p, n: pc.get(p.slug) ?? 0 })).filter((p) => p.n);
   const people = PERSONS.map((p) => ({ ...p, n: cur.hits.filter((r) => p.re.test(s(r))).length })).filter((p) => p.n);
   const sections = [
-    { name: "Argent : levées, rachats, investissements", list: cur.hits.filter((r) => MONEY.test(s(r))) },
-    { name: "Justice : procès, plaintes, enquêtes", list: cur.hits.filter((r) => LAW.test(s(r))) },
+    { name: "Titres qui parlent d'argent : levées, rachats, investissements", list: cur.hits.filter((r) => MONEY.test(s(r))) },
+    { name: "Titres qui parlent de justice : procès, plaintes, enquêtes", list: cur.hits.filter((r) => LAW.test(s(r))) },
     { name: "Sorties de modèles", list: cur.hits.filter(isRelease) },
   ];
   return (
     <div className="flex flex-col gap-6">
-      <Picker label="Entreprise" list={present.slice(0, 16)} current={cur} href={(sl) => viewHref(base, "fiche-entreprise", { a: sl })} count={(a) => a.hits.length} />
+      <Picker label="Entreprise" list={present} current={cur} href={(sl) => viewHref(base, "fiche-entreprise", { a: sl })} count={(a) => a.hits.length} />
       <p className="m-0 text-sm text-muted">
-        Tout ce que les titres {scope} disent de {cur.name}, rangé automatiquement par mots-clés : {plural(cur.hits.length, "news")} au total.
+        Les titres {scope} qui citent {cur.name}, rangés automatiquement par mots-clés : {plural(cur.hits.length, "news")} au total. Une news peut figurer dans plusieurs rubriques, et l&apos;opération citée peut concerner une autre entreprise du titre.
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <section className="flex flex-col gap-2 rounded-xl border border-line p-4">
@@ -377,6 +448,7 @@ export function FicheEntrepriseView({ rows, scope, params, base }: ViewProps) {
 
 // 73. Calendrier des sorties : une case par jour de la période, les sorties de modèles colorées par labo
 export function CalendrierSortiesView({ rows, scope, base }: ViewProps) {
+  const hours = base.periode === "1h" ? 1 : base.periode === "4h" ? 4 : base.periode === "6h" ? 6 : base.periode === "12h" ? 12 : base.periode === "72h" ? 72 : base.periode === "7j" ? 168 : 24;
   const releases = rows.filter(isRelease).sort((a, b) => t(a) - t(b));
   if (!releases.length) return <Empty>Aucune sortie de modèle repérée dans les titres {scope}.</Empty>;
   const byDay = new Map<string, ViewRow[]>();
@@ -386,8 +458,8 @@ export function CalendrierSortiesView({ rows, scope, base }: ViewProps) {
     if (g) g.push(r);
     else byDay.set(d, [r]);
   }
-  const start = Math.min(...rows.map(t));
   const days: string[] = [];
+  const start = Date.now() - hours * 3600_000;
   const today = dayOf(Date.now());
   for (let ms = start; ; ms += DAY) {
     const d = dayOf(Math.min(ms, Date.now()));
@@ -398,7 +470,7 @@ export function CalendrierSortiesView({ rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les sorties et annonces de modèles repérées dans les titres {scope} (un verbe de sortie et un nom de modèle), jour par jour, une couleur par labo. {plural(releases.length, "sortie")} {releases.length > 1 ? "repérées" : "repérée"} ; repérage automatique, le labo est le premier nommé dans le titre.
+        Les sorties et annonces de modèles repérées dans les titres {scope} (un verbe de sortie et un nom de modèle), jour par jour, une couleur par labo. {plural(releases.length, "sortie")} {releases.length > 1 ? "repérées" : "repérée"} ; repérage automatique ; le labo est celui nommé le plus tôt dans le titre, la date est celle de la news.
       </p>
       <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-subtle">
         {labs.map((l) => (
@@ -418,7 +490,9 @@ export function CalendrierSortiesView({ rows, scope, base }: ViewProps) {
                 list.map((r) => (
                   <Link key={r.id} href={loupe(base, r.id)} className="flex items-baseline gap-1.5 text-xs text-body hover:text-fg">
                     <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: labColor(labOf(r.title_fr ?? "")) }} aria-hidden="true" />
-                    <span className="line-clamp-2">{title(r)}</span>
+                    <span className="sm:line-clamp-3">
+                      {title(r)} <span className="text-subtle">· {labOf(r.title_fr ?? "") ?? "labo non reconnu"}</span>
+                    </span>
                   </Link>
                 ))
               ) : (
@@ -433,13 +507,23 @@ export function CalendrierSortiesView({ rows, scope, base }: ViewProps) {
 }
 
 // 74. Fiche produit : fonctions, prix, incidents et autres news d'un produit
-const PRICE = word("prix|tarif|tarifs|abonnement|abonnements|gratuit|gratuite|payant|payante|forfait|offre Pro|offre Plus|facturation");
-const INCIDENT = word("panne|pannes|bug|bugs|incident|incidents|faille|failles|fuite|fuites|indisponible|hors service|piratage|vulnérabilité");
+const PRICE = word("prix de|prix du|baisse de prix|hausse de prix|tarif|tarifs|abonnement|abonnements|gratuit|gratuite|payant|payante|forfait|offre Pro|offre Plus|facturation");
+const INCIDENT = word("panne|pannes|bug|bugs|incident|incidents|faille|failles|fuite de données|fuites de données|indisponible|hors service|piratage|piraté|vulnérabilité");
 const FEATURE = word("lance|dévoile|présente|ajoute|nouvelle fonction|nouvelles fonctions|fonctionnalité|fonctionnalités|mise à jour|intègre|déploie|arrive");
 export function FicheProduitView({ rows, scope, params, base }: ViewProps) {
-  const present = ITEMS.map((p) => ({ ...p, hits: rows.filter((r) => productHits(r.title_fr ?? "").includes(p)).sort(byImportance) })).filter((p) => p.hits.length).sort((a, b) => b.hits.length - a.hits.length);
+  const byProduct = new Map<string, ViewRow[]>();
+  for (const r of rows) for (const p of productHits(r.title_fr ?? "")) byProduct.set(p.slug, [...(byProduct.get(p.slug) ?? []), r]);
+  const all = ITEMS.map((p) => ({ ...p, hits: (byProduct.get(p.slug) ?? []).sort(byImportance) }));
+  const present = all.filter((p) => p.hits.length || p.slug === params.a).sort((a, b) => b.hits.length - a.hits.length);
   if (!present.length) return <Empty>Aucun des {ITEMS.length} produits suivis n&apos;est cité dans les titres {scope}.</Empty>;
   const cur = present.find((p) => p.slug === params.a) ?? present[0];
+  if (!cur.hits.length)
+    return (
+      <div className="flex flex-col gap-6">
+        <Picker label="Produit" list={present} current={cur} href={(sl) => viewHref(base, "fiche-produit", { a: sl })} count={(p) => p.hits.length} />
+        <Empty>Aucun titre {scope} ne cite {cur.name}.</Empty>
+      </div>
+    );
   const s = (r: ViewRow) => r.title_fr ?? "";
   const used = new Set<number>();
   const take = (f: (r: ViewRow) => boolean) => cur.hits.filter((r) => !used.has(r.id) && f(r) && used.add(r.id));
@@ -451,7 +535,7 @@ export function FicheProduitView({ rows, scope, params, base }: ViewProps) {
   ];
   return (
     <div className="flex flex-col gap-6">
-      <Picker label="Produit" list={present.slice(0, 16)} current={cur} href={(sl) => viewHref(base, "fiche-produit", { a: sl })} count={(p) => p.hits.length} />
+      <Picker label="Produit" list={present} current={cur} href={(sl) => viewHref(base, "fiche-produit", { a: sl })} count={(p) => p.hits.length} />
       <p className="m-0 text-sm text-muted">
         Les news {scope} qui citent {cur.name} ({cur.market}), rangées par mots-clés du titre ; chaque news n&apos;apparaît qu&apos;une fois, dans la première rubrique qui lui correspond.
       </p>
@@ -480,7 +564,7 @@ const BENCHMARKS: [string, string][] = [
   ["MMLU", "MMLU(?:-Pro)?"],
   ["GPQA", "GPQA(?: Diamond)?"],
   ["ARC-AGI", "ARC-AGI(?:-\\d)?"],
-  ["Humanity's Last Exam", "Humanity'?s Last Exam|HLE"],
+  ["Humanity's Last Exam", "Humanity['’]?s Last Exam"],
   ["LMArena", "LMArena|Chatbot Arena|LM Arena"],
   ["AIME", "AIME(?: \\d{4})?"],
   ["HumanEval", "HumanEval"],
@@ -488,10 +572,9 @@ const BENCHMARKS: [string, string][] = [
   ["OSWorld", "OSWorld"],
   ["FrontierMath", "FrontierMath"],
   ["MATH", "MATH-500|benchmark MATH"],
-  ["τ-bench", "τ-bench|tau-bench|TAU-bench"],
-  ["METR", "METR"],
+  ["τ-bench", "τ-bench|tau-bench"],
 ];
-const BENCH = BENCHMARKS.map(([name, alts]) => ({ name, re: new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts})(?![\\p{L}\\p{N}])`, "u") }));
+const BENCH = BENCHMARKS.map(([name, alts]) => ({ name, re: new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts})(?![\\p{L}\\p{N}])`, "iu") }));
 export async function BenchmarksView({ supabase, rows, scope, base }: ViewProps) {
   const top = [...rows].sort(byImportance).slice(0, 300);
   const { summaries, error } = await summariesOf(supabase, top.map((r) => r.id));
@@ -499,8 +582,12 @@ export async function BenchmarksView({ supabase, rows, scope, base }: ViewProps)
     const hits = top.filter((r) => b.re.test(`${r.title_fr ?? ""}\n${summaries.get(r.id) ?? ""}`));
     const models = new Map<string, number>();
     for (const r of hits) {
-      const m = `${r.title_fr ?? ""} ${summaries.get(r.id) ?? ""}`.match(new RegExp(MODEL.source, "gu")) ?? [];
-      for (const x of new Set(m.map((v) => v.trim()))) models.set(x, (models.get(x) ?? 0) + 1);
+      const m = `${r.title_fr ?? ""} ${summaries.get(r.id) ?? ""}`.match(MODEL_ALL) ?? [];
+      // Une même graphie à la casse près compte pour un seul modèle
+      for (const x of new Set(m.map((v) => v.trim().replace(/\s+/g, " ")))) {
+        const key = [...models.keys()].find((k) => k.toLowerCase() === x.toLowerCase()) ?? x;
+        models.set(key, (models.get(key) ?? 0) + 1);
+      }
     }
     return { ...b, hits, models: [...models.entries()].sort((a, c) => c[1] - a[1]).slice(0, 5) };
   })
@@ -511,7 +598,7 @@ export async function BenchmarksView({ supabase, rows, scope, base }: ViewProps)
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les tests de référence (benchmarks) cités dans les titres et résumés des {cover} {scope}, avec les modèles nommés dans les mêmes news. Un modèle cité à côté d&apos;un test n&apos;est pas forcément en tête de ce test : ouvre la news pour le classement exact.
+        Les tests de référence (benchmarks) cités dans les titres et résumés des {cover} {scope} ({summaries.size} résumés lus), avec les modèles nommés dans les mêmes news. Un modèle cité à côté d&apos;un test n&apos;est pas forcément en tête de ce test : ouvre la news pour le classement exact.
         {error && " Une partie des résumés n'a pas pu être lue : la liste est incomplète."}
       </p>
       <ul className="m-0 grid list-none gap-4 p-0 md:grid-cols-2">
@@ -543,19 +630,20 @@ export function OuvertFermeView({ rows, scope, base }: ViewProps) {
   const releases = rows.filter(isRelease).sort(byImportance);
   if (!releases.length) return <Empty>Aucune sortie de modèle repérée dans les titres {scope}.</Empty>;
   const open = releases.filter((r) => OPEN.test(r.title_fr ?? ""));
-  const other = releases.filter((r) => !open.includes(r));
+  const openIds = new Set(open.map((r) => r.id));
+  const other = releases.filter((r) => !openIds.has(r.id));
   const share = Math.round((open.length / releases.length) * 100);
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les {plural(releases.length, "sortie")} de modèles repérées {scope}, rangées selon que le titre annonce des poids ouverts (open source, open-weight, licence libre, Hugging Face) ou non. {share} % annoncent des poids ouverts. Un titre muet sur la licence ne prouve pas que le modèle est fermé.
+        Les {plural(releases.length, "sortie")} de modèles repérées {scope}, rangées selon que le titre contient un indice d&apos;ouverture (open source, open-weight, poids publiés, licence libre) ou non : {share} % en contiennent un. Un titre muet sur la licence ne prouve pas que le modèle est fermé, et un indice ne prouve pas que les poids sont publiés.
       </p>
       <div className="flex h-3 overflow-hidden rounded-full bg-line" aria-hidden="true">
         <span className="h-full bg-accent" style={{ width: `${share}%` }} />
       </div>
       <div className="grid gap-6 md:grid-cols-2">
         {[
-          { name: "Poids ouverts annoncés", list: open },
+          { name: "Avec un indice d'ouverture", list: open },
           { name: "Sans mention d'ouverture", list: other },
         ].map((g) => (
           <section key={g.name} className="flex min-w-0 flex-col">
@@ -580,25 +668,35 @@ export function OuvertFermeView({ rows, scope, base }: ViewProps) {
 // 81. Course aux modèles : une piste par labo, chaque sortie fait avancer son coureur selon son ampleur
 export function CourseModelesView({ rows, scope, base }: ViewProps) {
   const releases = rows.filter(isRelease);
+  // Une sortie couverte par plusieurs news d'un même dossier ne compte qu'une fois (la news la plus importante)
+  const lab = new Map(releases.map((r) => [r.id, labOf(r.title_fr ?? "")]));
+  const unique = new Map<string, ViewRow>();
+  for (const r of [...releases].sort(byImportance)) {
+    const key = r.dossier_id != null ? `d${r.dossier_id}` : `n${r.id}`;
+    if (!unique.has(key)) unique.set(key, r);
+  }
+  const counted = [...unique.values()];
   const lanes = ACTORS.map(([name]) => {
-    const list = releases.filter((r) => labOf(r.title_fr ?? "") === name).sort((a, b) => t(a) - t(b));
+    const list = counted.filter((r) => lab.get(r.id) === name).sort((a, b) => t(a) - t(b));
     return { name, list, score: list.reduce((s, r) => s + 1 + RANK[r.m], 0) };
   })
     .filter((l) => l.list.length)
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "fr"));
-  if (!lanes.length) return <Empty>Aucune sortie de modèle repérée dans les titres {scope}.</Empty>;
+  const orphans = counted.filter((r) => !lab.get(r.id)).length;
+  if (!lanes.length) return <Empty>Aucune sortie de modèle attribuée à un labo suivi {scope}{orphans ? ` (${plural(orphans, "sortie")} sans labo reconnu)` : ""}.</Empty>;
+  const rankOf = (score: number) => 1 + lanes.filter((l) => l.score > score).length;
   const max = Math.max(...lanes.map((l) => l.score));
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Une piste par labo. Chaque sortie de modèle repérée {scope} fait avancer son coureur : 1 point pour une sortie mineure, 2 pour une notable, 3 pour une majeure. Le premier a le plus avancé, pas forcément le meilleur modèle.
+        Une piste par labo. Chaque sortie de modèle repérée {scope} fait avancer son coureur : 1 point pour une sortie mineure, 2 pour une notable, 3 pour une majeure ; plusieurs news d&apos;un même dossier comptent pour une seule sortie. Le premier a le plus avancé, pas forcément le meilleur modèle.{orphans ? ` ${plural(orphans, "sortie")} sans labo reconnu ne sont pas comptées.` : ""}
       </p>
       <ol className="m-0 flex list-none flex-col gap-4 p-0">
-        {lanes.map((l, i) => (
+        {lanes.map((l) => (
           <li key={l.name} className="flex flex-col gap-1.5">
             <span className="flex items-baseline justify-between gap-3 text-sm">
               <span className="text-body">
-                <span className="mr-2 tabular-nums text-subtle">{i + 1}.</span>
+                <span className="mr-2 tabular-nums text-subtle">{rankOf(l.score)}.</span>
                 {l.name}
               </span>
               <span className="tabular-nums text-muted">
@@ -623,10 +721,11 @@ export function CourseModelesView({ rows, scope, base }: ViewProps) {
 }
 
 // 82. Statut des lancements : chaque annonce de produit ou de modèle avec le statut que dit son titre
+const NOT_YET = word("pas disponible|pas encore disponible|ne sera pas disponible|pas avant|ne sortira pas");
 const STATUS: { key: string; name: string; re: RegExp }[] = [
   { key: "retard", name: "Repoussé, suspendu ou retiré", re: word("repousse|repoussé|repoussée|retarde|retardé|retardée|retire|retiré|retirée|suspend|suspendu|suspendue|abandonne|abandonné|reporte|reporté") },
+  { key: "apercu", name: "En aperçu ou en test", re: word("preview|aperçu|bêta|beta|accès anticipé|liste d'attente|liste d’attente|en test|teste|testent|expérimental|expérimentale|prototype") },
   { key: "dispo", name: "Disponible", re: word("disponible|disponibles|déploie|déployé|déployée|accessible|accessibles|lancé|lancée|sort|arrive|arrivent|ouvert à tous|pour tous") },
-  { key: "apercu", name: "En aperçu ou en test", re: word("preview|aperçu|bêta|beta|accès anticipé|liste d'attente|en test|teste|testent|expérimental|expérimentale|prototype") },
   { key: "annonce", name: "Annoncé, pas encore disponible", re: word("annonce|annoncé|annoncée|prévoit|prévu|prévue|bientôt|à venir|en 2027|l'an prochain|promet|dévoile|présente") },
 ];
 export function StatutLancementsView({ rows, scope, base }: ViewProps) {
@@ -635,14 +734,16 @@ export function StatutLancementsView({ rows, scope, base }: ViewProps) {
   const groups = STATUS.map((st) => ({ ...st, list: [] as ViewRow[] }));
   const unknown: ViewRow[] = [];
   for (const r of launches.sort(byImportance)) {
-    const g = groups.find((x) => x.re.test(r.title_fr ?? ""));
+    const s = r.title_fr ?? "";
+    // Une négation (« pas avant décembre ») l'emporte sur « disponible »
+    const g = NOT_YET.test(s) ? groups.find((x) => x.key === "annonce") : groups.find((x) => x.re.test(s));
     if (g) g.list.push(r);
     else unknown.push(r);
   }
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les annonces de produits et de modèles {scope}, rangées selon ce que dit leur titre : repoussé, disponible, en aperçu ou seulement annoncé. Le statut est celui du titre au moment de la news, pas une mise à jour en continu.
+        Les annonces de produits et de modèles {scope}, rangées selon le premier indice que donne leur titre : repoussé ou retiré, en aperçu, disponible ou seulement annoncé. Le statut est celui du titre au moment de la news, pas une mise à jour en continu ; « retiré » peut concerner une seule fonction.
       </p>
       {[...groups, { key: "inconnu", name: "Statut non précisé", list: unknown }].map((g) => (
         <section key={g.key} className="flex flex-col">
@@ -674,7 +775,7 @@ export function ConcurrentsView({ rows, scope, params, base }: ViewProps) {
     <div className="flex flex-col gap-6">
       <Picker label="Marché" list={withCounts} current={cur} href={(s) => viewHref(base, "concurrents", { a: s })} count={(m) => m.n} />
       <p className="m-0 text-sm text-muted">
-        Les produits du marché « {cur.name.toLowerCase()} » côte à côte, avec leurs news {scope}, les plus récentes d&apos;abord. Un produit sans news reste affiché pour montrer qui se tait.
+        Les produits du marché « {cur.name.toLowerCase()} » côte à côte, avec leurs news {scope}, les plus récentes d&apos;abord. Un produit qu&apos;aucun titre ne cite reste affiché. Une news qui cite deux concurrents apparaît dans les deux colonnes.
       </p>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {cols.map((p) => (
@@ -696,7 +797,7 @@ export function ConcurrentsView({ rows, scope, params, base }: ViewProps) {
                 ))}
               </ul>
             ) : (
-              <span className="text-sm text-muted">Rien {scope}.</span>
+              <span className="text-sm text-muted">Aucun titre {scope} ne le cite.</span>
             )}
           </section>
         ))}
