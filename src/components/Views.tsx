@@ -19,7 +19,7 @@ export type ViewProps = {
   cats: Cat[];
   scope: string;
   /** Paramètres d'URL déjà validés par la page */
-  params: { news?: string; dossier?: string; min?: string; tiroir?: string };
+  params: { news?: string; dossier?: string; min?: string; tiroir?: string; jour?: string; sujet?: string };
   /** Période et thème courants, à garder dans les liens */
   base: ViewBase;
 };

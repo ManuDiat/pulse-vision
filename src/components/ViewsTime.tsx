@@ -18,22 +18,22 @@ const Empty = ({ children }: { children: React.ReactNode }) => (
 );
 
 /** Heure (0-23) et jour (AAAA-MM-JJ) à Dubaï */
-const hourOf = (iso: string) => Number(new Date(iso).toLocaleString("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }));
-const dayOf = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ });
-const dayLabel = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" });
-const at = (iso: string) => new Date(iso).toLocaleString("fr-FR", { timeZone: TZ, weekday: "short", hour: "2-digit", minute: "2-digit" });
+export const hourOf = (iso: string) => Number(new Date(iso).toLocaleString("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }));
+export const dayOf = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ });
+export const dayLabel = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" });
+export const at = (iso: string) => new Date(iso).toLocaleString("fr-FR", { timeZone: TZ, weekday: "short", hour: "2-digit", minute: "2-digit" });
 /** Durée lisible : « 5 h », « 2,5 j » */
-const dur = (ms: number) => {
+export const dur = (ms: number) => {
   const h = ms / H;
   if (h < 1) return "moins d'1 h";
   if (h < 36) return `${Math.round(h)} h`;
   return `${(Math.round((h / 24) * 10) / 10).toLocaleString("fr-FR")} j`;
 };
-const t = (r: ViewRow) => Date.parse(r.first_at);
-const title = (r: ViewRow) => r.title_fr ?? "Sans titre";
+export const t = (r: ViewRow) => Date.parse(r.first_at);
+export const title = (r: ViewRow) => r.title_fr ?? "Sans titre";
 
 /** Dossiers de la période : épisodes dans l'ordre, nom, thème dominant */
-function dossiersOf(rows: ViewRow[], names: Map<number, string>) {
+export function dossiersOf(rows: ViewRow[], names: Map<number, string>) {
   const by = new Map<number, ViewRow[]>();
   for (const r of rows) {
     if (r.dossier_id == null) continue;
@@ -53,8 +53,8 @@ function dossiersOf(rows: ViewRow[], names: Map<number, string>) {
 // 1. Jours de silence : depuis quand on n'a plus parlé de chaque grande entreprise
 /** Grandes entreprises et sujets suivis par défaut, reconnus dans le titre français */
 /** Mot entier, y compris à côté de lettres accentuées (« métadonnées » ne compte pas pour Meta) */
-const word = (alts: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts})(?![\\p{L}\\p{N}])`, "iu");
-const ACTORS: [string, (title: string) => boolean][] = [
+export const word = (alts: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts})(?![\\p{L}\\p{N}])`, "iu");
+export const ACTORS: [string, (title: string) => boolean][] = [
   ["OpenAI", (x) => word("OpenAI|ChatGPT|Codex|Sora|Altman").test(x) || /\bGPT-\d/i.test(x)],
   ["Anthropic", (x) => word("Anthropic|Claude|Amodei").test(x)],
   ["Google", (x) => word("Google|Gemini|DeepMind|Alphabet").test(x)],
