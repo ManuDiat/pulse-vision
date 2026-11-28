@@ -1,5 +1,7 @@
 import { describe, ago, type Cluster } from "./NewsCard";
 import { MAGNITUDE_LABEL, type Magnitude } from "@/lib/magnitude";
+import type { ReactNode } from "react";
+import { IconChevron } from "./Icons";
 
 const TONE: Record<Magnitude, { text: string; on: number }> = {
   majeure: { text: "text-accent", on: 3 },
@@ -32,8 +34,11 @@ export function TierTitle({ children, note }: { children: React.ReactNode; note?
   );
 }
 
-/** Une ligne d'« En bref » : heure, titre, source principale */
-export function BriefRow({ c }: { c: Cluster }) {
+/**
+ * Une ligne d'« En bref » : heure, titre, source principale.
+ * Avec children (la carte complète), un clic sur la ligne la déplie : votes, scores, sources.
+ */
+export function BriefRow({ c, children }: { c: Cluster; children?: ReactNode }) {
   const d = describe(c);
   // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
   if (d.awaitingTranslation) return null;
@@ -41,7 +46,7 @@ export function BriefRow({ c }: { c: Cluster }) {
   const label = (
     <>
       <span className="w-14 shrink-0 text-xs tabular-nums text-subtle">{ago(c.published_at ?? c.first_seen_at)}</span>
-      <span className="min-w-0 flex-1 text-[15px] text-body group-hover:text-fg">{d.title}</span>
+      <span className="min-w-0 flex-1 text-[15px] text-body group-hover:text-fg group-hover/brief:text-fg">{d.title}</span>
       {d.mainSource && (
         <span className="hidden shrink-0 whitespace-nowrap text-xs text-subtle sm:inline">
           {d.mainSource}
@@ -50,6 +55,16 @@ export function BriefRow({ c }: { c: Cluster }) {
       )}
     </>
   );
+  if (children)
+    return (
+      <details className="group/brief border-b border-line last:border-b-0">
+        <summary className="flex cursor-pointer list-none items-baseline gap-3 py-2.5 [&::-webkit-details-marker]:hidden">
+          {label}
+          <IconChevron size={14} className="shrink-0 self-center text-subtle transition group-open/brief:rotate-180" />
+        </summary>
+        <div className="-mx-1 border-t border-line/60 [&>article]:border-b-0 [&>article]:pb-3 [&>article]:pt-3">{children}</div>
+      </details>
+    );
   return href ? (
     <a href={href} target="_blank" rel="noopener noreferrer" className="group flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">
       {label}
