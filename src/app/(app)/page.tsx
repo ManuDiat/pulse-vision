@@ -44,7 +44,7 @@ function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolea
   return (
     <CardText
       href={d.href}
-      title={c.title}
+      title={d.title}
       excerpt={firstSentence(d.excerpt)}
       titleFr={c.title_fr}
       summaryFr={firstSentence(c.summary_fr, 220)}

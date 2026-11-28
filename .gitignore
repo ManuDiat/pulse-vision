@@ -49,3 +49,7 @@ collector/ai-results.json
 collector/weekly-*.json
 weekly-pending.json
 weekly-result.json
+ai-xlink.json
+ai-xlink-results.json
+collector/ai-xlink.json
+collector/ai-xlink-results.json
