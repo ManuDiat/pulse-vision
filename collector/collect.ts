@@ -320,6 +320,8 @@ async function processSource(
         excerpt: it.excerpt ?? null,
         author: it.author ?? null,
         published_at: it.published_at ?? null,
+        origin_host: it.origin_host ?? null,
+        origin_name: it.origin_name ?? null,
         points: it.points ?? 0,
         comments: it.comments ?? 0,
         discussion_url: it.discussion_url ?? null,
