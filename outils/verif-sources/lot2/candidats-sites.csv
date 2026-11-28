@@ -1,0 +1,93 @@
+nom,site_url,flux_url,langue(FR/EN),type(Généraliste/Tech grand public/Tech pro/IA spécialisée/Business/Agrégateur),taille(Gros/Moyen/Petit),statut_flux(ok/bloqué/général seulement/réparation),items_ia_sur_30,ia_par_jour_estime,avis(Recommandé/Pourquoi pas/Déconseillé),pourquoi
+AINews (smol.ai),https://news.smol.ai,https://news.smol.ai/rss.xml,EN,IA spécialisée,Petit,ok,?,~1,Recommandé,Récap quotidien très complet de l'actu IA (Twitter/Discord/Reddit) qui capte les signaux faibles tôt.
+Testing Catalog,https://www.testingcatalog.com,https://www.testingcatalog.com/rss/,EN,IA spécialisée,Petit,ok,?,~3,Recommandé,Fuites et nouvelles fonctions des apps IA (ChatGPT/Gemini/Claude) souvent repérées avant tout le monde.
+Implicator.ai,https://www.implicator.ai,https://www.implicator.ai/rss/,EN,IA spécialisée,Petit,ok,?,~3,Recommandé,Analyses quotidiennes indépendantes de l'actu IA business avec angle critique.
+Transformer (Shakeel Hashim),https://www.transformernews.ai,https://www.transformernews.ai/feed,EN,IA spécialisée,Petit,ok,?,~0.5,Recommandé,Newsletter de référence sur la politique et la sécurité de l'IA avec scoops réguliers.
+The Deep View,https://www.thedeepview.co,https://www.thedeepview.co/feed,EN,IA spécialisée,Petit,ok,?,~1,Pourquoi pas,Newsletter IA quotidienne (Beehiiv) orientée business avec un peu plus d'analyse que la moyenne.
+The Algorithmic Bridge,https://www.thealgorithmicbridge.com,https://www.thealgorithmicbridge.com/feed,EN,IA spécialisée,Petit,ok,?,~0.5,Pourquoi pas,Analyses et éditoriaux indépendants sur les grandes annonces IA.
+AI Supremacy,https://www.ai-supremacy.com,https://www.ai-supremacy.com/feed,EN,IA spécialisée,Petit,ok,?,~0.5,Pourquoi pas,Substack IA très actif avec deep dives sur entreprises et tendances.
+Pivot to AI,https://pivot-to-ai.com,https://pivot-to-ai.com/feed/,EN,IA spécialisée,Petit,ok,?,~1,Pourquoi pas,Blog sceptique quotidien qui reprend les histoires IA sous un angle critique (contrepoint utile).
+The AI Insider,https://theaiinsider.tech,https://theaiinsider.tech/feed/,EN,IA spécialisée,Moyen,ok,?,~5,Pourquoi pas,"Actu business IA (levées, partenariats, startups) publiée plusieurs fois par jour."
+AIwire,https://www.aiwire.net,https://www.aiwire.net/feed/,EN,IA spécialisée,Petit,ok,?,~2,Pourquoi pas,IA côté entreprise et infrastructure (groupe HPCwire).
+insideAI News,https://insideainews.com,https://insideainews.com/feed/,EN,IA spécialisée,Petit,ok,?,~2,Pourquoi pas,Actu IA/data entreprise avec beaucoup d'annonces produits.
+Techstrong.ai,https://techstrong.ai,https://techstrong.ai/feed/,EN,IA spécialisée,Petit,ok,?,~2,Pourquoi pas,IA pour DevOps et entreprises (groupe DevOps.com) avec reprises rapides.
+VKTR,https://www.vktr.com,https://www.vktr.com/rss/,EN,IA spécialisée,Petit,ok,?,~1,Pourquoi pas,IA en entreprise et au travail (Simpler Media) ; flux à vérifier.
+AI Magazine,https://aimagazine.com,https://aimagazine.com/rss,EN,IA spécialisée,Moyen,ok,?,~3,Pourquoi pas,Actu IA corporate plusieurs fois par jour ; assez orienté communiqués.
+Tech Policy Press,https://www.techpolicy.press,https://www.techpolicy.press/rss/feed.xml,EN,IA spécialisée,Petit,général seulement,?,~1,Recommandé,Politique tech/IA aux US et en Europe avec beaucoup de contributions originales.
+Euractiv Tech,https://www.euractiv.com/section/tech/,https://www.euractiv.com/sections/tech/feed/,EN,Généraliste,Moyen,général seulement,?,~1,Recommandé,Couverture fine de l'AI Act et de la régulation européenne depuis Bruxelles.
+IAPP Daily Dashboard,https://iapp.org/news/,https://iapp.org/rss/daily-dashboard/,EN,Tech pro,Moyen,général seulement,?,~2,Pourquoi pas,Vie privée et gouvernance IA ; flux à confirmer.
+Techdirt,https://www.techdirt.com,https://www.techdirt.com/feed/,EN,Tech pro,Moyen,général seulement,?,~1,Pourquoi pas,Angle juridique/libertés sur IA (droit d'auteur et régulation) ; blog indépendant quotidien.
+Biometric Update,https://www.biometricupdate.com,https://www.biometricupdate.com/feed,EN,Tech pro,Petit,général seulement,?,~3,Pourquoi pas,Niche reconnaissance faciale/deepfakes/identité numérique très IA.
+Artificial Lawyer,https://www.artificiallawyer.com,https://www.artificiallawyer.com/feed/,EN,IA spécialisée,Petit,ok,?,~2,Recommandé,Référence IA juridique (legal tech) avec actu quotidienne.
+LawSites (LawNext),https://www.lawnext.com,https://www.lawnext.com/feed,EN,Tech pro,Petit,général seulement,?,~1,Pourquoi pas,IA dans les cabinets d'avocats ; annonces produits juridiques IA.
+Healthcare IT News,https://www.healthcareitnews.com,https://www.healthcareitnews.com/home/feed,EN,Tech pro,Moyen,général seulement,?,~2,Pourquoi pas,Verticale santé avec beaucoup d'IA clinique ; flux à vérifier.
+Nieman Lab,https://www.niemanlab.org,https://www.niemanlab.org/feed/,EN,Tech pro,Moyen,général seulement,?,~1,Pourquoi pas,IA et médias/journalisme (accords de licence et usage dans les rédactions).
+Search Engine Roundtable,https://www.seroundtable.com,https://www.seroundtable.com/index.rdf,EN,Tech pro,Petit,général seulement,?,~2,Pourquoi pas,Suit au jour le jour Google AI Overviews et la recherche IA.
+Search Engine Land,https://searchengineland.com,https://searchengineland.com/feed,EN,Tech pro,Moyen,général seulement,?,~2,Pourquoi pas,Recherche IA/ChatGPT search et IA marketing côté pro.
+The Stack,https://www.thestack.technology,https://www.thestack.technology/rss/,EN,Tech pro,Petit,général seulement,?,~2,Recommandé,Site UK indépendant pour DSI avec articles IA originaux et techniques.
+UKTN (UK Tech News),https://www.uktech.news,https://www.uktech.news/feed,EN,Business,Petit,général seulement,?,~2,Recommandé,Écosystème tech britannique (startups IA et politique IA UK).
+Computer Weekly,https://www.computerweekly.com,https://www.computerweekly.com/rss/RSS-Feed.xml,EN,Tech pro,Moyen,général seulement,?,~4,Pourquoi pas,IT pro UK avec beaucoup d'IA en entreprise et secteur public britannique.
+Computing (UK),https://www.computing.co.uk,https://www.computing.co.uk/rss/news,EN,Tech pro,Moyen,général seulement,?,~3,Pourquoi pas,Média IT britannique qui reprend vite les grandes annonces IA.
+TechInformed,https://techinformed.com,https://techinformed.com/feed/,EN,Tech pro,Petit,général seulement,?,~2,Pourquoi pas,Petit média UK tech entreprise avec analyses IA.
+TechRound,https://techround.co.uk,https://techround.co.uk/feed/,EN,Business,Petit,général seulement,?,~2,Déconseillé,Startups UK mais beaucoup de contenus sponsorisés ; à garder seulement si le flux est propre.
+DEVCLASS,https://devclass.com,https://devclass.com/feed/,EN,Tech pro,Petit,général seulement,?,~2,Recommandé,Outils dev et agents de code IA (même équipe que The Register).
+SD Times,https://sdtimes.com,https://sdtimes.com/feed/,EN,Tech pro,Petit,général seulement,?,~3,Pourquoi pas,Annonces outils de développement IA (copilotes et agents).
+InfoQ AI/ML,https://www.infoq.com/ai-ml-data-eng/,https://feed.infoq.com/ai-ml-data-eng/,EN,Tech pro,Moyen,ok,?,~2,Pourquoi pas,Synthèses techniques des sorties de modèles et frameworks pour ingénieurs.
+diginomica,https://diginomica.com,https://diginomica.com/feed,EN,Tech pro,Petit,général seulement,?,~2,Pourquoi pas,Analyses IA en entreprise (SaaS et ERP) avec ton critique.
+CIO Dive,https://www.ciodive.com,https://www.ciodive.com/feeds/news/,EN,Business,Moyen,général seulement,?,~2,Recommandé,Industry Dive : IA en entreprise factuelle et rapide (adoption et budgets).
+Data Center Dynamics,https://www.datacenterdynamics.com,https://www.datacenterdynamics.com/en/rss/,EN,Tech pro,Moyen,général seulement,?,~5,Recommandé,Infra IA (datacenters/GPU/énergie) : chaque gros deal compute y passe.
+The Next Platform,https://www.nextplatform.com,https://www.nextplatform.com/feed/,EN,Tech pro,Petit,général seulement,?,~1,Pourquoi pas,Analyses longues sur puces et systèmes IA.
+HPCwire,https://www.hpcwire.com,https://www.hpcwire.com/feed/,EN,Tech pro,Petit,général seulement,?,~2,Pourquoi pas,Supercalcul et IA (annonces matériel et clusters).
+EE Times,https://www.eetimes.com,https://www.eetimes.com/feed/,EN,Tech pro,Moyen,général seulement,?,~2,Pourquoi pas,Semi-conducteurs et puces IA côté industrie.
+Tech Xplore (ML & AI),https://techxplore.com/machine-learning-ai-news/,https://techxplore.com/rss-feed/machine-learning-ai-news/,EN,IA spécialisée,Moyen,ok,?,~8,Pourquoi pas,Recherche IA vulgarisée (communiqués d'universités) en gros volume ; utile pour les sujets science.
+BetaKit,https://betakit.com,https://betakit.com/feed/,EN,Business,Petit,général seulement,?,~2,Recommandé,Startups et politique IA au Canada (Cohere et écosystème Toronto/Montréal).
+The Logic,https://thelogic.co,https://thelogic.co/feed/,EN,Business,Petit,général seulement,?,~1,Pourquoi pas,Journalisme économique canadien sur l'IA ; partiellement payant.
+MobileSyrup,https://mobilesyrup.com,https://mobilesyrup.com/feed/,EN,Tech grand public,Moyen,général seulement,?,~1,Pourquoi pas,Tech grand public canadienne qui reprend les annonces IA.
+IT World Canada,https://www.itworldcanada.com,https://www.itworldcanada.com/feed,EN,Tech pro,Petit,général seulement,?,~2,Pourquoi pas,IT pro canadien avec IA en entreprise et secteur public.
+iTnews (Australie),https://www.itnews.com.au,https://www.itnews.com.au/RSS/rss.ashx,EN,Tech pro,Moyen,général seulement,?,~2,Recommandé,Référence IT australienne avec adoption IA par banques et gouvernement.
+iTWire,https://itwire.com,https://itwire.com/?format=feed&type=rss,EN,Tech pro,Petit,général seulement,?,~3,Pourquoi pas,Site australien indépendant à gros volume ; beaucoup de communiqués.
+IT Brief Australia,https://itbrief.com.au,https://itbrief.com.au/feed,EN,Tech pro,Petit,général seulement,?,~5,Pourquoi pas,Réseau Techday (AU/NZ/UK) très prolifique sur l'IA entreprise.
+Startup Daily,https://www.startupdaily.net,https://www.startupdaily.net/feed/,EN,Business,Petit,général seulement,?,~1,Pourquoi pas,Startups IA australiennes et levées.
+SmartCompany,https://www.smartcompany.com.au,https://www.smartcompany.com.au/feed/,EN,Business,Moyen,général seulement,?,~1,Pourquoi pas,IA pour PME australiennes (angle économie réelle).
+Inc42,https://inc42.com,https://inc42.com/feed/,EN,Business,Moyen,général seulement,?,~3,Recommandé,Startups et politique IA en Inde (IndiaAI Mission et levées).
+MediaNama,https://www.medianama.com,https://www.medianama.com/feed/,EN,Tech pro,Petit,général seulement,?,~2,Recommandé,Politique tech/IA indienne très détaillée et originale.
+Entrackr,https://entrackr.com,https://entrackr.com/feed/,EN,Business,Petit,général seulement,?,~1,Pourquoi pas,Levées et finances des startups IA indiennes.
+YourStory,https://yourstory.com,https://yourstory.com/feed,EN,Business,Moyen,général seulement,?,~3,Pourquoi pas,Gros média startups indien avec beaucoup d'IA.
+TechCabal,https://techcabal.com,https://techcabal.com/feed/,EN,Business,Moyen,général seulement,?,~1,Recommandé,"Référence tech africaine (IA en Afrique, Nigeria/Kenya)."
+Techpoint Africa,https://techpoint.africa,https://techpoint.africa/feed/,EN,Business,Petit,général seulement,?,~1,Pourquoi pas,Startups africaines avec sujets IA réguliers.
+Disrupt Africa,https://disruptafrica.com,https://disruptafrica.com/feed/,EN,Business,Petit,général seulement,?,~1,Pourquoi pas,Startups africaines et financements IA.
+TechCentral (Afrique du Sud),https://techcentral.co.za,https://techcentral.co.za/feed/,EN,Tech pro,Moyen,général seulement,?,~1,Pourquoi pas,Actu tech sud-africaine qui reprend les grandes annonces IA.
+Tech in Asia,https://www.techinasia.com,https://www.techinasia.com/feed,EN,Business,Moyen,général seulement,?,~3,Recommandé,IA en Asie du Sud-Est et Chine ; partiellement payant.
+e27,https://e27.co,https://e27.co/feed/,EN,Business,Petit,général seulement,?,~2,Pourquoi pas,Écosystème startups Asie du Sud-Est (Singapour).
+MENAbytes,https://www.menabytes.com,https://www.menabytes.com/feed/,EN,Business,Petit,général seulement,?,~1,Pourquoi pas,Startups IA au Moyen-Orient (Arabie saoudite/EAU très actifs sur l'IA).
+Calcalist Tech (CTech),https://www.calcalistech.com,https://www.calcalistech.com/ctechnews/rss,EN,Business,Moyen,général seulement,?,~2,Pourquoi pas,Écosystème IA israélien (levées et rachats) ; URL de flux incertaine.
+Silicon Canals,https://siliconcanals.com,https://siliconcanals.com/feed/,EN,Business,Petit,général seulement,?,~2,Pourquoi pas,Startups européennes (Benelux/DACH) avec IA fréquente.
+EU-Startups,https://www.eu-startups.com,https://www.eu-startups.com/feed/,EN,Business,Petit,général seulement,?,~2,Pourquoi pas,Levées des startups IA européennes au quotidien.
+Tech Funding News,https://techfundingnews.com,https://techfundingnews.com/feed/,EN,Business,Petit,général seulement,?,~3,Pourquoi pas,Levées tech UK/Europe avec forte part d'IA.
+Génération IA (Flint),https://generationia.flint.media,https://generationia.flint.media/feed,FR,IA spécialisée,Petit,ok,?,~0.5,Pourquoi pas,Newsletter IA française soignée ; flux RSS à confirmer.
+Mister IA,https://www.mister-ia-newsletter.com,https://www.mister-ia-newsletter.com/feed,FR,IA spécialisée,Petit,ok,?,~0.5,Pourquoi pas,Newsletter IA francophone grand public (Beehiiv probable) ; flux à confirmer.
+ICTjournal (Suisse),https://www.ictjournal.ch,https://www.ictjournal.ch/rss.xml,FR,Tech pro,Petit,général seulement,?,~2,Recommandé,Référence IT en Suisse romande avec IA dans les entreprises et administrations suisses.
+RTS Info Sciences-Tech,https://www.rts.ch/info/sciences-tech/,https://www.rts.ch/info/sciences-tech/?format=rss/news,FR,Généraliste,Moyen,général seulement,?,~1,Pourquoi pas,Service public suisse romand : reprise des grands sujets IA vue de Suisse.
+Data News (Belgique),https://datanews.levif.be,https://datanews.levif.be/feed/,FR,Tech pro,Petit,général seulement,?,~2,Recommandé,Média IT belge (Roularta) avec IA en entreprise belge et européenne.
+Geeko (Le Soir),https://geeko.lesoir.be,https://geeko.lesoir.be/feed/,FR,Tech grand public,Moyen,général seulement,?,~1,Pourquoi pas,Tech grand public belge qui reprend vite les annonces IA.
+Business AM (FR),https://fr.businessam.be,https://fr.businessam.be/feed/,FR,Business,Petit,général seulement,?,~1,Pourquoi pas,Business belge avec beaucoup de sujets IA et Big Tech.
+Mon Carnet (Bruno Guglielminetti),https://moncarnet.com,https://moncarnet.com/feed/,FR,Tech grand public,Petit,général seulement,?,~1,Pourquoi pas,Veille techno québécoise de référence avec revues d'actu IA.
+Les Affaires (Techno),https://www.lesaffaires.com/techno/,https://www.lesaffaires.com/rss/techno,FR,Business,Moyen,général seulement,?,~1,Pourquoi pas,IA dans l'économie québécoise (Mila et écosystème Montréal) ; flux incertain.
+We Are Tech Africa,https://www.wearetech.africa/fr,https://www.wearetech.africa/fr/?format=feed&type=rss,FR,Business,Petit,général seulement,?,~2,Recommandé,Numérique et IA en Afrique francophone (Agence Ecofin) avec rythme quotidien.
+TechCabal FR,https://techcabal.com/fr/,https://techcabal.com/fr/feed/,FR,Business,Petit,général seulement,?,~1,Pourquoi pas,Édition française de TechCabal pour l'Afrique francophone.
+CIO Mag (Afrique),https://cio-mag.com,https://cio-mag.com/feed/,FR,Tech pro,Petit,général seulement,?,~1,Pourquoi pas,Transformation numérique et IA en Afrique côté DSI et États.
+Digital Business Africa,https://www.digitalbusiness.africa,https://www.digitalbusiness.africa/feed/,FR,Business,Petit,général seulement,?,~1,Pourquoi pas,Télécoms et IA en Afrique centrale et de l'Ouest.
+Socialnetlink (Sénégal),https://www.socialnetlink.org,https://www.socialnetlink.org/feed/,FR,Tech grand public,Petit,général seulement,?,~1,Pourquoi pas,Tech au Sénégal et en Afrique de l'Ouest avec sujets IA réguliers.
+TIC Mag (Cameroun),https://www.ticmag.net,https://www.ticmag.net/feed/,FR,Tech pro,Petit,général seulement,?,~0.5,Pourquoi pas,Numérique en Afrique centrale ; faible volume IA mais angle pays unique.
+Programmez!,https://www.programmez.com,https://www.programmez.com/rss/rss_actu.php,FR,Tech pro,Petit,général seulement,?,~2,Pourquoi pas,Actu dev française avec beaucoup d'outils IA et LLM.
+Decideo,https://www.decideo.fr,https://www.decideo.fr/xml/syndication.rss,FR,Tech pro,Petit,général seulement,?,~1,Pourquoi pas,Niche data et IA en entreprise en français.
+Solutions Numériques,https://www.solutions-numeriques.com,https://www.solutions-numeriques.com/feed/,FR,Tech pro,Petit,général seulement,?,~2,Pourquoi pas,IT pro français avec reprises rapides des annonces IA éditeurs.
+L'Informaticien,https://www.linformaticien.com,https://www.linformaticien.com/feed,FR,Tech pro,Petit,général seulement,?,~1,Pourquoi pas,Magazine IT français ; flux à vérifier.
+Euractiv FR (Numérique),https://www.euractiv.fr/sections/economie-numerique/,https://www.euractiv.fr/sections/economie-numerique/feed/,FR,Généraliste,Moyen,général seulement,?,~1,Recommandé,Régulation européenne de l'IA (AI Act et souveraineté) en français.
+Le Grand Continent,https://legrandcontinent.eu/fr/,https://legrandcontinent.eu/fr/feed/,FR,Généraliste,Petit,général seulement,?,~0.5,Pourquoi pas,Géopolitique de l'IA avec analyses et traductions originales.
+Usbek & Rica,https://usbeketrica.com,https://usbeketrica.com/fr/rss,FR,Tech grand public,Petit,général seulement,?,~1,Pourquoi pas,Prospective et société numérique avec IA très présente.
+The Conversation FR (IA),https://theconversation.com/fr/topics/intelligence-artificielle-ia-2399,https://theconversation.com/fr/topics/intelligence-artificielle-ia-2399/articles.atom,FR,Généraliste,Moyen,ok,?,~1,Pourquoi pas,Tribunes de chercheurs sur l'IA ; identifiant du tag à vérifier.
+Gizmodo FR,https://www.gizmodo.fr,https://www.gizmodo.fr/feed/,FR,Tech grand public,Moyen,général seulement,?,~1,Pourquoi pas,Tech grand public français qui reprend l'actu IA.
+Abondance,https://www.abondance.com,https://www.abondance.com/feed,FR,Tech pro,Petit,général seulement,?,~1,Pourquoi pas,Recherche IA (Google AI Overviews et ChatGPT Search) vue par le SEO français.
+Fred Cavazza,https://fredcavazza.net,https://fredcavazza.net/feed/,FR,Tech pro,Petit,général seulement,?,~0.3,Pourquoi pas,Blog d'analyse français sur l'IA et le numérique ; faible fréquence mais original.
+L'Informé,https://www.linforme.com,https://www.linforme.com/rss,FR,Business,Petit,général seulement,?,~0.5,Pourquoi pas,Enquêtes et scoops tech/IA français (payant) ; flux incertain.
