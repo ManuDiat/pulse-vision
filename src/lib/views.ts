@@ -222,7 +222,7 @@ export const VIEWS: ViewDef[] = [
   { slug: "kanban", name: "Kanban de lecture", question: "Ranger ses lectures en à lire, lu, à suivre ?", from: "4", ready: true },
   { slug: "voix", name: "Voix récurrentes", question: "Quels analystes et blogueurs reviennent dans les news ?", from: "4", ready: true },
   { slug: "hugging-face", name: "Modèles Hugging Face du jour", question: "Quels modèles sont en tendance sur Hugging Face ?", from: "4", ready: true },
-  { slug: "papiers", name: "Papiers les plus repris", question: "Quels papiers de recherche la presse et X reprennent-ils ?", from: "4", ready: true },
+  { slug: "papiers", name: "Papiers les plus repris", question: "Quelles news de Hugging Face Papers la presse et X reprennent-elles ?", from: "4", ready: true },
   { slug: "langues", name: "Frontières de langue", question: "Quelles news franchissent les langues, lesquelles restent d'un côté ?", from: "4", ready: true },
   { slug: "ampleur-recurrente", name: "Ampleur récurrente", question: "Quels sujets ont une news majeure chaque mois ?", from: "4", ready: false, needs: "plusieurs mois d'historique (collecte depuis le 27/11)" },
   { slug: "provenance", name: "Provenance du regard", question: "De quels pays viennent les rédactions d'une news ?", from: "4", ready: false, needs: "le pays de chaque rédaction" },
