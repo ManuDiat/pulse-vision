@@ -45,7 +45,7 @@ jobs:
     needs: collect
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: collector
