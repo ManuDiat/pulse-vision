@@ -5,7 +5,7 @@ import { CLUSTER_SELECT, NewsCard, type Cluster } from "@/components/NewsCard";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { FilterSelect } from "@/components/FilterSelect";
-import { IconEmpty, IconError, IconFollow, IconNext, IconPrev } from "@/components/Icons";
+import { IconEmpty, IconError, IconFollow, IconHot, IconNext, IconPrev } from "@/components/Icons";
 import { getTopics, topicMap } from "@/lib/topics";
 import { getSeries } from "@/lib/trends";
 import { Sparkline } from "@/components/Trends";
@@ -13,7 +13,9 @@ import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/Fi
 
 export const dynamic = "force-dynamic";
 
-const SORTS = { recent: "Récent", pourmoi: "Pour moi", pertinence: "Pertinence", popularite: "Popularité" } as const;
+const SORTS = { recent: "Récent", pourmoi: "Pour moi", pertinence: "Pertinence", popularite: "Popularité", vues: "Vues" } as const;
+/** Tri par vues : seulement côté Tweets */
+const NEWS_SORTS = ["recent", "pourmoi", "pertinence", "popularite"] as const;
 const PERIOD_LABELS: Record<Period, string> = { "1h": "Dernière heure", "6h": "6 dernières heures", "24h": "24 heures", "72h": "72 heures" };
 // Fenêtre en heures, sur la première apparition du sujet (publication, sinon repérage) :
 // une vieille news reprise récemment n'est pas une news fraîche.
@@ -22,10 +24,24 @@ const DEFAULT_PERIOD: Period = "6h";
 const PAGE_SIZE = 40;
 type Sort = keyof typeof SORTS;
 type Period = keyof typeof PERIODS;
-type Params = { sujet?: string; cat?: string; tri?: string; periode?: string; masquer?: string; vus?: string; origine?: string; page?: string };
-// « Pépites X » : posts X sans article de presse (tips, infos de première main)
-const ORIGINS = { tout: "Tout", news: "News", x: "Pépites X" } as const;
-type Origin = keyof typeof ORIGINS;
+type Params = { sujet?: string; cat?: string; tri?: string; periode?: string; masquer?: string; vus?: string; vue?: string; nature?: string; origine?: string; page?: string };
+/**
+ * Deux onglets : News (au moins un article de presse, les posts X qui en parlent y sont rangés)
+ * et Tweets (posts X restés seuls). Un post X compte toujours dans la popularité de sa news.
+ */
+type Tab = "news" | "tweets";
+/** Nature d'un post seul, côté Tweets : faits nouveaux, ou avis et astuces */
+const NATURES = { tout: { label: "Toutes", kinds: null }, faits: { label: "Annonces et outils", kinds: ["annonce", "outil", "depot", "etude"] }, avis: { label: "Opinions et astuces", kinds: ["opinion", "tutoriel", "autre"] } } as const;
+type Nature = keyof typeof NATURES;
+/**
+ * Signaux X : un post seul qui annonce quelque chose d'important avant tout article. Affichés en tête
+ * des News pendant 12 h au plus, 3 au maximum ; ils quittent le bandeau dès qu'un article les rejoint.
+ */
+const SIGNAL_HOURS = 12;
+const SIGNAL_MAX = 3;
+const SIGNAL_MIN_RELEVANCE = 50;
+const SIGNAL_MIN_VIEWS = 50_000;
+const SIGNAL_MIN_RELIABILITY = 4;
 
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
   key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
@@ -51,13 +67,16 @@ function href(p: Params, change: Partial<Params>) {
 
 export default async function Fil({ searchParams }: { searchParams: Promise<Params> }) {
   const p = await searchParams;
-  const sort = pick(SORTS, p.tri, "recent") as Sort;
+  const sortAsked = pick(SORTS, p.tri, "recent") as Sort;
   const topics = await getTopics();
   const topic = p.sujet ? topics.find((t) => t.slug === p.sujet) ?? null : null;
   // Une page de sujet suivi montre tout ce qui le concerne : 72 h par défaut
   const period = pick(PERIODS, p.periode, topic ? "72h" : DEFAULT_PERIOD) as Period;
   const hideDisliked = p.masquer !== "non";
-  const origin = pick(ORIGINS, p.origine, "tout") as Origin;
+  // Ancien lien « Pépites X » (?origine=x) : onglet Tweets
+  const tab: Tab = p.vue === "tweets" || p.origine === "x" ? "tweets" : "news";
+  const nature = (tab === "tweets" ? pick(NATURES, p.nature, "tout") : "tout") as Nature;
+  const sort: Sort = sortAsked === "vues" && p.vue !== "tweets" && p.origine !== "x" ? "recent" : sortAsked;
   const page = Math.max(1, Math.min(50, Number.parseInt(p.page ?? "1", 10) || 1));
   const supabase = db();
   const jar = await cookies();
@@ -68,21 +87,50 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const since = new Date(Date.now() - PERIODS[period] * 3600_000).toISOString();
   // Filtres communs à toutes les requêtes du fil
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const filtered = <Q extends { gte: any; gt: any; eq: any; or: any }>(q: Q): Q => {
+  const filtered = <Q extends { gte: any; gt: any; eq: any; or: any; in: any }>(q: Q, forTab: Tab = tab, forCount = false): Q => {
     let r = q.gte("first_at", since).gt("source_count", 0);
     if (p.sujet) r = r.eq("ft.topic_id", topic?.id ?? -1);
     if (p.cat) r = r.eq("category", p.cat);
-    if (origin !== "tout") r = r.eq("x_only", origin === "x");
+    r = r.eq("x_only", forTab === "tweets");
+    const kinds = forTab === "tweets" && !forCount ? NATURES[nature].kinds : null;
+    if (kinds) r = r.in("kind", kinds);
     if (hideDisliked) r = r.or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
     if (hideSeen) r = r.gt("first_seen_at", prevIso);
     return r;
+  };
+  const topicJoin = p.sujet ? ", ft:cluster_topics!inner(topic_id)" : "";
+  /** Nombre de sujets d'un onglet, avec les filtres communs aux deux onglets (thème, période…), sans la nature */
+  const countTab = async (t: Tab) => {
+    const { count } = await filtered(supabase.from("clusters").select(`id${topicJoin}`, { count: "exact", head: true }), t, true);
+    return count ?? null;
+  };
+  /** Signaux X du bandeau : seulement en tête de la première page des News */
+  const loadSignals = async (): Promise<Cluster[]> => {
+    if (tab !== "news" || page > 1) return [];
+    let q = supabase
+      .from("clusters")
+      .select(`${CLUSTER_SELECT}${topicJoin}`)
+      .eq("x_only", true)
+      .eq("kind", "annonce")
+      .gte("relevance", SIGNAL_MIN_RELEVANCE)
+      .gte("first_at", new Date(Date.now() - SIGNAL_HOURS * 3600_000).toISOString())
+      .is("ai_hidden", null)
+      .or("verdict.is.null,verdict.eq.1");
+    if (p.sujet) q = q.eq("ft.topic_id", topic?.id ?? -1);
+    if (p.cat) q = q.eq("category", p.cat);
+    if (hideSeen) q = q.gt("first_seen_at", prevIso);
+    const { data } = await q.order("relevance", { ascending: false }).order("x_views", { ascending: false }).limit(100);
+    // Compte officiel ou fiable, ou post très vu
+    return ((data ?? []) as unknown as Cluster[])
+      .filter((c) => (c.x_views ?? 0) >= SIGNAL_MIN_VIEWS || c.articles.some((a) => a.mentions.some((m) => (m.sources?.reliability ?? 0) >= SIGNAL_MIN_RELIABILITY)))
+      .slice(0, SIGNAL_MAX);
   };
 
   const loadClusters = async (): Promise<{ rows: Cluster[]; error: { message: string } | null }> => {
     if (sort === "pourmoi") {
       // Tri calculé : on classe d'abord des lignes légères, puis on charge la page demandée
       const { data, error } = await filtered(
-        supabase.from("clusters").select((p.sujet ? "id, relevance, popularity, first_at, ft:cluster_topics!inner(topic_id)" : "id, relevance, popularity, first_at") as "id, relevance, popularity, first_at"),
+        supabase.from("clusters").select(`id, relevance, popularity, first_at${topicJoin}` as "id, relevance, popularity, first_at"),
       ).limit(3000);
       if (error) return { rows: [], error };
       const ranked = (data ?? [])
@@ -102,6 +150,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     if (sort === "pertinence")
       q = q.order("relevance", { ascending: false, nullsFirst: false }).order("popularity", { ascending: false });
     else if (sort === "popularite") q = q.order("popularity", { ascending: false });
+    else if (sort === "vues") q = q.order("x_views", { ascending: false });
     else q = q.order("first_at", { ascending: false });
     const { data, error } = await q.order("id", { ascending: false });
     return { rows: (data ?? []) as unknown as Cluster[], error };
@@ -109,11 +158,14 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
 
   // Courbe par semaine sur une page de sujet, ou à défaut de thème
   const trend = topic ? (["topic", String(topic.id)] as const) : p.cat ? (["category", p.cat] as const) : null;
-  const [{ rows, error }, { data: categories }, status, series] = await Promise.all([
+  const [{ rows, error }, { data: categories }, status, series, signals, newsCount, tweetsCount] = await Promise.all([
     loadClusters(),
     supabase.from("categories").select("slug, name").eq("active", true).order("position"),
     getCollectStatus(),
     trend ? getSeries(trend[0], trend[1]) : Promise.resolve(null),
+    loadSignals(),
+    countTab("news"),
+    countTab("tweets"),
   ]);
 
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
@@ -133,10 +185,10 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     hideSeen && { label: "Afficher tous les sujets", href: href(p, { vus: undefined }) },
     wider && { label: `Élargir à ${PERIOD_LABELS[wider as Period].toLowerCase()}`, href: href(p, { periode: wider }) },
     p.cat && { label: "Tous les thèmes", href: href(p, { cat: undefined }) },
-    origin !== "tout" && { label: "News et posts X", href: href(p, { origine: undefined }) },
+    nature !== "tout" && { label: "Toutes les natures", href: href(p, { nature: undefined }) },
     p.sujet && { label: "Quitter le sujet", href: href(p, { sujet: undefined, periode: undefined }) },
   ].filter(Boolean) as { label: string; href: string }[];
-  const scope = `${origin === "x" ? "parmi les pépites X, " : ""}${topic ? `sur ${topic.name}, ` : ""}${catLabel ? `en ${catLabel}, ` : ""}sur ${period === "1h" ? "la dernière heure" : `les ${PERIODS[period]} dernières heures`}`;
+  const scope = `${tab === "tweets" ? "parmi les tweets, " : ""}${topic ? `sur ${topic.name}, ` : ""}${catLabel ? `en ${catLabel}, ` : ""}sur ${period === "1h" ? "la dernière heure" : `les ${PERIODS[period]} dernières heures`}`;
 
   return (
     <FilTransition>
@@ -167,6 +219,23 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
           </div>
           {status.lastAt && <span className="text-[13px] text-subtle">Dernière collecte à {formatTime(status.lastAt)}</span>}
         </div>
+        <nav aria-label="News ou tweets" className="inline-flex w-fit gap-0.5 rounded-full border border-line-strong p-1">
+          {(["news", "tweets"] as const).map((t) => {
+            const on = tab === t;
+            const n = t === "news" ? newsCount : tweetsCount;
+            return (
+              <FilLink
+                key={t}
+                href={href(p, { vue: t === "tweets" ? "tweets" : undefined, origine: undefined, nature: undefined, tri: t === "news" && p.tri === "vues" ? undefined : p.tri })}
+                className={`flex min-h-9 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm transition ${on ? "bg-accent-soft font-semibold text-accent-fg" : "text-muted hover:text-fg"}`}
+                aria-current={on ? "page" : undefined}
+              >
+                {t === "news" ? "News" : "Tweets"}
+                {n !== null && <span className={`text-xs tabular-nums ${on ? "text-accent-fg/80" : "text-subtle"}`}>{n}</span>}
+              </FilLink>
+            );
+          })}
+        </nav>
         <div className="hidden flex-wrap gap-2 sm:flex">
           <FilLink href={href(p, { cat: undefined })} className={chip(!p.cat)} aria-current={!p.cat ? "page" : undefined}>
             Tout
@@ -201,13 +270,15 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
           <FilterSelect
             label="Tri"
             value={sort}
-            options={(Object.keys(SORTS) as Sort[]).map((s) => ({ value: s, label: SORTS[s], href: href(p, { tri: s }) }))}
+            options={(tab === "tweets" ? (Object.keys(SORTS) as Sort[]) : [...NEWS_SORTS]).map((s) => ({ value: s, label: SORTS[s], href: href(p, { tri: s }) }))}
           />
-          <FilterSelect
-            label="Origine"
-            value={origin}
-            options={(Object.keys(ORIGINS) as Origin[]).map((o) => ({ value: o, label: ORIGINS[o], href: href(p, { origine: o === "tout" ? undefined : o }) }))}
-          />
+          {tab === "tweets" && (
+            <FilterSelect
+              label="Nature"
+              value={nature}
+              options={(Object.keys(NATURES) as Nature[]).map((n) => ({ value: n, label: NATURES[n].label, href: href(p, { nature: n === "tout" ? undefined : n }) }))}
+            />
+          )}
           <FilterSelect
             label="Période"
             value={period}
@@ -229,6 +300,28 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
               Réessayer
             </Link>
           </div>
+        )}
+        {signals.length > 0 && (
+          <section aria-label="Signaux X" className="mb-2 rounded-xl border border-accent/40 bg-accent-soft/40 px-4 pt-3 sm:px-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h2 className="m-0 inline-flex items-center gap-1.5 text-sm font-semibold text-accent-fg">
+                <IconHot size={15} />
+                Signaux X, pas encore d&apos;article
+              </h2>
+              <p className="m-0 text-[13px] text-subtle">Annonces repérées sur X ces {SIGNAL_HOURS} dernières heures. Elles quittent le bandeau dès qu&apos;elles sont rattachées à un article.</p>
+            </div>
+            <div className="[&>article:last-child]:border-b-0">
+              {signals.map((c) => (
+                <NewsCard
+                  key={c.id}
+                  c={c}
+                  categoryName={c.category ? catName.get(c.category) : undefined}
+                  isNew={prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit}
+                  topics={tMap}
+                />
+              ))}
+            </div>
+          </section>
         )}
         {list.length === 0 && !error && (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">

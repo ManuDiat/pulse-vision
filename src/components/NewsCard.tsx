@@ -111,7 +111,10 @@ type SourceLink = { name: string; url: string; reliability: number; discussion: 
  */
 export function describe(c: Cluster) {
   const articles = [...c.articles].sort((a, b) => a.id - b.id);
-  const main = articles[0];
+  // Une news faite d'un post X puis d'articles : l'article de presse sert de lien et de titre d'origine
+  const isPress = (a: Article) => a.mentions.some((m) => m.sources && m.sources.kind !== "x");
+  const main = (!c.x_only && articles.find(isPress)) || articles[0];
+  const title = main && main !== articles[0] ? main.title : c.title;
   const bySource = new Map<string, SourceLink>();
   for (const a of articles) {
     for (const m of a.mentions) {
@@ -128,15 +131,16 @@ export function describe(c: Cluster) {
   const firstAt = c.published_at ?? c.first_seen_at;
   const relayed = new Date(c.latest_at).getTime() - new Date(firstAt).getTime() > RELAY_MIN_MS;
   const hot = c.source_count >= 2 && c.popularity >= HOT_POPULARITY && Date.now() - new Date(firstAt).getTime() < HOT_HOURS * 3600_000;
-  const excerpt = cleanExcerpt(main?.excerpt, c.title) ?? cleanExcerpt(articles.find((a) => cleanExcerpt(a.excerpt, a.title))?.excerpt, c.title);
+  const excerpt = cleanExcerpt(main?.excerpt, title) ?? cleanExcerpt(articles.find((a) => cleanExcerpt(a.excerpt, a.title))?.excerpt, title);
   const xPosts = xPostsOf(articles);
   const xCount = Math.max(c.x_count ?? 0, xPosts.length);
   const xViews = Math.max(c.x_views ?? 0, xPosts.reduce((t, p) => t + (p.views ?? 0), 0));
 
   return {
+    title,
     href: safeHref(main?.url),
     excerpt,
-    originalIsFrench: isFrench(c.title),
+    originalIsFrench: isFrench(title),
     sources: [...sources].sort((x, y) => y.reliability - x.reliability),
     mainSource,
     others,
@@ -460,7 +464,7 @@ export function NewsCard({ c, categoryName, isNew, topics }: { c: Cluster; categ
     <article className="border-b border-line py-6">
       <CardText
         href={d.href}
-        title={c.title}
+        title={d.title}
         excerpt={d.excerpt}
         titleFr={c.title_fr}
         summaryFr={c.summary_fr}
