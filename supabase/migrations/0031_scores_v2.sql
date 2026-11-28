@@ -376,6 +376,15 @@ begin
   return jsonb_build_object(
     'followed_topics', (select coalesce(jsonb_agg(jsonb_build_object('name', name, 'terms', terms) order by position, name), '[]'::jsonb)
                         from topics where archived_at is null),
+    -- Ses avis, comme pour la notation : ils priment sur le profil
+    'taste_examples', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+        'verdict', case when verdict = 1 then 'intéressant' else 'pas mon goût' end,
+        'title', coalesce(title_fr, title), 'category', category)), '[]'::jsonb)
+      from (select * from clusters
+            where verdict = 1 or (verdict = -1 and verdict_reason = 'gout')
+            order by verdict_at desc limit 60) f
+    ),
     'items', coalesce((
       select jsonb_agg(jsonb_build_object('id', c.id, 'title_fr', coalesce(c.title_fr, c.title),
                'summary_fr', left(c.summary_fr, 400), 'why_fr', c.why_fr, 'kind', c.kind, 'category', c.category,
