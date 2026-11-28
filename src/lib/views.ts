@@ -26,6 +26,8 @@ export const FAMILIES = [
   { key: "mots", name: "Mots et lecture" },
   { key: "sources", name: "Les sources" },
   { key: "marche", name: "Entreprises, produits et modèles" },
+  { key: "argent", name: "Argent et emplois" },
+  { key: "monde", name: "Le monde" },
   { key: "controle", name: "Contrôle de l'algo" },
 ] as const;
 export type Family = (typeof FAMILIES)[number]["key"];
@@ -39,6 +41,7 @@ const FAMILY_OF: Record<string, Family> = {
   chiffres: "mots", concordance: "mots", expressions: "mots", citations: "mots", lexique: "mots", marge: "mots", incipits: "mots", sigles: "mots", bristol: "mots", orphelines: "controle", consequence: "comparer", index: "mots",
   duels: "sources", ticket: "sources", binomes: "sources", "tableau-sources": "sources", premiers: "sources", suiveurs: "sources", "sans-elle": "sources", "carte-source": "sources", endormies: "sources", exclusivites: "sources", horaires: "sources", "mur-sources": "sources", "source-sujet": "sources",
   "jours-semaine": "temps", couvertures: "temps", trombinoscope: "marche", dirigeants: "marche", "fiche-entreprise": "marche", "calendrier-sorties": "marche", "fiche-produit": "marche", benchmarks: "marche", "ouvert-ferme": "marche", "course-modeles": "marche", "statut-lancements": "marche", concurrents: "marche",
+  levees: "argent", emplois: "argent", plancher: "temps", persistants: "temps", "sans-vedette": "temps", cohortes: "temps", fuseaux: "monde", "chine-usa": "monde", europe: "monde",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
@@ -171,6 +174,15 @@ export const VIEWS: ViewDef[] = [
   { slug: "course-modeles", name: "Course aux modèles", question: "Quel labo sort le plus de modèles en ce moment ?", from: "4", ready: true },
   { slug: "statut-lancements", name: "Statut des lancements", question: "Ce qui est annoncé est-il vraiment disponible ?", from: "4", ready: true },
   { slug: "concurrents", name: "Concurrents d'un marché", question: "Que font les concurrents d'un même marché ?", from: "4", ready: true },
+  { slug: "levees", name: "Levées de fonds", question: "Qui lève combien, et avec qui ?", from: "4", ready: true },
+  { slug: "emplois", name: "Embauches et licenciements", question: "Qui embauche, qui licencie ?", from: "4", ready: true },
+  { slug: "plancher", name: "Plancher de l'actu", question: "Quelle est la semaine la plus calme de chaque mois ?", from: "4", ready: true },
+  { slug: "persistants", name: "Sujets persistants", question: "Quels sujets reviennent mois après mois ?", from: "4", ready: true },
+  { slug: "sans-vedette", name: "Sans la vedette", question: "Que reste-t-il de chaque thème sans son plus gros dossier ?", from: "4", ready: true },
+  { slug: "cohortes", name: "Cohortes de dossiers", question: "Combien de temps les dossiers restent-ils actifs ?", from: "4", ready: true },
+  { slug: "fuseaux", name: "Fuseaux horaires", question: "À quelle heure du monde l'actu tombe-t-elle ?", from: "4", ready: true },
+  { slug: "chine-usa", name: "Chine et États-Unis", question: "Qui pèse le plus, thème par thème ?", from: "4", ready: true },
+  { slug: "europe", name: "L'Europe", question: "Que se passe-t-il en Europe ?", from: "4", ready: true },
   { slug: "depuis", name: "Depuis mon passage", question: "Qu'ai-je manqué sur les affaires que je connais ?", from: "2", ready: false, needs: "l'heure de chaque lecture" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "accelerations", name: "Accélérations", question: "Quelle affaire prend ou perd de la vitesse ?", from: "2", ready: false, needs: "l'heure de chaque reprise" },

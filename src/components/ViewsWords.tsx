@@ -672,7 +672,7 @@ export async function BristolView({ supabase, rows, cats, scope, base }: ViewPro
 
 // 10. Étiquettes orphelines : un sujet suivi paraît vide alors qu'un titre en parle
 export async function OrphelinesView({ supabase, rows, scope, base }: ViewProps) {
-  const { data: list, error } = await fetchPaged<{ id: number; name: string }>((from, to) => supabase.from("topics").select("id, name").order("name").order("id").range(from, to));
+  const { data: list, error } = await fetchPaged<{ id: number; slug: string; name: string }>((from, to) => supabase.from("topics").select("id, slug, name").order("name").order("id").range(from, to));
   if (error) return <Empty>Tes sujets suivis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
   if (!list.length) return <Empty>Tu ne suis encore aucun sujet.</Empty>;
   const tagged = new Map<number, Set<number>>();
@@ -702,7 +702,7 @@ export async function OrphelinesView({ supabase, rows, scope, base }: ViewProps)
         {out.map((x) => (
           <li key={x.id} className={`flex flex-col gap-2 rounded-xl border p-4 ${x.n === 0 && x.orphans.length ? "border-accent/50" : "border-line"}`}>
             <span className="flex flex-wrap items-baseline justify-between gap-2">
-              <Link href={`/fil?sujet=${x.id}`} className="font-serif text-lg font-semibold text-fg hover:text-accent">
+              <Link href={`/fil?sujet=${encodeURIComponent(x.slug)}`} className="font-serif text-lg font-semibold text-fg hover:text-accent">
                 {x.name}
               </Link>
               <span className="text-xs text-subtle">
