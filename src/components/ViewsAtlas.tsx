@@ -28,10 +28,10 @@ const plural = (n: number, w: string) => `${n} ${w}${n > 1 && !w.endsWith("s") ?
 
 /** Durée de la période regardée, en heures */
 const periodHours = (base: ViewBase) => (base.periode && Object.hasOwn(VIEW_PERIODS, base.periode) ? VIEW_PERIODS[base.periode as keyof typeof VIEW_PERIODS][1] : 24);
-/** Tranches de temps pour les courbes : 2 h sur 24 h, 6 h sur 3 jours, 12 h sur 7 jours */
+/** Tranches de temps pour les courbes : 5 min sur 1 h, 20 min sur 4 h, 30 min sur 6 h, 1 h sur 12 h, 2 h sur 24 h, 6 h sur 3 jours, 12 h sur 7 jours */
 function bins(base: ViewBase) {
   const hours = periodHours(base);
-  const step = (hours <= 24 ? 2 : hours <= 72 ? 6 : 12) * H;
+  const step = (hours <= 1 ? 1 / 12 : hours <= 4 ? 1 / 3 : hours <= 6 ? 0.5 : hours <= 12 ? 1 : hours <= 24 ? 2 : hours <= 72 ? 6 : 12) * H;
   // Fenêtre exacte de la période (celle de la requête) : la dernière tranche finit maintenant
   const end = Date.now();
   const n = Math.round((hours * H) / step);
@@ -49,6 +49,7 @@ function periodDays(base: ViewBase) {
   if (!out.includes(dayOf(end))) out.push(dayOf(end));
   return out;
 }
+const stepLabel = (step: number) => (step < H ? `${Math.round(step / 60_000)} minutes` : `${step / H} heure${step > H ? "s" : ""}`);
 const binLabel = (ms: number, step: number) =>
   step < 24 * H ? new Date(ms).toLocaleString("fr-FR", { timeZone: "Asia/Dubai", weekday: step >= 6 * H ? "short" : undefined, hour: "2-digit", minute: "2-digit" }) : dayLabel(dayOf(ms));
 
@@ -470,7 +471,7 @@ export function RiviereView({ rows, cats, scope, base }: ViewProps) {
             </li>
           ))}
       </ul>
-      <p className="m-0 text-xs text-subtle">Épaisseur d&apos;une bande : poids des news du thème (ampleur et reprises), par tranche de {step / H} heures.</p>
+      <p className="m-0 text-xs text-subtle">Épaisseur d&apos;une bande : poids des news du thème (ampleur et reprises), par tranche de {stepLabel(step)}.</p>
     </div>
   );
 }
@@ -531,7 +532,7 @@ export function SismographesView({ rows, cats, scope, base }: ViewProps) {
   const Hh = 56;
   return (
     <div className="flex flex-col gap-4">
-      <p className="m-0 text-sm text-muted">Un tracé par thème {scope}, par tranche de {step / H} heures : chaque pic est un moment où le thème a pesé lourd. La même échelle pour tous les thèmes.</p>
+      <p className="m-0 text-sm text-muted">Un tracé par thème {scope}, par tranche de {stepLabel(step)} : chaque pic est un moment où le thème a pesé lourd. La même échelle pour tous les thèmes.</p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {data.map((d) => {
           const c = themes.find((x) => x.slug === d.slug)!;

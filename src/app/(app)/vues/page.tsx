@@ -2,7 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/supabase";
 import { colorOf } from "@/components/BubbleMap";
 import { IconError } from "@/components/Icons";
-import { VIEWS, viewBySlug, type ViewDef } from "@/lib/views";
+import { FAMILIES, VIEWS, familyOf, viewBySlug, type ViewDef } from "@/lib/views";
 import { VIEW_PERIODS, loadViewData, viewHref, type ViewPeriod } from "@/lib/viewdata";
 import { CountOpen } from "./CountOpen";
 import {
@@ -17,6 +17,7 @@ import {
   QuartiersView,
   type ViewProps,
 } from "@/components/Views";
+import { ClassementView, CompositionView, DispersionView, EntonnoirView, EtagesView, FiltresView, IndexView, LabosView, PalmaresView, PodiumView, PoidsPremierView, QuotasView, RangView, SeuilView, TerminalView } from "@/components/ViewsCompare";
 import { ArchipelView, CalendrierView, DiptyqueView, EchosView, MetroView, MosaiqueView, RadarView, RiviereView, SemaineView, SismographesView, SujetView } from "@/components/ViewsAtlas";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 
@@ -53,11 +54,27 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   diptyque: DiptyqueView,
   radar: RadarView,
   echos: EchosView,
+  rang: RangView,
+  dispersion: DispersionView,
+  "poids-premier": PoidsPremierView,
+  composition: CompositionView,
+  podium: PodiumView,
+  classement: ClassementView,
+  labos: LabosView,
+  palmares: PalmaresView,
+  filtres: FiltresView,
+  etages: EtagesView,
+  quotas: QuotasView,
+  seuil: SeuilView,
+  terminal: TerminalView,
+  index: IndexView,
+  entonnoir: EntonnoirView,
 };
 const DEFAULT_PERIOD: ViewPeriod = "24h";
 const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", "3": "Galerie 3", C: "Idée de Claude" };
 
 type Params = Record<string, string | string[] | undefined>;
+const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? "s" : ""}`;
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
 const chip = (on: boolean) =>
@@ -81,6 +98,7 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const { rows, dossiers, error } = await loadViewData(supabase, hours, theme?.slug ?? null);
   // Seuls des paramètres validés arrivent aux vues : identifiants entiers, choix dans une liste fermée
   const id = (v: string | undefined) => (v && /^\d{1,12}$/.test(v) ? v : undefined);
+  const short = (v: string | undefined, re: RegExp) => (v && re.test(v) ? v : undefined);
   const jour = one(p.jour);
   const sujet = one(p.sujet);
   const params = {
@@ -90,6 +108,9 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
     tiroir: one(p.tiroir),
     jour: jour && /^\d$/.test(jour) ? jour : undefined,
     sujet: sujet && /^[a-z0-9-]{1,48}$/.test(sujet) ? sujet : undefined,
+    f: short(one(p.f), /^[a-z,-]{1,80}$/),
+    ordre: short(one(p.ordre), /^[a-z,]{1,16}$/),
+    tri: short(one(p.tri), /^[a-z]{1,10}$/),
   };
   const base = { periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug };
   const scope = `${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${theme ? ` en ${theme.name}` : ""}`;
@@ -136,34 +157,51 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   );
 }
 
-/** Sommaire : les vues prêtes d'abord, puis celles à venir avec ce qui leur manque */
-function Index() {
+/** Sommaire : les vues prêtes rangées par famille, avec leurs ouvertures des 30 derniers jours, puis celles à venir */
+async function Index() {
   const ready = VIEWS.filter((v) => v.ready);
   const soon = VIEWS.filter((v) => !v.ready);
+  const since = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
+  const { data, error } = await db().from("view_usage").select("view, opens").gte("day", since);
+  const opens = new Map<string, number>();
+  for (const r of (data ?? []) as { view: string; opens: number }[]) opens.set(r.view, (opens.get(r.view) ?? 0) + r.opens);
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-10">
       <header className="flex flex-col gap-3">
         <h1 className="m-0 font-serif text-4xl/10 font-bold md:text-5xl/[52px]">Vues</h1>
         <p className="m-0 max-w-2xl text-base text-muted">
-          D&apos;autres façons de regarder les news. Chaque ouverture est comptée dans Réglages : on retirera celles qui ne servent pas.
+          D&apos;autres façons de regarder les news, rangées par famille. Chaque vue a trois semaines pour faire ses preuves : celles qu&apos;on n&apos;ouvre presque pas te seront proposées au retrait.
+        </p>
+        <p className="m-0 text-sm text-subtle">
+          {ready.length} vues prêtes · ouvertures sur 30 jours{error ? " (compteur indisponible)" : ""}
         </p>
       </header>
-      <section aria-labelledby="pretes" className="flex flex-col gap-4">
-        <h2 id="pretes" className="m-0 font-sans text-lg/7 font-semibold">
-          Prêtes <span className="text-subtle">{ready.length}</span>
-        </h2>
-        <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
-          {ready.map((v) => (
-            <li key={v.slug}>
-              <Link href={`/vues?v=${v.slug}`} className="flex h-full flex-col gap-1.5 rounded-xl border border-line bg-card p-4 transition-colors hover:border-accent/50 motion-reduce:transition-none">
-                <span className="font-serif text-lg/6 font-semibold text-fg">{v.name}</span>
-                <span className="text-sm text-muted">{v.question}</span>
-                <span className="mt-auto pt-1 text-xs text-subtle">{FROM_LABEL[v.from]}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {FAMILIES.map((f) => {
+        const list = ready.filter((v) => familyOf(v.slug) === f.key);
+        if (!list.length) return null;
+        return (
+          <section key={f.key} aria-labelledby={`fam-${f.key}`} className="flex flex-col gap-4">
+            <h2 id={`fam-${f.key}`} className="m-0 font-sans text-lg/7 font-semibold">
+              {f.name} <span className="text-subtle">{list.length}</span>
+            </h2>
+            {f.key === "controle" && <p className="m-0 -mt-2 text-sm text-muted">Pour vérifier et régler le tri, la notation et les sources, plutôt que pour lire.</p>}
+            <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+              {list.map((v) => (
+                <li key={v.slug}>
+                  <Link href={`/vues?v=${v.slug}`} className="flex h-full flex-col gap-1.5 rounded-xl border border-line bg-card p-4 transition-colors hover:border-accent/50 motion-reduce:transition-none">
+                    <span className="font-serif text-lg/6 font-semibold text-fg">{v.name}</span>
+                    <span className="text-sm text-muted">{v.question}</span>
+                    <span className="mt-auto flex justify-between gap-2 pt-1 text-xs text-subtle">
+                      <span>{FROM_LABEL[v.from]}</span>
+                      <span className="tabular-nums">{plural(opens.get(v.slug) ?? 0, "ouverture")}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
       <section aria-labelledby="a-venir" className="flex flex-col gap-4">
         <h2 id="a-venir" className="m-0 font-sans text-lg/7 font-semibold">
           À venir <span className="text-subtle">{soon.length}</span>
