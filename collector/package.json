@@ -11,7 +11,8 @@
     "xlink": "tsx ai/xlink.ts",
     "regroup": "tsx ai/regroup.ts",
     "magnitude": "tsx ai/magnitude.ts",
-    "dossiers": "tsx ai/dossiers.ts"
+    "dossiers": "tsx ai/dossiers.ts",
+    "refit": "tsx ai/refit.ts"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
