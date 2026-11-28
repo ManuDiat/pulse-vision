@@ -14,6 +14,7 @@ import { BubbleLegend, BubbleMap, colorOf } from "@/components/BubbleMap";
 import { toBubbles } from "@/lib/bubbles";
 import { viewHref } from "@/lib/viewdata";
 import { BriefRow, MagnitudeBadge, TierTitle } from "@/components/Magnitude";
+import { Dismissable } from "@/components/Dismissable";
 import { Suites } from "@/components/Suites";
 import { LIGHT_SELECT, buildTiers, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 
@@ -49,6 +50,7 @@ function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolea
   // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
   if (d.awaitingTranslation) return null;
   return (
+    <Dismissable clusterId={c.id}>
     <div data-cid={c.id}>
     <CardText
       href={d.href}
@@ -67,6 +69,7 @@ function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolea
       <CardFooter c={c} d={d} details={false} />
     </CardText>
     </div>
+    </Dismissable>
   );
 }
 
@@ -278,6 +281,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
             <TierTitle note={`les plus importantes ${scopeLabel}`}>
               <span id="h-une">À la une</span>
             </TierTitle>
+            <Dismissable clusterId={lead.id}>
             <article id={`n-${lead.id}`} data-cid={lead.id} className="scroll-mt-24 rounded-xl border border-accent/40 bg-card p-6 md:p-8">
               <div className="mb-2">
                 <MagnitudeBadge m="majeure" />
@@ -300,6 +304,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
                 <Suites items={tiers?.suites.get(lead.id)} />
               </CardText>
             </article>
+            </Dismissable>
             {une.length > 0 && (
               <div className="flex flex-col divide-y divide-line">
                 {une.map((c) => (

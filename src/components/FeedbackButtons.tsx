@@ -3,6 +3,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import { setFeedback, setFeedbackReason } from "@/app/actions";
 import { REASONS, isReason, type Reason } from "@/lib/reasons";
 import { IconCheck, IconError, IconInteresting, IconNotForMe } from "./Icons";
+import { useDismiss } from "./Dismissable";
 
 export function FeedbackButtons({
   clusterId,
@@ -20,6 +21,7 @@ export function FeedbackButtons({
   const [current, setCurrent] = useState(verdict);
   const [reason, setReason] = useState<Reason | null>(isReason(initialReason) ? initialReason : null);
   const [error, setError] = useState<string | null>(null);
+  const dismiss = useDismiss();
   // Si la page est rechargée avec un autre état (autre onglet), on reprend celui de la base
   const [seen, setSeen] = useState({ verdict, initialReason });
   if (seen.verdict !== verdict || seen.initialReason !== initialReason) {
@@ -63,7 +65,11 @@ export function FeedbackButtons({
         if (!res.ok) {
           setReason(before);
           setError(res.error ?? "Échec");
-        } else apply(res.state);
+        } else {
+          apply(res.state);
+          // Raison choisie : la news se replie (le temps de voir la coche)
+          if (res.state?.verdict === -1 && res.state.reason === r && dismiss) window.setTimeout(() => dismiss.hide(r), 450);
+        }
       } catch {
         setReason(before);
         setError("Raison non enregistrée, réessaie");

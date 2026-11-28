@@ -1,4 +1,5 @@
 import { CardText } from "./CardText";
+import { Dismissable } from "./Dismissable";
 import { FeedbackButtons } from "./FeedbackButtons";
 import { ScoreBars } from "./ScoreBars";
 import { isFrench } from "@/lib/lang";
@@ -520,6 +521,7 @@ export function NewsCard({ c, categoryName, isNew, topics }: { c: Cluster; categ
   const d = describe(c);
   if (d.awaitingTranslation) return null;
   return (
+    <Dismissable clusterId={c.id}>
     <article data-cid={c.id} className="border-b border-line py-6">
       <CardText
         href={d.href}
@@ -538,5 +540,6 @@ export function NewsCard({ c, categoryName, isNew, topics }: { c: Cluster; categ
         <CardFooter c={c} d={d} />
       </CardText>
     </article>
+    </Dismissable>
   );
 }
