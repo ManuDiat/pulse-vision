@@ -22,6 +22,8 @@ import { ArchipelView, CalendrierView, DiptyqueView, EchosView, MetroView, Mosai
 import { AppartenancesView, AvantCoureursView, CheminView, CotoieView, DossiersLiesView, GrapheActeursView, MemoireActeurView, PasserellesView, PeriodiqueView, RelaisView, SkylineView, ToileView, VoisinagesView } from "@/components/ViewsLinks";
 import { AccordView, CouvertureView, CroiseesView, CurseurView, DeuxPeriodesView, EssaiSujetView, ExempleView, FocusView, GoutsView, MixageView, OutilsView, RetraitView, SensibleView, SuspensView } from "@/components/ViewsYou";
 import { BandeauContexteView, BourseView, DefilantView, EprouvettesView, EtagereView, FeuxView, IndexPouceView, MeteoView, NotificationView, SousPressionView, StoriesView, UneMainView, WidgetView } from "@/components/ViewsPhone";
+import { CarteJourView, CarteMentaleView, IntegrationsView, KiosqueView } from "@/components/ViewsShow";
+import { EnChiffresView, FacettesView, FilContinuView, LectureLongueView, ParDateView, PhrasesView } from "@/components/ViewsNav";
 import { AvisDossierView, EnvahissantsView, ExAequoView, FraicheurView } from "@/components/ViewsTri";
 import { CoteACoteView, DoublonsView, JournalView, LanceursView, MasquesView, RattachesView, ThermometreView, TweetNewsView, VoixOfficiellesView } from "@/components/ViewsX";
 import { ChineUsaView, CohortesView, EmploisView, EuropeView, FuseauxView, LeveesView, PersistantsView, PlancherView, SansVedetteView } from "@/components/ViewsWorld";
@@ -151,6 +153,16 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   envahissants: EnvahissantsView,
   "avis-dossier": AvisDossierView,
   fraicheur: FraicheurView,
+  "fil-continu": FilContinuView,
+  "par-date": ParDateView,
+  facettes: FacettesView,
+  phrases: PhrasesView,
+  "lecture-longue": LectureLongueView,
+  "en-chiffres": EnChiffresView,
+  kiosque: KiosqueView,
+  "carte-jour": CarteJourView,
+  "carte-mentale": CarteMentaleView,
+  integrations: IntegrationsView,
   consequence: ConsequenceView,
   archipel: ArchipelView,
   metro: MetroView,
@@ -223,6 +235,8 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
     a: short(one(p.a), /^[a-z0-9-]{1,32}$/),
     b: short(one(p.b), /^[a-z0-9-]{1,32}$/),
     mot: short(one(p.mot)?.trim().toLowerCase(), /^[\p{Ll}\p{N}][\p{Ll}\p{N}-]{1,39}$/u),
+    q: short(one(p.q)?.replace(/\s+/g, " ").trim(), /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,79}$/u),
+    date: short(one(p.date), /^\d{4}-\d{2}-\d{2}$/),
   };
   const base = { periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug };
   const scope = `${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${theme ? ` en ${theme.name}` : ""}`;
