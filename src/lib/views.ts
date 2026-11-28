@@ -21,6 +21,7 @@ export const FAMILIES = [
   { key: "comparer", name: "Comparer" },
   { key: "trier", name: "Trier et filtrer" },
   { key: "liens", name: "Liens et acteurs" },
+  { key: "toi", name: "Toi et explorer" },
   { key: "controle", name: "Contrôle de l'algo" },
 ] as const;
 export type Family = (typeof FAMILIES)[number]["key"];
@@ -29,6 +30,7 @@ const FAMILY_OF: Record<string, Family> = {
   silence: "temps", durees: "temps", intervalles: "temps", anneaux: "temps", horloge: "temps", nuit: "temps", "demi-vie": "temps", heures: "temps", "loupe-semaine": "temps", metro: "temps", calendrier: "temps", riviere: "temps", sismographes: "temps", classement: "temps", depuis: "temps", accelerations: "temps", agenda: "temps",
   filtres: "trier", etages: "trier", quotas: "trier", seuil: "trier",
   archipel: "liens", ricochets: "liens", "graphe-acteurs": "liens", cotoie: "liens", chemin: "liens", "dossiers-lies": "liens", passerelles: "liens", appartenances: "liens", voisinages: "liens", toile: "liens", skyline: "liens", periodique: "liens", "memoire-acteur": "liens", "avant-coureurs": "liens", relais: "liens", acteurs: "liens", terrains: "liens",
+  accord: "toi", suspens: "toi", exemple: "toi", gouts: "toi", retrait: "toi", croisees: "toi", couverture: "toi", sensible: "toi", curseur: "toi", "deux-periodes": "toi", "essai-sujet": "toi", focus: "toi", outils: "toi", mixage: "toi",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
@@ -95,6 +97,21 @@ export const VIEWS: ViewDef[] = [
   { slug: "memoire-acteur", name: "Mémoire d'un acteur", question: "Qu'a fait cet acteur, jour après jour ?", from: "4", ready: true },
   { slug: "avant-coureurs", name: "Avant-coureurs", question: "Quelles news discrètes annonçaient une affaire majeure ?", from: "4", ready: true },
   { slug: "relais", name: "Relais entre thèmes", question: "Qu'est-ce qui suit une annonce, dans quel thème ?", from: "3", ready: true },
+  // Lot 6 : toi et explorer (galerie 3)
+  { slug: "accord", name: "Accord avec mes avis", question: "Les scores de pertinence correspondent-ils à mes avis ?", from: "3", ready: true },
+  { slug: "suspens", name: "Avis en suspens", question: "Où puis-je compléter mes avis en quelques gestes ?", from: "3", ready: true },
+  { slug: "exemple", name: "Recherche par exemple", question: "Que retrouver à partir d'une news que j'ai aimée ?", from: "3", ready: true },
+  { slug: "gouts", name: "Ma courbe de goûts", question: "Qu'est-ce que l'IA a appris de moi, thème par thème ?", from: "3", ready: true },
+  { slug: "retrait", name: "Retrait simulé", question: "À quoi ressemble ma sélection sans l'affaire dominante ?", from: "3", ready: true },
+  { slug: "croisees", name: "Sélections croisées", question: "Quelles majeures échappent à ma sélection, et l'inverse ?", from: "3", ready: true },
+  { slug: "couverture", name: "Couverture minimale", question: "Quelles quelques news couvrent tous mes sujets ?", from: "3", ready: true },
+  { slug: "sensible", name: "Classement sensible", question: "Mon premier choix tient-il surtout à sa fraîcheur ?", from: "3", ready: true },
+  { slug: "curseur", name: "Curseur populaire ou pour moi", question: "Que lire si je pense au monde, ou à moi ?", from: "3", ready: true },
+  { slug: "deux-periodes", name: "Comparer deux périodes", question: "Qu'est-ce qui a changé entre le début et la fin de la période ?", from: "3", ready: true },
+  { slug: "essai-sujet", name: "Essayer un sujet", question: "Que verrais-je si je suivais ce sujet ?", from: "3", ready: true },
+  { slug: "focus", name: "Mode focus", question: "Lire une news à la fois, sans rien autour ?", from: "3", ready: true },
+  { slug: "outils", name: "Ça change quoi pour mes outils", question: "Quelles news touchent les outils que j'utilise ?", from: "3", ready: true },
+  { slug: "mixage", name: "Table de mixage", question: "Et si je réglais moi-même le poids de chaque thème ?", from: "3", ready: true },
   { slug: "depuis", name: "Depuis mon passage", question: "Qu'ai-je manqué sur les affaires que je connais ?", from: "2", ready: false, needs: "l'heure de chaque lecture" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "accelerations", name: "Accélérations", question: "Quelle affaire prend ou perd de la vitesse ?", from: "2", ready: false, needs: "l'heure de chaque reprise" },

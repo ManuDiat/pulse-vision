@@ -20,6 +20,7 @@ import {
 import { ClassementView, CompositionView, DispersionView, EntonnoirView, EtagesView, FiltresView, IndexView, LabosView, PalmaresView, PodiumView, PoidsPremierView, QuotasView, RangView, SeuilView, TerminalView } from "@/components/ViewsCompare";
 import { ArchipelView, CalendrierView, DiptyqueView, EchosView, MetroView, MosaiqueView, RadarView, RiviereView, SemaineView, SismographesView, SujetView } from "@/components/ViewsAtlas";
 import { AppartenancesView, AvantCoureursView, CheminView, CotoieView, DossiersLiesView, GrapheActeursView, MemoireActeurView, PasserellesView, PeriodiqueView, RelaisView, SkylineView, ToileView, VoisinagesView } from "@/components/ViewsLinks";
+import { AccordView, CouvertureView, CroiseesView, CurseurView, DeuxPeriodesView, EssaiSujetView, ExempleView, FocusView, GoutsView, MixageView, OutilsView, RetraitView, SensibleView, SuspensView } from "@/components/ViewsYou";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +60,20 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   "memoire-acteur": MemoireActeurView,
   "avant-coureurs": AvantCoureursView,
   relais: RelaisView,
+  accord: AccordView,
+  suspens: SuspensView,
+  exemple: ExempleView,
+  gouts: GoutsView,
+  retrait: RetraitView,
+  croisees: CroiseesView,
+  couverture: CouvertureView,
+  sensible: SensibleView,
+  curseur: CurseurView,
+  "deux-periodes": DeuxPeriodesView,
+  "essai-sujet": EssaiSujetView,
+  focus: FocusView,
+  outils: OutilsView,
+  mixage: MixageView,
   archipel: ArchipelView,
   metro: MetroView,
   calendrier: CalendrierView,
@@ -125,9 +140,11 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
     f: short(one(p.f), /^[a-z,-]{1,80}$/),
     ordre: short(one(p.ordre), /^[a-z,]{1,16}$/),
     tri: short(one(p.tri), /^[a-z]{1,10}$/),
+    mix: short(one(p.mix), /^\d{1,3}$/),
+    poids: short(one(p.poids), /^[a-z0-9-]{1,40}:[0-3](,[a-z0-9-]{1,40}:[0-3]){0,15}$/),
     a: short(one(p.a), /^[a-z0-9-]{1,32}$/),
     b: short(one(p.b), /^[a-z0-9-]{1,32}$/),
-    mot: short(one(p.mot), /^[\p{Ll}\p{N}][\p{Ll}\p{N}-]{1,39}$/u),
+    mot: short(one(p.mot)?.trim().toLowerCase(), /^[\p{Ll}\p{N}][\p{Ll}\p{N}-]{1,39}$/u),
   };
   const base = { periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug };
   const scope = `${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${theme ? ` en ${theme.name}` : ""}`;
