@@ -24,6 +24,7 @@ import { AccordView, CouvertureView, CroiseesView, CurseurView, DeuxPeriodesView
 import { BandeauContexteView, BourseView, DefilantView, EprouvettesView, EtagereView, FeuxView, IndexPouceView, MeteoView, NotificationView, SousPressionView, StoriesView, UneMainView, WidgetView } from "@/components/ViewsPhone";
 import { CarteJourView, CarteMentaleView, IntegrationsView, KiosqueView } from "@/components/ViewsShow";
 import { ContradictionsView, DansCeuxCiView, OngletsView, ProximiteView, SoustractionView } from "@/components/ViewsSearch";
+import { FenetreView, IndexMiniView, KanbanView, PlateauView, VoletsView } from "@/components/ViewsFormats";
 import { EnChiffresView, FacettesView, FilContinuView, LectureLongueView, ParDateView, PhrasesView } from "@/components/ViewsNav";
 import { AvisDossierView, EnvahissantsView, ExAequoView, FraicheurView } from "@/components/ViewsTri";
 import { CoteACoteView, DoublonsView, JournalView, LanceursView, MasquesView, RattachesView, ThermometreView, TweetNewsView, VoixOfficiellesView } from "@/components/ViewsX";
@@ -169,6 +170,11 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   soustraction: SoustractionView,
   "dans-ceux-ci": DansCeuxCiView,
   onglets: OngletsView,
+  fenetre: FenetreView,
+  volets: VoletsView,
+  "index-miniature": IndexMiniView,
+  plateau: PlateauView,
+  kanban: KanbanView,
   consequence: ConsequenceView,
   archipel: ArchipelView,
   metro: MetroView,
