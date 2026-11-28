@@ -423,7 +423,7 @@ export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
   );
 }
 
-const HIDDEN_LABEL: Record<string, string> = { promo: "promo ou bon plan", spam: "copie ou spam probable", vide: "rien à lire" };
+const HIDDEN_LABEL: Record<string, string> = { promo: "promo ou bon plan", spam: "copie ou spam probable", vide: "rien à lire", source_retiree: "source retirée" };
 
 /** Bas de carte commun : scores, sources et avis, sur une ligne quand la place le permet. */
 export function CardFooter({ c, d, details = true }: { c: Cluster; d: Info; details?: boolean }) {
