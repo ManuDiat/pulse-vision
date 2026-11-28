@@ -16,7 +16,7 @@ type Mention = {
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
+  "id, title, title_fr, summary_fr, why_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
 
 type XStats = { views: number | null; likes: number; reposts: number; quotes: number; posted_at?: string | null };
 export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[]; x_posts?: XStats[] };
@@ -30,6 +30,8 @@ export type Cluster = {
   category: string | null;
   relevance: number | null;
   popularity: number;
+  /** Rédactions indépendantes qui ont repris la news (au-delà de la première) */
+  pickups?: number | null;
   source_count: number;
   published_at: string | null;
   first_seen_at: string;
@@ -95,9 +97,8 @@ const TRENDING_KINDS = new Set(["github", "hf_models"]);
 
 const RELIABILITY = ["", "Très peu fiable", "Peu fiable", "Moyenne", "Fiable", "Très fiable"];
 
-/** Chaud : repris par au moins 3 sources, sujet apparu il y a moins de 24 h. */
-/** « Chaud » : popularité ≥ 50, soit au moins 3 rédactions, ou 2 avec une vraie discussion (Hacker News…) */
-const HOT_POPULARITY = 50;
+/** « Chaud » : popularité ≥ 37, soit au moins 3 rédactions, ou 2 avec une vraie discussion (Hacker News…), en moins de 24 h */
+const HOT_POPULARITY = 37;
 const HOT_HOURS = 24;
 /** En dessous, une publication plus récente n'est pas comptée comme une reprise. */
 const RELAY_MIN_MS = 3600_000;
@@ -363,7 +364,7 @@ export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
       <div className="mt-3 flex flex-col gap-4 rounded-xl border border-line bg-bg/60 p-4">
         <div className="grid grid-cols-2 gap-3">
           <ScoreCard label="Pertinence" hint="pour toi" value={c.relevance} fill="bg-accent" />
-          <ScoreCard label="Popularité" hint="sources et votes" value={c.popularity} fill="bg-muted" />
+          <ScoreCard label="Popularité" hint="reprises et discussions" value={c.popularity} fill="bg-muted" />
         </div>
         <ol className="m-0 list-none p-0">
           {events.map((e, i) => {
@@ -434,7 +435,7 @@ export function CardFooter({ c, d, details = true }: { c: Cluster; d: Info; deta
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <ScoreBars relevance={c.relevance} popularity={c.popularity} />
+        <ScoreBars relevance={c.relevance} popularity={c.popularity} pickups={c.pickups} firstAt={c.published_at ?? c.first_seen_at} />
         <FeedbackButtons clusterId={c.id} verdict={c.verdict} reason={c.verdict_reason}>
             <Link
               href={`/frise?ajout=${c.id}#ajout`}

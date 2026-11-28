@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { db } from "@/lib/supabase";
-import { IconClock, IconError, IconWarning } from "./Icons";
+import { IconClock, IconError } from "./Icons";
 
 const STALE_HOURS = 3;
 
@@ -8,10 +7,10 @@ export function formatTime(d: Date) {
   return d.toLocaleTimeString("fr-FR", { timeZone: "Asia/Dubai", hour: "2-digit", minute: "2-digit" });
 }
 
-/** État de la collecte : dernière réussite, échec récent, sources en erreur. */
+/** État de la collecte : dernière réussite, échec récent. Les sources en erreur sont signalées par une pastille sur « Réglages » (menu). */
 export async function getCollectStatus() {
   const supabase = db();
-  const [{ data: lastRun }, { data: lastOk }, { count: failing }] = await Promise.all([
+  const [{ data: lastRun }, { data: lastOk }] = await Promise.all([
     supabase.from("runs").select("finished_at, status").eq("kind", "collect").order("id", { ascending: false }).limit(1).maybeSingle(),
     supabase
       .from("runs")
@@ -21,7 +20,6 @@ export async function getCollectStatus() {
       .order("id", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    supabase.from("sources").select("id", { count: "exact", head: true }).eq("active", true).eq("last_status", "error"),
   ]);
   // Le retard se mesure depuis la dernière collecte réussie, pas la dernière tentative
   const lastAt = lastOk?.finished_at ? new Date(lastOk.finished_at) : null;
@@ -29,7 +27,6 @@ export async function getCollectStatus() {
     lastAt,
     stale: !lastAt || Date.now() - lastAt.getTime() > STALE_HOURS * 3600_000,
     lastFailed: lastRun?.status === "error",
-    failing: failing ?? 0,
   };
 }
 
@@ -50,12 +47,6 @@ export function CollectAlerts({ s }: { s: Awaited<ReturnType<typeof getCollectSt
           <IconError size={18} className="mt-px text-rose-300" />
           La dernière collecte a échoué. Le contenu date de la collecte réussie de {s.lastAt ? formatTime(s.lastAt) : "?"}.
         </div>
-      )}
-      {s.failing > 0 && (
-        <Link href="/reglages?filtre=erreur" className={`${box} border-rose-500/30 bg-rose-500/10 text-rose-100 hover:bg-rose-500/15`}>
-          <IconWarning size={18} className="mt-px text-rose-300" />
-          {s.failing} source(s) en erreur à la dernière collecte : voir les Réglages.
-        </Link>
       )}
     </>
   );

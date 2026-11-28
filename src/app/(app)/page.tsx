@@ -13,6 +13,7 @@ import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { BubbleLegend, BubbleMap, colorOf } from "@/components/BubbleMap";
 import { toBubbles } from "@/lib/bubbles";
 import { BriefRow, MagnitudeBadge, TierTitle } from "@/components/Magnitude";
+import { Suites } from "@/components/Suites";
 import { LIGHT_SELECT, buildTiers, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,8 @@ export const dynamic = "force-dynamic";
 const PERIODS = { "1h": ["1 h", 1], "4h": ["4 h", 4], "6h": ["6 h", 6], "12h": ["12 h", 12], "24h": ["24 h", 24], "7j": ["7 jours", 168] } as const;
 type Period = keyof typeof PERIODS;
 const DEFAULT_PERIOD: Period = "24h";
-const TIER_LIMITS = { une: 4, pourToi: 5, pourToiMinRelevance: 68, notables: 8, brief: 40 };
+// Pour toi : pertinence ≥ 58, soit au moins « dans ses thèmes » et « un fait nouveau clair » (fit 2, value 2)
+const TIER_LIMITS = { une: 4, pourToi: 5, pourToiMinRelevance: 58, notables: 8, brief: 40 };
 const BRIEF_SHOWN = 10;
 /** Ronds de la carte : plus sur une semaine */
 const BUBBLES_MAX = { short: 9, week: 12 };
@@ -100,7 +102,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
     if (error) return { error, rows: [] as Ranked[], pending: 0, total: 0, names: new Map<number, string>() };
     // Les dépôts de code bruts restent dans le fil ; les news pas encore notées attendent leur résumé
     const usable = light.filter((c) => c.scored_at && c.kind !== "depot");
-    const ranked = await rankRows(supabase, usable);
+    const ranked = await rankRows(supabase, usable, hours);
     if (ranked.error) return { error: ranked.error, rows: [] as Ranked[], pending: 0, total: 0, names: new Map<number, string>() };
     const dossierIds = [...new Set(usable.map((c) => c.dossier_id).filter((d): d is number => d != null))];
     const names = new Map<number, string>();
@@ -286,6 +288,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
                 meta={<MetaLine d={leadInfo} category={lead.category ? catName.get(lead.category) : null} isNew={isNew(lead)} topics={topicsOf(lead, tMap)} />}
               >
                 <CardFooter c={lead} d={leadInfo} />
+                <Suites items={tiers?.suites.get(lead.id)} />
               </CardText>
             </article>
             {une.length > 0 && (
@@ -296,6 +299,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
                       <MagnitudeBadge m="majeure" />
                     </div>
                     <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} full />
+                    <Suites items={tiers?.suites.get(c.id)} />
                   </div>
                 ))}
               </div>
@@ -313,6 +317,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
                     <MagnitudeBadge m={tiers.mag.get(c.id) ?? "mineure"} />
                   </div>
                   <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
+                  <Suites items={tiers.suites.get(c.id)} />
                 </div>
               ))}
             </div>
@@ -329,6 +334,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
                     <MagnitudeBadge m={tiers.mag.get(c.id) ?? "notable"} />
                   </div>
                   <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
+                  <Suites items={tiers.suites.get(c.id)} />
                 </div>
               ))}
             </div>

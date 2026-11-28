@@ -16,7 +16,7 @@ const MAIN = [
 ];
 
 /** Menu en colonne sur ordinateur ; sur mobile, une barre avec les seules destinations principales. */
-export function SideNav({ categories, topics }: { categories: Category[]; topics: Topic[] }) {
+export function SideNav({ categories, topics, failing = 0 }: { categories: Category[]; topics: Topic[]; failing?: number }) {
   const path = usePathname();
   const params = useSearchParams();
   const cat = path === "/fil" ? params.get("cat") : null;
@@ -47,11 +47,31 @@ export function SideNav({ categories, topics }: { categories: Category[]; topics
                 : m.href === "/archives"
                   ? path === "/archives" && !liked
                   : path === m.href && !(m.href === "/fil" && (cat || sujet));
+          // Sources en erreur : pastille discrète sur « Réglages », qui mène au filtre des erreurs
+          const alert = m.href === "/reglages" && failing > 0;
+          const label = alert ? `${failing} source${failing > 1 ? "s" : ""} en erreur à la dernière collecte` : undefined;
           return (
-            <Link key={m.href} href={m.href} aria-current={active ? "page" : undefined} className={`flex gap-2.5 ${item(active)}`}>
+            <Link
+              key={m.href}
+              href={alert && !active ? "/reglages?filtre=erreur" : m.href}
+              aria-current={active ? "page" : undefined}
+              title={label}
+              className={`relative flex gap-2.5 ${item(active)}`}
+            >
               <m.Icon size={18} className={active ? "text-accent" : ""} />
               {/* Sur mobile, seule la page active garde son nom pour que la barre tienne sur une ligne */}
               <span className={active ? "" : "sr-only md:not-sr-only"}>{m.label}</span>
+              {alert && (
+                <>
+                  <span className="sr-only">, {label}</span>
+                  <span
+                    aria-hidden
+                    className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500/90 px-1 text-[10px] font-semibold leading-none text-white md:static md:ml-auto md:h-5 md:min-w-5 md:self-center md:bg-rose-500/20 md:text-[11px] md:text-rose-200"
+                  >
+                    {failing}
+                  </span>
+                </>
+              )}
             </Link>
           );
         })}
