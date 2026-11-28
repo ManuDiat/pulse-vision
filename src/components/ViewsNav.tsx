@@ -81,6 +81,17 @@ const wordsOf = (s: string) =>
   fold(s)
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
+/** Un mot cherché retrouve le même mot au singulier ou au pluriel ; un préfixe seulement s'il est long (mode ≠ modération) */
+const sameWord = (x: string, w: string) => {
+  const s = w.replace(/[sx]$/, "");
+  return (
+    x === w ||
+    x === s ||
+    x === `${s}s` ||
+    x === `${s}x` ||
+    (s.length >= 6 && x.startsWith(s))
+  );
+};
 /** Formulaire de recherche en GET : garde la vue, la période et le thème */
 const SearchForm = ({
   slug,
@@ -88,40 +99,41 @@ const SearchForm = ({
   q,
   label,
   placeholder,
+  f,
 }: {
   slug: string;
   base: ViewBase;
   q?: string;
   label: string;
   placeholder: string;
+  f?: string;
 }) => (
-  <form
-    action="/vues"
-    method="get"
-    className="flex flex-col gap-2 sm:flex-row sm:items-center"
-  >
+  <form action="/vues" method="get" className="flex flex-col gap-1.5">
     <input type="hidden" name="v" value={slug} />
     {base.periode && (
       <input type="hidden" name="periode" value={base.periode} />
     )}
     {base.theme && <input type="hidden" name="theme" value={base.theme} />}
-    <label className="sr-only" htmlFor={`q-${slug}`}>
+    {f && <input type="hidden" name="f" value={f} />}
+    <label className="text-sm text-body" htmlFor={`q-${slug}`}>
       {label}
     </label>
-    <input
-      id={`q-${slug}`}
-      name="q"
-      defaultValue={q}
-      maxLength={80}
-      placeholder={placeholder}
-      className="min-h-11 flex-1 rounded-xl border border-line-strong bg-card px-3 text-body placeholder:text-subtle focus:border-accent focus:outline-none"
-    />
-    <button
-      type="submit"
-      className="min-h-11 rounded-xl border border-accent/50 bg-accent-soft px-4 text-sm font-semibold text-accent-fg hover:bg-accent/20"
-    >
-      Chercher
-    </button>
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <input
+        id={`q-${slug}`}
+        name="q"
+        defaultValue={q}
+        maxLength={80}
+        placeholder={placeholder}
+        className="min-h-11 flex-1 rounded-xl border border-line-strong bg-card px-3 text-body placeholder:text-subtle focus:border-accent focus:outline-2 focus:outline-offset-2 focus:outline-accent"
+      />
+      <button
+        type="submit"
+        className="min-h-11 rounded-xl border border-accent/50 bg-accent-soft px-4 text-sm font-semibold text-accent-fg hover:bg-accent/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      >
+        Chercher
+      </button>
+    </div>
   </form>
 );
 
@@ -194,7 +206,19 @@ export function FilContinuView({ rows, scope, base }: ViewProps) {
 // 169. Recherche par date : un calendrier des huit dernières semaines ; chaque jour ouvre ses news
 export async function ParDateView({ supabase, params, base }: ViewProps) {
   const now = Date.now();
-  const since = new Date(now - 56 * DAY).toISOString();
+  const today = dayOf(now);
+  // Grille fixe en dates de Dubaï : du lundi de la semaine d'il y a 55 jours jusqu'à aujourd'hui
+  const oldest = dayOf(now - 55 * DAY);
+  const wd = (new Date(`${oldest}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const cells: string[] = [];
+  for (
+    let ms = Date.parse(`${oldest}T12:00:00Z`) - wd * DAY;
+    dayOf(ms) <= today;
+    ms += DAY
+  )
+    cells.push(dayOf(ms));
+  const since = new Date(`${cells[0]}T00:00:00+04:00`).toISOString();
+  const CAP = 30000;
   const { data, error } = await fetchPaged<{
     id: number;
     first_at: string;
@@ -213,11 +237,10 @@ export async function ParDateView({ supabase, params, base }: ViewProps) {
         .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)")
         .order("id")
         .range(from, to),
-    30000,
+    CAP,
   );
   if (error) return <Failed />;
-  if (!data.length)
-    return <Empty>Aucune news sur les huit dernières semaines.</Empty>;
+  const capped = data.length >= CAP;
   const byDay = new Map<string, typeof data>();
   for (const c of data) {
     const d = dayOf(Date.parse(c.first_at));
@@ -225,32 +248,47 @@ export async function ParDateView({ supabase, params, base }: ViewProps) {
     if (l) l.push(c);
     else byDay.set(d, [c]);
   }
-  const today = dayOf(now);
-  // Grille du lundi de la plus ancienne semaine jusqu'à aujourd'hui
-  const first = [...byDay.keys()].sort()[0];
-  const wd = (new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7;
-  const start = Date.parse(`${first}T12:00:00Z`) - wd * DAY;
-  const cells: string[] = [];
-  for (let ms = start; dayOf(ms) <= today; ms += DAY) cells.push(dayOf(ms));
-  const max = Math.max(...[...byDay.values()].map((l) => l.length));
-  // Par défaut, le dernier jour qui a des news
-  const picked =
-    params.date && byDay.has(params.date)
-      ? params.date
-      : [...byDay.keys()].sort().pop()!;
+  const max = Math.max(1, ...[...byDay.values()].map((l) => l.length));
+  // Un jour demandé reste affiché même vide ; sinon, le dernier jour qui a des news
+  const askedOk = !!params.date && cells.includes(params.date);
+  const picked = askedOk
+    ? params.date!
+    : ([...byDay.keys()].sort().pop() ?? today);
   const items = [...(byDay.get(picked) ?? [])].sort(
     (a, b) =>
       (b.relevance ?? -1) - (a.relevance ?? -1) ||
       b.popularity - a.popularity ||
       b.id - a.id,
   );
+  const long = (d: string) =>
+    new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
+  const month = (d: string) =>
+    new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { month: "short" });
+  const SHOWN = 20;
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
         Les huit dernières semaines, un carré par jour (heure de Dubaï) : plus
         il est clair, plus le jour a de news. Un jour ouvre ses news, rangées
-        par pertinence pour toi. Cette vue ne dépend pas de la période choisie.
+        par pertinence pour toi, puis par popularité. Cette vue ne dépend pas de
+        la période choisie.
       </p>
+      {params.date && !askedOk && (
+        <p className="m-0 text-sm text-muted">
+          Le jour demandé est hors des huit dernières semaines : voici le
+          dernier jour qui a des news.
+        </p>
+      )}
+      {capped && (
+        <p className="m-0 text-xs text-subtle">
+          Lecture arrêtée à {CAP.toLocaleString("fr-FR")} news : les derniers
+          jours peuvent être incomplets.
+        </p>
+      )}
       <div
         className="grid grid-cols-7 gap-1 sm:gap-1.5"
         role="list"
@@ -265,49 +303,38 @@ export async function ParDateView({ supabase, params, base }: ViewProps) {
             {w}
           </span>
         ))}
-        {cells.map((d) => {
+        {cells.map((d, i) => {
           const n = byDay.get(d)?.length ?? 0;
-          const label = `${new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} : ${plural(n, "news")}`;
+          const label = `${long(d)} : ${n ? plural(n, "news") : "aucune news"}`;
+          const num = Number(d.slice(8));
+          const mark = i === 0 || num === 1 ? `${num} ${month(d)}` : num;
           return (
             <span key={d} role="listitem">
-              {n ? (
-                <Link
-                  href={viewHref(base, "par-date", { date: d })}
-                  aria-label={label}
-                  aria-current={d === picked ? "date" : undefined}
-                  className={`flex min-h-11 flex-col items-center justify-center rounded-lg border text-xs tabular-nums ${d === picked ? "border-accent text-fg" : "border-transparent text-body hover:border-line-strong"}`}
-                  style={{
-                    background: `rgb(240 188 112 / ${0.06 + (n / max) * 0.5})`,
-                  }}
-                >
-                  <span className="text-[10px] text-muted">
-                    {Number(d.slice(8))}
-                  </span>
-                  {n}
-                </Link>
-              ) : (
-                <span
-                  className="flex min-h-11 flex-col items-center justify-center rounded-lg bg-line/20 text-[10px] text-subtle"
-                  aria-label={label}
-                >
-                  {Number(d.slice(8))}
-                </span>
-              )}
+              <Link
+                href={viewHref(base, "par-date", { date: d })}
+                aria-label={label}
+                aria-current={d === picked ? "date" : undefined}
+                className={`flex min-h-11 flex-col items-center justify-center rounded-lg border text-xs tabular-nums ${d === picked ? "border-accent text-fg" : n ? "border-transparent text-body hover:border-line-strong" : "border-transparent text-subtle hover:border-line-strong"}`}
+                style={{
+                  background: n
+                    ? `rgb(240 188 112 / ${0.06 + (n / max) * 0.5})`
+                    : "color-mix(in srgb, var(--color-line) 20%, transparent)",
+                }}
+              >
+                <span className="text-[10px] text-muted">{mark}</span>
+                {n || ""}
+              </Link>
             </span>
           );
         })}
       </div>
       <section className="flex flex-col">
         <TierTitle note={plural(items.length, "news")}>
-          {new Date(`${picked}T12:00:00Z`).toLocaleDateString("fr-FR", {
-            weekday: "long",
-            day: "numeric",
-            month: "long",
-          })}
+          {long(picked)}
         </TierTitle>
         {items.length ? (
           <ul className="m-0 flex list-none flex-col p-0">
-            {items.slice(0, 20).map((c) => (
+            {items.slice(0, SHOWN).map((c) => (
               <li key={c.id} className="border-b border-line last:border-b-0">
                 <Link
                   href={loupe(base, c.id)}
@@ -322,7 +349,7 @@ export async function ParDateView({ supabase, params, base }: ViewProps) {
         ) : (
           <p className="m-0 py-2 text-sm text-muted">Aucune news ce jour-là.</p>
         )}
-        <More shown={20} total={items.length} />
+        <More shown={Math.min(SHOWN, items.length)} total={items.length} />
       </section>
     </div>
   );
@@ -346,7 +373,6 @@ const MAGS: Record<string, string> = {
 export function FacettesView({ rows, cats, scope, params, base }: ViewProps) {
   const q = params.q ?? "";
   const terms = wordsOf(q).filter((w) => w.length > 1);
-  const sel = new Set((params.f ?? "").split(",").filter(Boolean));
   const has = (r: ViewRow, facet: string) => {
     const [k, v] = facet.split(/-(.+)/);
     return k === "c"
@@ -361,9 +387,11 @@ export function FacettesView({ rows, cats, scope, params, base }: ViewProps) {
               ? r.verdict === 1
               : false;
   };
-  const textOk = (r: ViewRow) =>
-    !terms.length ||
-    terms.every((w) => wordsOf(title(r)).some((x) => x.startsWith(w)));
+  const textOk = (r: ViewRow) => {
+    if (!terms.length) return true;
+    const ws = wordsOf(title(r));
+    return terms.every((w) => ws.some((x) => sameWord(x, w)));
+  };
   const groups: {
     name: string;
     key: string;
@@ -396,10 +424,14 @@ export function FacettesView({ rows, cats, scope, params, base }: ViewProps) {
       ],
     },
   ];
+  // Les facettes inconnues sont ignorées
+  const known = new Set(groups.flatMap((g) => g.items.map((it) => it.id)));
+  const sel = new Set((params.f ?? "").split(",").filter((x) => known.has(x)));
+  const fParam = [...sel].join(",") || undefined;
   // Dans un groupe, les cases se cumulent (ou) ; d'un groupe à l'autre, elles se combinent (et)
   const groupOf = (facet: string) =>
     facet.startsWith("x-") || facet.startsWith("a-")
-      ? facet
+      ? "o"
       : facet.split("-")[0];
   const passes = (r: ViewRow, except?: string) => {
     const byGroup = new Map<string, string[]>();
@@ -423,25 +455,36 @@ export function FacettesView({ rows, cats, scope, params, base }: ViewProps) {
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
         Cherche dans les titres des news {scope}, puis affine avec les cases :
-        dans un même groupe, les cases s&apos;additionnent ; entre deux groupes,
-        elles se combinent. Le nombre à côté de chaque case dit combien de
-        résultats elle donnerait avec le reste de ta sélection.
+        dans un même groupe, les cases s&apos;additionnent (l&apos;une ou
+        l&apos;autre) ; entre deux groupes, elles se combinent. Le nombre à côté
+        de chaque case dit combien de résultats tu aurais en la cochant en plus
+        de ta sélection.
       </p>
       <SearchForm
         slug="facettes"
         base={base}
         q={q}
-        label="Mots à chercher dans les titres"
+        f={fParam}
+        label="Rechercher dans les titres de la période"
         placeholder="Mots du titre (facultatif)"
       />
+      <a
+        href="#resultats-facettes"
+        className="text-sm text-accent underline decoration-accent/40 underline-offset-4 md:hidden"
+      >
+        Aller aux résultats ({results.length})
+      </a>
       <div className="grid gap-6 md:grid-cols-[14rem_1fr]">
         <nav aria-label="Facettes" className="flex flex-col gap-4">
           {groups.map((g) => {
+            const inGroup = [...sel].filter((f) => groupOf(f) === g.key);
             const shown = g.items
               .map((it) => ({
                 ...it,
                 n: base0.filter(
-                  (r) => passes(r, groupOf(it.id)) && has(r, it.id),
+                  (r) =>
+                    passes(r, g.key) &&
+                    (has(r, it.id) || inGroup.some((f) => has(r, f))),
                 ).length,
                 on: sel.has(it.id),
               }))
@@ -458,8 +501,7 @@ export function FacettesView({ rows, cats, scope, params, base }: ViewProps) {
                       <li key={it.id}>
                         <Link
                           href={toggle(it.id)}
-                          role="checkbox"
-                          aria-checked={on}
+                          aria-pressed={on}
                           className={`${chip(on)} md:w-full md:justify-between md:rounded-lg`}
                         >
                           <span>{it.label}</span>
@@ -483,7 +525,10 @@ export function FacettesView({ rows, cats, scope, params, base }: ViewProps) {
             </Link>
           )}
         </nav>
-        <section className="flex min-w-0 flex-col">
+        <section
+          id="resultats-facettes"
+          className="flex min-w-0 scroll-mt-4 flex-col"
+        >
           <TierTitle note={String(results.length)}>Résultats</TierTitle>
           {results.length ? (
             <ul className="m-0 flex list-none flex-col p-0">
@@ -501,7 +546,7 @@ export function FacettesView({ rows, cats, scope, params, base }: ViewProps) {
               Aucune news ne correspond : retire un mot ou une case.
             </p>
           )}
-          <More shown={40} total={results.length} />
+          <More shown={Math.min(40, results.length)} total={results.length} />
         </section>
       </div>
     </div>
@@ -541,7 +586,7 @@ export function PhrasesView({ rows, scope, params, base }: ViewProps) {
         <SearchForm
           slug="phrases"
           base={base}
-          label="Ta question"
+          label="Ta question sur les titres de la période"
           placeholder="Par exemple : ce qu'Anthropic a annoncé mardi"
         />
         <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
@@ -567,23 +612,25 @@ export function PhrasesView({ rows, scope, params, base }: ViewProps) {
   const now = Date.now();
   let day: string | null = null;
   let dayName = "";
-  if (words.includes("aujourd") || words.includes("aujourdhui"))
-    [day, dayName] = [dayOf(now), "aujourd'hui"];
-  else if (words.includes("hier")) [day, dayName] = [dayOf(now - DAY), "hier"];
-  else {
-    const w = WEEKDAYS.find((x) => words.includes(x));
-    if (w) {
-      // Le dernier jour de ce nom, aujourd'hui compris
-      for (let i = 0; i < 7; i++) {
-        const d = dayOf(now - i * DAY);
-        if (WEEKDAYS[(new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7] === w) {
-          day = d;
-          break;
-        }
+  const TODAY = ["aujourd", "aujourdhui"];
+  // Le premier jour cité dans la phrase l'emporte
+  const w = words.find(
+    (x) => TODAY.includes(x) || x === "hier" || WEEKDAYS.includes(x),
+  );
+  if (w && TODAY.includes(w)) [day, dayName] = [dayOf(now), "aujourd'hui"];
+  else if (w === "hier") [day, dayName] = [dayOf(now - DAY), "hier"];
+  else if (w) {
+    // Le dernier jour de ce nom, aujourd'hui compris
+    for (let i = 0; i < 7; i++) {
+      const d = dayOf(now - i * DAY);
+      if (WEEKDAYS[(new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7] === w) {
+        day = d;
+        break;
       }
-      dayName = w;
     }
+    dayName = w;
   }
+  const unknownOps = ["ou", "sans"].filter((x) => words.includes(x));
   const actorWords = new Set(actors.flatMap(([n]) => wordsOf(n)));
   const rest = words.filter(
     (w) =>
@@ -591,28 +638,31 @@ export function PhrasesView({ rows, scope, params, base }: ViewProps) {
       !STOP.has(w) &&
       !WEEKDAYS.includes(w) &&
       w !== "hier" &&
-      w !== "aujourd" &&
+      w !== "hui" &&
+      w !== "sans" &&
+      !TODAY.includes(w) &&
       !actorWords.has(w) &&
       !/^\d+$/.test(w),
   );
-  const hits = rows
-    .filter((r) => actors.every(([, test]) => test(title(r))))
-    .filter((r) => !day || dayOf(t(r)) === day)
-    .filter((r) =>
-      rest.every((w) =>
-        wordsOf(title(r)).some((x) =>
-          x.startsWith(w.slice(0, Math.max(4, w.length - 2))),
-        ),
-      ),
-    )
-    .sort(byImportance);
+  const understood = actors.length > 0 || !!day || rest.length > 0;
+  const hits = !understood
+    ? []
+    : rows
+        .filter((r) => actors.every(([, test]) => test(title(r))))
+        .filter((r) => !day || dayOf(t(r)) === day)
+        .filter((r) => {
+          if (!rest.length) return true;
+          const ws = wordsOf(title(r));
+          return rest.every((w) => ws.some((x) => sameWord(x, w)));
+        })
+        .sort(byImportance);
   return (
     <div className="flex flex-col gap-5">
       <SearchForm
         slug="phrases"
         base={base}
         q={q}
-        label="Ta question"
+        label="Ta question sur les titres de la période"
         placeholder="Par exemple : ce qu'Anthropic a annoncé mardi"
       />
       <div className="flex flex-col gap-2">
@@ -634,13 +684,22 @@ export function PhrasesView({ rows, scope, params, base }: ViewProps) {
               Mot : {w}
             </li>
           ))}
-          {!actors.length && !day && !rest.length && (
+          {!understood && (
             <li className="text-sm text-muted">
-              rien de reconnu : essaie avec un acteur, un jour ou un mot du
-              titre.
+              rien de reconnu : précise ta question avec un acteur, un jour ou
+              un mot du titre.
             </li>
           )}
         </ul>
+        {unknownOps.length > 0 && (
+          <p className="m-0 text-xs text-subtle">
+            « {unknownOps.join(" » et « ")} »{" "}
+            {unknownOps.length > 1
+              ? "ne sont pas compris"
+              : "n'est pas compris"}{" "}
+            : tous les critères doivent être vrais à la fois.
+          </p>
+        )}
         {day && !rows.some((r) => dayOf(t(r)) === day) && (
           <p className="m-0 text-xs text-subtle">
             Aucune news de ce jour dans la période choisie : élargis-la.
@@ -649,7 +708,11 @@ export function PhrasesView({ rows, scope, params, base }: ViewProps) {
       </div>
       <section className="flex flex-col">
         <TierTitle note={String(hits.length)}>Réponses</TierTitle>
-        {hits.length ? (
+        {!understood ? (
+          <p className="m-0 py-2 text-sm text-muted">
+            Précise ta question pour obtenir des réponses.
+          </p>
+        ) : hits.length ? (
           <ul className="m-0 flex list-none flex-col p-0">
             {hits.slice(0, 30).map((r) => (
               <NewsLine
@@ -670,7 +733,7 @@ export function PhrasesView({ rows, scope, params, base }: ViewProps) {
             période.
           </p>
         )}
-        <More shown={30} total={hits.length} />
+        <More shown={Math.min(30, hits.length)} total={hits.length} />
       </section>
     </div>
   );
@@ -705,7 +768,8 @@ export async function LectureLongueView({
     return (
       <Empty>Aucune news {scope} n&apos;a encore de version longue.</Empty>
     );
-  const cur = withLong.find((r) => r.id === asked) ?? withLong[0];
+  const found = withLong.find((r) => r.id === asked);
+  const cur = found ?? withLong[0];
   const paras = longs
     .get(cur.id)!
     .split(/\n\s*\n/)
@@ -713,13 +777,16 @@ export async function LectureLongueView({
     .filter(Boolean);
   const counts = paras.map((p) => p.split(/\s+/).length);
   const total = counts.reduce((s, n) => s + n, 0);
-  const minutes = (n: number) => Math.max(1, Math.round(n / WPM));
+  const minutes = (n: number) =>
+    n < WPM / 2 ? "moins d'une minute" : `${Math.round(n / WPM)} min`;
   let left = total;
   return (
     <div className="flex flex-col gap-6">
       <details className="rounded-xl border border-line px-3 py-2">
         <summary className="min-h-9 cursor-pointer py-1 text-sm text-muted">
-          Lire une autre version longue ({withLong.length} {scope})
+          Lire une autre version longue ({plural(withLong.length, "proposée")}{" "}
+          {scope}
+          {withLong.length > 15 ? ", les 15 plus importantes ci-dessous" : ""})
         </summary>
         <ul className="m-0 flex list-none flex-col p-0 pt-1">
           {withLong.slice(0, 15).map((r) => (
@@ -736,10 +803,16 @@ export async function LectureLongueView({
           ))}
         </ul>
       </details>
+      {asked != null && !found && (
+        <p className="m-0 text-sm text-muted">
+          La news demandée n&apos;a pas de version longue dans la période
+          choisie : voici la plus importante qui en a une.
+        </p>
+      )}
       <article className="mx-auto flex w-full max-w-[38rem] flex-col gap-6">
         <header className="flex flex-col gap-2">
           <p className="m-0 text-xs uppercase tracking-wide text-subtle">
-            {minutes(total)} min de lecture · {total} mots
+            {minutes(total)} de lecture · {total} mots
           </p>
           <h2 className="m-0 font-serif text-3xl font-semibold leading-tight text-fg sm:text-4xl">
             {title(cur)}
@@ -754,7 +827,7 @@ export async function LectureLongueView({
               </p>
               {i < paras.length - 1 && (
                 <p className="m-0 text-right text-[11px] text-subtle">
-                  encore {minutes(left)} min
+                  encore {minutes(left)}
                 </p>
               )}
             </div>
@@ -858,23 +931,33 @@ export function EnChiffresView({
           }
         />
         <Tile
-          label="Heure la plus chargée"
+          label="Tranche horaire la plus fréquente"
           value={`${peak} h`}
           note={`${hours[peak]} news entre ${peak} h et ${(peak + 1) % 24} h, heure de Dubaï`}
         />
       </dl>
       <div className="grid gap-4 md:grid-cols-2">
         <section className="flex flex-col gap-1 rounded-xl border border-line p-4">
-          <h2 className="m-0 text-xs text-subtle">La plus reprise</h2>
-          <Link
-            href={loupe(base, mostCovered.id)}
-            className="font-serif text-lg font-semibold text-fg hover:text-accent"
-          >
-            {title(mostCovered)}
-          </Link>
-          <p className="m-0 text-xs text-muted">
-            {plural(mostCovered.editors, "rédaction")}
-          </p>
+          <h2 className="m-0 text-xs text-subtle">
+            Couverte par le plus de rédactions
+          </h2>
+          {mostCovered.editors > 0 ? (
+            <>
+              <Link
+                href={loupe(base, mostCovered.id)}
+                className="font-serif text-lg font-semibold text-fg hover:text-accent"
+              >
+                {title(mostCovered)}
+              </Link>
+              <p className="m-0 text-xs text-muted">
+                {plural(mostCovered.editors, "rédaction")}
+              </p>
+            </>
+          ) : (
+            <p className="m-0 text-sm text-muted">
+              Aucune news reprise par une rédaction sur la période.
+            </p>
+          )}
         </section>
         <section className="flex flex-col gap-1 rounded-xl border border-line p-4">
           <h2 className="m-0 text-xs text-subtle">Record de vues sur X</h2>
@@ -901,15 +984,20 @@ export function EnChiffresView({
         <h2 className="m-0 text-xs font-semibold uppercase tracking-wide text-subtle">
           Par thème
         </h2>
+        <p className="m-0 text-xs text-subtle">
+          Barres à l&apos;échelle du thème le plus fréquent.
+        </p>
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
           {byCat
             .filter((x) => x.n)
             .map(({ c, n }) => (
               <li
                 key={c.slug}
-                className="grid grid-cols-[9rem_1fr_auto] items-center gap-3 text-sm sm:grid-cols-[14rem_1fr_auto]"
+                className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 text-sm sm:grid-cols-[14rem_1fr_auto]"
               >
-                <span className="truncate text-body">{c.name}</span>
+                <span className="col-span-2 text-body sm:col-span-1 sm:truncate">
+                  {c.name}
+                </span>
                 <span
                   className="h-2.5 rounded-full"
                   style={{
