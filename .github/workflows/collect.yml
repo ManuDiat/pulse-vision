@@ -1,8 +1,8 @@
 name: Collecte des news
 
 on:
-  schedule:
-    - cron: "17 * * * *"   # toutes les heures, à la 17e minute
+  # Pas de planning GitHub : la collecte est lancée une fois par heure (minute 39 UTC)
+  # par une tâche planifiée Claude. Le cron GitHub doublait les passages (décision d'Emmanuel, 28/11).
   workflow_dispatch: {}    # lancement manuel possible depuis l'onglet Actions
 
 permissions:
