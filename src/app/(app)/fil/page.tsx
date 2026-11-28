@@ -5,17 +5,19 @@ import { CLUSTER_SELECT, NewsCard, type Cluster } from "@/components/NewsCard";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { FilterSelect } from "@/components/FilterSelect";
-import { IconEmpty, IconError, IconFollow, IconHot, IconNext, IconPrev } from "@/components/Icons";
+import { IconChevron, IconEmpty, IconError, IconFollow, IconHot, IconNext, IconPrev } from "@/components/Icons";
 import { getTopics, topicMap } from "@/lib/topics";
 import { getSeries } from "@/lib/trends";
 import { Sparkline } from "@/components/Trends";
 import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
+import { BriefRow, MagnitudeBadge, TierTitle } from "@/components/Magnitude";
+import { magnitudeOf, magnitudeWeight, type Magnitude } from "@/lib/magnitude";
 
 export const dynamic = "force-dynamic";
 
-const SORTS = { recent: "Récent", pourmoi: "Pour moi", pertinence: "Pertinence", popularite: "Popularité", vues: "Vues" } as const;
+const SORTS = { importance: "Importance", recent: "Récent", pourmoi: "Pour moi", pertinence: "Pertinence", popularite: "Popularité", vues: "Vues" } as const;
 /** Tri par vues : seulement côté Tweets */
-const NEWS_SORTS = ["recent", "pourmoi", "pertinence", "popularite"] as const;
+const NEWS_SORTS = ["importance", "recent", "pourmoi", "pertinence", "popularite"] as const;
 const PERIOD_LABELS: Record<Period, string> = { "1h": "Dernière heure", "6h": "6 dernières heures", "24h": "24 heures", "72h": "72 heures" };
 // Fenêtre en heures, sur la première apparition du sujet (publication, sinon repérage) :
 // une vieille news reprise récemment n'est pas une news fraîche.
@@ -43,6 +45,22 @@ const SIGNAL_MIN_RELEVANCE = 50;
 const SIGNAL_MIN_VIEWS = 50_000;
 const SIGNAL_MIN_RELIABILITY = 4;
 
+/**
+ * Tri « Importance » (News) : le fil se range en étages. À la une : les news majeures (4 au plus) ;
+ * Pour toi : peu reprises mais dans les goûts d'Emmanuel (pertinence élevée, « Intéressant » ou sujet suivi) ;
+ * Notables ; puis En bref, une ligne par news, les plus récentes d'abord.
+ */
+const UNE_MAX = 4;
+const POUR_TOI_MAX = 6;
+const POUR_TOI_MIN_RELEVANCE = 68;
+const NOTABLES_MAX = 20;
+const BRIEF_SHOWN = 12;
+const BRIEF_MAX = 60;
+type Tiers = { une: Cluster[]; pourToi: Cluster[]; notables: Cluster[]; brief: Cluster[]; briefTotal: number; mag: Map<number, Magnitude> };
+
+/** PostgREST : une liste d'ids trop longue dépasse la taille d'une URL, on découpe */
+const chunks = <T,>(xs: T[], n = 250): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
   key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
 
@@ -67,7 +85,7 @@ function href(p: Params, change: Partial<Params>) {
 
 export default async function Fil({ searchParams }: { searchParams: Promise<Params> }) {
   const p = await searchParams;
-  const sortAsked = pick(SORTS, p.tri, "recent") as Sort;
+  const sortAsked = pick(SORTS, p.tri, p.vue === "tweets" || p.origine === "x" ? "recent" : "importance") as Sort;
   const topics = await getTopics();
   const topic = p.sujet ? topics.find((t) => t.slug === p.sujet) ?? null : null;
   // Une page de sujet suivi montre tout ce qui le concerne : 72 h par défaut
@@ -76,7 +94,8 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   // Ancien lien « Pépites X » (?origine=x) : onglet Tweets
   const tab: Tab = p.vue === "tweets" || p.origine === "x" ? "tweets" : "news";
   const nature = (tab === "tweets" ? pick(NATURES, p.nature, "tout") : "tout") as Nature;
-  const sort: Sort = sortAsked === "vues" && p.vue !== "tweets" && p.origine !== "x" ? "recent" : sortAsked;
+  const isTweets = p.vue === "tweets" || p.origine === "x";
+  const sort: Sort = (sortAsked === "vues" && !isTweets) || (sortAsked === "importance" && isTweets) ? "recent" : sortAsked;
   const page = Math.max(1, Math.min(50, Number.parseInt(p.page ?? "1", 10) || 1));
   const supabase = db();
   const jar = await cookies();
@@ -156,10 +175,71 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     return { rows: (data ?? []) as unknown as Cluster[], error };
   };
 
+  const loadTiers = async (): Promise<{ tiers: Tiers | null; error: { message: string } | null }> => {
+    if (sort !== "importance") return { tiers: null, error: null };
+    const { data, error } = await filtered(
+      supabase.from("clusters").select(`id, relevance, popularity, first_at, scope, consequence, verdict${topicJoin}` as "id, relevance, popularity, first_at, scope, consequence, verdict"),
+    )
+      .order("first_at", { ascending: false })
+      .limit(3000);
+    if (error) return { tiers: null, error };
+    const light = (data ?? []) as { id: number; relevance: number | null; popularity: number; first_at: string; scope: number | null; consequence: number | null; verdict: number | null }[];
+    const ids = light.map((c) => c.id);
+    const editors = new Map<number, number>();
+    const followed = new Set<number>();
+    // Une lecture ratée ne doit pas passer pour « aucune rédaction » : on affiche l'erreur
+    const aux = await Promise.all(
+      chunks(ids).flatMap((part) => [
+        supabase.from("cluster_editors").select("cluster_id, editors").in("cluster_id", part).then(({ data: e, error: err }) => {
+          for (const r of (e ?? []) as { cluster_id: number; editors: number }[]) editors.set(r.cluster_id, r.editors);
+          return err;
+        }),
+        supabase.from("cluster_topics").select("cluster_id").in("cluster_id", part).then(({ data: t, error: err }) => {
+          for (const r of (t ?? []) as { cluster_id: number }[]) followed.add(r.cluster_id);
+          return err;
+        }),
+      ]),
+    );
+    const auxError = aux.find(Boolean);
+    if (auxError) return { tiers: null, error: auxError };
+    const mag = new Map<number, Magnitude>();
+    const rows = light.map((c) => {
+      const ed = editors.get(c.id) ?? 0;
+      const m = magnitudeOf(c.scope, c.consequence, ed);
+      mag.set(c.id, m);
+      return { ...c, m, weight: magnitudeWeight(c.scope, c.consequence, ed), forMe: forMeScore(c) };
+    });
+    const taken = new Set<number>();
+    const take = (xs: typeof rows, max: number) => {
+      const out = xs.filter((c) => !taken.has(c.id)).slice(0, max);
+      for (const c of out) taken.add(c.id);
+      return out.map((c) => c.id);
+    };
+    const byWeight = (a: (typeof rows)[number], b: (typeof rows)[number]) => b.weight - a.weight || b.forMe - a.forMe;
+    const une = take(rows.filter((c) => c.m === "majeure").sort(byWeight), UNE_MAX);
+    const pourToi = take(
+      rows.filter((c) => c.verdict === 1 || (c.relevance ?? 0) >= POUR_TOI_MIN_RELEVANCE || followed.has(c.id)).sort((a, b) => b.forMe - a.forMe),
+      POUR_TOI_MAX,
+    );
+    const notables = take(rows.filter((c) => c.m !== "mineure").sort(byWeight), NOTABLES_MAX);
+    const rest = rows.filter((c) => !taken.has(c.id)).sort((a, b) => b.first_at.localeCompare(a.first_at));
+    const briefIds = rest.slice(0, BRIEF_MAX).map((c) => c.id);
+    const wanted = [...une, ...pourToi, ...notables, ...briefIds];
+    const full = new Map<number, Cluster>();
+    for (const part of chunks(wanted, 120)) {
+      const r = await supabase.from("clusters").select(CLUSTER_SELECT).in("id", part);
+      if (r.error) return { tiers: null, error: r.error };
+      for (const c of (r.data ?? []) as unknown as Cluster[]) full.set(c.id, c);
+    }
+    const get = (xs: number[]) => xs.map((id) => full.get(id)).filter((c): c is Cluster => !!c);
+    return { tiers: { une: get(une), pourToi: get(pourToi), notables: get(notables), brief: get(briefIds), briefTotal: rest.length, mag }, error: null };
+  };
+
   // Courbe par semaine sur une page de sujet, ou à défaut de thème
   const trend = topic ? (["topic", String(topic.id)] as const) : p.cat ? (["category", p.cat] as const) : null;
-  const [{ rows, error }, { data: categories }, status, series, signals, newsCount, tweetsCount] = await Promise.all([
-    loadClusters(),
+  const [{ rows, error: listError }, { tiers, error: tiersError }, { data: categories }, status, series, signals, newsCount, tweetsCount] = await Promise.all([
+    sort === "importance" ? Promise.resolve({ rows: [] as Cluster[], error: null }) : loadClusters(),
+    loadTiers(),
     supabase.from("categories").select("slug, name").eq("active", true).order("position"),
     getCollectStatus(),
     trend ? getSeries(trend[0], trend[1]) : Promise.resolve(null),
@@ -168,11 +248,13 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     countTab("tweets"),
   ]);
 
+  const error = listError ?? tiersError;
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
   const hasNext = rows.length > PAGE_SIZE;
-  const list = rows.slice(0, PAGE_SIZE);
+  const list = tiers ? [...tiers.une, ...tiers.pourToi, ...tiers.notables, ...tiers.brief] : rows.slice(0, PAGE_SIZE);
   const catLabel = p.cat ? catName.get(p.cat) : null;
   const tMap = topicMap(topics);
+  const isNew = (c: Cluster) => prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit;
   const chip = (active: boolean) =>
     `flex min-h-9 items-center whitespace-nowrap rounded-full border px-3.5 text-sm transition ${
       active ? "border-accent/50 bg-accent-soft font-semibold text-accent-fg" : "border-line text-muted hover:border-line-strong hover:text-fg"
@@ -338,17 +420,74 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
             )}
           </div>
         )}
-        <div>
-          {list.map((c) => (
-            <NewsCard
-              key={c.id}
-              c={c}
-              categoryName={c.category ? catName.get(c.category) : undefined}
-              isNew={prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit}
-              topics={tMap}
-            />
-          ))}
-        </div>
+        {tiers ? (
+          <div>
+            {tiers.une.length > 0 && (
+              <section aria-label="À la une" className="mt-10 first:mt-2">
+                <TierTitle note={`les plus importantes, ${scope.replace(/^sur /, "")}`}>À la une</TierTitle>
+                {tiers.une.map((c) => (
+                  <div key={c.id} className="relative mb-3 rounded-xl border border-line-strong border-l-[3px] border-l-accent bg-card px-4 sm:px-5 [&>article]:border-b-0 [&>article]:pb-4 [&>article]:pt-4">
+                    <div className="pt-4"><MagnitudeBadge m="majeure" /></div>
+                    <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
+                  </div>
+                ))}
+              </section>
+            )}
+            {tiers.pourToi.length > 0 && (
+              <section aria-label="Pour toi" className="mt-10 first:mt-2">
+                <TierTitle note="dans tes goûts, tes « Intéressant » ou tes suivis">Pour toi</TierTitle>
+                {tiers.pourToi.map((c) => (
+                  <div key={c.id}>
+                    <div className="pt-5"><MagnitudeBadge m={tiers.mag.get(c.id) ?? "mineure"} /></div>
+                    <div className="[&>article]:pt-2">
+                      <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
+                    </div>
+                  </div>
+                ))}
+              </section>
+            )}
+            {tiers.notables.length > 0 && (
+              <section aria-label="Notables" className="mt-10 first:mt-2">
+                <TierTitle>Notables</TierTitle>
+                {tiers.notables.map((c) => (
+                  <NewsCard key={c.id} c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
+                ))}
+              </section>
+            )}
+            {tiers.brief.length > 0 && (
+              <section aria-label="En bref" className="mt-10 first:mt-2">
+                <TierTitle note={`${tiers.briefTotal} autres news, les plus récentes d'abord`}>En bref</TierTitle>
+                <div className="rounded-xl border border-line bg-card px-4">
+                  {tiers.brief.slice(0, BRIEF_SHOWN).map((c) => <BriefRow key={c.id} c={c} />)}
+                </div>
+                {tiers.brief.length > BRIEF_SHOWN && (
+                  <details className="group mt-2">
+                    <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm text-accent-fg hover:text-accent">
+                      <IconChevron size={15} className="transition group-open:rotate-180" />
+                      <span className="group-open:hidden">Voir les {tiers.brief.length - BRIEF_SHOWN} suivantes</span>
+                      <span className="hidden group-open:inline">Replier</span>
+                    </summary>
+                    <div className="mt-2 rounded-xl border border-line bg-card px-4">
+                      {tiers.brief.slice(BRIEF_SHOWN).map((c) => <BriefRow key={c.id} c={c} />)}
+                    </div>
+                  </details>
+                )}
+                {tiers.briefTotal > tiers.brief.length && (
+                  <p className="mt-3 text-sm text-subtle">
+                    Les {tiers.briefTotal - tiers.brief.length} plus anciennes sont dans le{" "}
+                    <FilLink href={href(p, { tri: "recent" })} className={link}>tri Récent</FilLink>.
+                  </p>
+                )}
+              </section>
+            )}
+          </div>
+        ) : (
+          <div>
+            {list.map((c) => (
+              <NewsCard key={c.id} c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
+            ))}
+          </div>
+        )}
 
         {(page > 1 || hasNext) && (
           <nav className="mt-6 flex justify-between text-sm" aria-label="Pages">
