@@ -32,9 +32,22 @@ const periodHours = (base: ViewBase) => (base.periode && Object.hasOwn(VIEW_PERI
 function bins(base: ViewBase) {
   const hours = periodHours(base);
   const step = (hours <= 24 ? 2 : hours <= 72 ? 6 : 12) * H;
-  const end = Math.ceil(Date.now() / step) * step;
+  // Fenêtre exacte de la période (celle de la requête) : la dernière tranche finit maintenant
+  const end = Date.now();
   const n = Math.round((hours * H) / step);
   return { step, start: end - n * step, n };
+}
+/** Tous les jours de Dubaï couverts par la période, même sans news */
+function periodDays(base: ViewBase) {
+  const end = Date.now();
+  const out: string[] = [];
+  for (let ms = end - periodHours(base) * H; ; ms += 24 * H) {
+    const d = dayOf(Math.min(ms, end));
+    if (!out.includes(d)) out.push(d);
+    if (ms >= end) break;
+  }
+  if (!out.includes(dayOf(end))) out.push(dayOf(end));
+  return out;
 }
 const binLabel = (ms: number, step: number) =>
   step < 24 * H ? new Date(ms).toLocaleString("fr-FR", { timeZone: "Asia/Dubai", weekday: step >= 6 * H ? "short" : undefined, hour: "2-digit", minute: "2-digit" }) : dayLabel(dayOf(ms));
@@ -44,20 +57,20 @@ const catsIn = (rows: ViewRow[], cats: ViewProps["cats"]) => cats.filter((c) => 
 
 // 1. Semaine rejouable : quand chaque affaire a démarré, et laquelle a enflé le plus vite
 export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) {
-  const days = [...new Set(rows.map((r) => dayOf(t(r))))].sort();
-  if (!days.length) return <Empty>Aucune news {scope}.</Empty>;
+  if (!rows.length) return <Empty>Aucune news {scope}.</Empty>;
+  const days = periodDays(base);
   // ?jour= : on rejoue jusqu'à la fin de ce jour (index dans la liste des jours)
   const idx = params.jour != null && Number(params.jour) < days.length ? Number(params.jour) : days.length - 1;
   const until = days[idx];
   const shown = rows.filter((r) => dayOf(t(r)) <= until);
-  const ds = dossiersOf(shown, dossiers)
+  const all = dossiersOf(shown, dossiers)
     .map((d) => ({ ...d, weight: d.items.reduce((s, i) => s + i.weight, 0), fast: d.items.filter((i) => t(i) - d.first < 24 * H).length }))
-    .sort((a, b) => b.weight - a.weight)
-    .slice(0, 14);
+    .sort((a, b) => b.weight - a.weight);
+  const ds = all.slice(0, 14);
   const start = Date.parse(`${days[0]}T00:00:00+04:00`);
   const end = Date.parse(`${days[days.length - 1]}T00:00:00+04:00`) + 24 * H;
   const x = (ms: number) => `${((ms - start) / (end - start)) * 100}%`;
-  const fastest = [...ds].sort((a, b) => b.fast - a.fast)[0];
+  const fastest = [...all].sort((a, b) => b.fast - a.fast || b.weight - a.weight)[0];
   return (
     <div className="flex flex-col gap-5">
       <nav aria-label="Rejouer jusqu'au" className="flex flex-wrap items-center gap-1.5">
@@ -70,7 +83,7 @@ export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) 
       </nav>
       {fastest && fastest.fast > 1 && (
         <p className="m-0 text-base text-body">
-          A enflé le plus vite : <Link href={viewHref(base, "loupe", { dossier: fastest.id })} className="font-semibold text-fg hover:text-accent">{fastest.name}</Link>, {plural(fastest.fast, "news")} dans ses premières 24 heures.
+          Le plus d&apos;épisodes en 24 heures : <Link href={viewHref(base, "loupe", { dossier: fastest.id })} className="font-semibold text-fg hover:text-accent">{fastest.name}</Link>, {plural(fastest.fast, "news")} dans les 24 heures qui suivent son premier épisode observé {scope}.
         </p>
       )}
       {!ds.length ? (
@@ -78,8 +91,8 @@ export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) 
       ) : (
         <div className={`${frame} p-4`}>
           <div className="relative mb-2 ml-0 h-5 text-xs text-subtle md:ml-[34%]" aria-hidden="true">
-            {days.map((d) => (
-              <span key={d} className="absolute -translate-x-1/2" style={{ left: x(Date.parse(`${d}T12:00:00+04:00`)) }}>
+            {days.map((d, i) => (
+              <span key={d} className={`absolute -translate-x-1/2 ${days.length > 4 && i % 2 ? "hidden md:inline" : ""}`} style={{ left: x(Date.parse(`${d}T12:00:00+04:00`)) }}>
                 {dayLabel(d)}
               </span>
             ))}
@@ -89,7 +102,11 @@ export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) 
               <li key={d.id} className="grid gap-1 md:grid-cols-[34%_1fr] md:items-center">
                 <Link href={viewHref(base, "loupe", { dossier: d.id })} className="truncate pr-3 text-sm text-body hover:text-fg">
                   {d.name}
-                  <span className="sr-only"> : {plural(d.items.length, "news")}, depuis {at(d.items[0].first_at)}</span>
+                  <span className="sr-only">
+                    {" "}
+                    : {plural(d.items.length, "news")}, du {at(d.items[0].first_at)} au {at(d.items[d.items.length - 1].first_at)}
+                    {d.items.some((i) => i.m === "majeure") ? `, dont ${plural(d.items.filter((i) => i.m === "majeure").length, "majeure")}` : ""}
+                  </span>
                 </Link>
                 <span className="relative h-5" aria-hidden="true">
                   <span className="absolute top-1/2 h-px bg-line-strong" style={{ left: x(d.first), width: `calc(${x(d.last)} - ${x(d.first)})` }} />
@@ -113,8 +130,9 @@ export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) 
 
 // 2. Carte d'un sujet suivi : tes sujets (Réglages) ou une grande entreprise
 export async function SujetView({ supabase, rows, dossiers, cats, scope, params, base }: ViewProps) {
-  const { data: topics } = await supabase.from("topics").select("id, slug, name").order("name");
-  const mine = ((topics ?? []) as { id: number; slug: string; name: string }[]).map((tp) => ({ key: `s-${tp.slug}`, name: tp.name, topic: tp.id }));
+  const { data: topics, error: topicsError } = await supabase.from("topics").select("id, name").order("name");
+  if (topicsError) return <Empty>Tes sujets suivis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
+  const mine = ((topics ?? []) as { id: number; name: string }[]).map((tp) => ({ key: `s${tp.id}`, name: tp.name, topic: tp.id }));
   const actors = ACTORS.map(([name]) => ({ key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), name, topic: null as number | null }));
   const choices = [...mine, ...actors];
   const pick = choices.find((c) => c.key === params.sujet) ?? choices[0];
@@ -122,7 +140,8 @@ export async function SujetView({ supabase, rows, dossiers, cats, scope, params,
   if (pick.topic != null) {
     const ids = new Set<number>();
     for (const part of chunks(rows.map((r) => r.id))) {
-      const { data } = await supabase.from("cluster_topics").select("cluster_id").eq("topic_id", pick.topic).in("cluster_id", part);
+      const { data, error } = await supabase.from("cluster_topics").select("cluster_id").eq("topic_id", pick.topic).in("cluster_id", part);
+      if (error) return <Empty>Les news de ce sujet n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
       for (const r of (data ?? []) as { cluster_id: number }[]) ids.add(r.cluster_id);
     }
     list = rows.filter((r) => ids.has(r.id));
@@ -194,7 +213,7 @@ export function ArchipelView({ rows, dossiers, scope, base }: ViewProps) {
   if (!isles.length) return <Empty>Pas assez d&apos;affaires reliées {scope}. Essaie sur 7 jours.</Empty>;
   return (
     <div className="flex flex-col gap-6">
-      <p className="m-0 text-sm text-muted">Chaque île regroupe les affaires {scope} qui citent le même acteur. Les ponts sont les affaires qui touchent plusieurs îles à la fois.</p>
+      <p className="m-0 text-sm text-muted">Chaque île regroupe les affaires {scope} dont au moins une news cite le même acteur dans son titre (une île compte au moins deux affaires). Les ponts sont les affaires où plusieurs acteurs apparaissent, dans le même titre ou dans des épisodes différents.</p>
       {bridges.length > 0 && (
         <section className="flex flex-col">
           <TierTitle note="affaires qui relient plusieurs acteurs">Ponts</TierTitle>
@@ -203,7 +222,7 @@ export function ArchipelView({ rows, dossiers, scope, base }: ViewProps) {
               <li key={d.id} className="border-b border-line last:border-b-0">
                 <Link href={viewHref(base, "loupe", { dossier: d.id })} className={rowLink}>
                   <span>{d.name}</span>
-                  <span className="shrink-0 text-xs text-accent">{count.get(d.id)!.join(" · ")}</span>
+                  <span className="max-w-[40%] text-right text-xs text-accent">{count.get(d.id)!.join(" · ")}</span>
                 </Link>
               </li>
             ))}
@@ -273,7 +292,10 @@ export function MetroView({ rows, dossiers, scope, base }: ViewProps) {
                       {at(i.first_at)}
                       {k > 0 ? ` · ${dur(t(i) - t(d.items[k - 1]))} après` : " · départ"}
                     </span>
-                    <span>{title(i)}</span>
+                    <span>
+                      {title(i)}
+                      {i.m === "majeure" && <span className="sr-only"> (majeure)</span>}
+                    </span>
                   </Link>
                 </li>
               ))}
@@ -287,21 +309,21 @@ export function MetroView({ rows, dossiers, scope, base }: ViewProps) {
 
 // 5. Calendrier thermique : jours × thèmes, la couleur dit le poids des news
 export function CalendrierView({ rows, cats, scope, base }: ViewProps) {
-  const days = [...new Set(rows.map((r) => dayOf(t(r))))].sort();
+  const days = periodDays(base);
   const themes = catsIn(rows, cats);
-  if (!days.length) return <Empty>Aucune news {scope}.</Empty>;
+  if (!rows.length) return <Empty>Aucune news {scope}.</Empty>;
   const cell = (day: string, cat: string) => rows.filter((r) => r.category === cat && dayOf(t(r)) === day);
   const weightOf = (l: ViewRow[]) => l.reduce((s, r) => s + r.weight, 0);
   const max = Math.max(...days.flatMap((d) => themes.map((c) => weightOf(cell(d, c.slug)))), 1);
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <p className="m-0 text-sm text-muted">Une case par jour et par thème {scope} (dates de Dubaï). Plus la case est vive, plus les news du jour pèsent (ampleur et reprises). Le chiffre : nombre de news.</p>
+      <p className="m-0 text-sm text-muted">Une case par jour et par thème {scope} (dates de Dubaï). Plus la case est vive, plus les news du jour pèsent (ampleur et reprises). Le chiffre : nombre de news. L&apos;intensité est relative à la case la plus chargée de ce tableau.</p>
       <div className="relative w-full overflow-x-auto">
-        <table className="w-full min-w-[520px] border-separate border-spacing-1 text-sm">
+        <table className="w-full border-separate border-spacing-1 text-sm" style={{ minWidth: 130 + days.length * 48 }}>
           <thead>
             <tr>
-              <th scope="col" className="sr-only">
-                Thème
+              <th scope="col">
+                <span className="sr-only">Thème</span>
               </th>
               {days.map((d) => (
                 <th key={d} scope="col" className="px-1 text-center text-xs font-normal text-subtle">
@@ -346,6 +368,12 @@ export function CalendrierView({ rows, cats, scope, base }: ViewProps) {
         <ul className="m-0 flex list-none flex-col p-0">
           {[...days].reverse().map((d) => {
             const top = rows.filter((r) => dayOf(t(r)) === d).sort(byImportance)[0];
+            if (!top)
+              return (
+                <li key={d} className="border-b border-line py-2 text-sm text-subtle last:border-b-0">
+                  {dayLabel(d)} : aucune news
+                </li>
+              );
             return (
               <li key={d} className="border-b border-line last:border-b-0">
                 <Link href={loupe(base, top.id)} className={rowLink}>
@@ -371,7 +399,7 @@ function series(rows: ViewRow[], themes: { slug: string }[], base: ViewBase) {
     const v = Array.from({ length: n }, () => 0);
     for (const r of rows) {
       if (r.category !== c.slug) continue;
-      const k = Math.floor((t(r) - start) / step);
+      const k = Math.min(n - 1, Math.floor((t(r) - start) / step));
       if (k >= 0 && k < n) v[k] += r.weight;
     }
     return { slug: c.slug, v };
@@ -400,34 +428,37 @@ export function RiviereView({ rows, cats, scope, base }: ViewProps) {
       .reverse()
       .map(([x, y]) => `${x},${y}`)
       .join("L")}Z`;
-    return { slug: d.slug, path, sum: d.v.reduce((a, b) => a + b, 0), last: d.v.slice(-Math.max(1, Math.round(n / 3))).reduce((a, b) => a + b, 0) };
+    const third = Math.max(1, Math.floor(n / 3));
+    return { slug: d.slug, path, sum: d.v.reduce((a, b) => a + b, 0), last: d.v.slice(-third).reduce((a, b) => a + b, 0), first: d.v.slice(0, third).reduce((a, b) => a + b, 0) };
   });
   const lead = [...bands].sort((a, b) => b.sum - a.sum)[0];
-  const rising = [...bands].sort((a, b) => b.last / (b.sum || 1) - a.last / (a.sum || 1))[0];
+  // Monte : la plus forte hausse entre le premier et le dernier tiers de la période (même durée)
+  const rising = [...bands].sort((a, b) => b.last - b.first - (a.last - a.first))[0];
+  const tie = bands.filter((b) => b.sum === lead.sum).length > 1;
   const name = (slug: string) => cats.find((c) => c.slug === slug)?.name ?? slug;
   const ticks = [0, Math.floor(n / 2), n - 1].filter((v, i, a) => a.indexOf(v) === i);
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-base text-body">
-        A pris le dessus {scope} : <strong className="text-fg">{name(lead.slug)}</strong>.
-        {rising.slug !== lead.slug && (
+        {tie ? "Plusieurs thèmes à égalité" : "En tête en poids cumulé"} {scope} : <strong className="text-fg">{name(lead.slug)}</strong>.
+        {rising.slug !== lead.slug && rising.last > rising.first && (
           <>
             {" "}
-            Monte en fin de période : <strong className="text-fg">{name(rising.slug)}</strong>.
+            Plus forte hausse entre le début et la fin de la période : <strong className="text-fg">{name(rising.slug)}</strong>.
           </>
         )}
       </p>
       <div className={frame}>
-        <svg viewBox={`0 0 ${W} ${Hh + 28}`} className="block h-auto w-full font-sans" aria-hidden="true">
+        <svg viewBox={`0 0 ${W} ${Hh}`} className="block h-auto w-full font-sans" aria-hidden="true">
           {bands.map((b) => (
             <path key={b.slug} d={b.path} fill={colorOf(b.slug)} fillOpacity={0.8} stroke="#0c0e12" strokeWidth={1} />
           ))}
-          {ticks.map((k) => (
-            <text key={k} x={Math.min(W - 40, Math.max(40, xs(k)))} y={Hh + 20} textAnchor="middle" fontSize={14} fill="#8e97a8">
-              {binLabel(start + k * step, step)}
-            </text>
-          ))}
         </svg>
+        <div className="flex justify-between px-3 pb-2 text-xs text-subtle" aria-hidden="true">
+          {ticks.map((k) => (
+            <span key={k}>{binLabel(start + k * step, step)}</span>
+          ))}
+        </div>
       </div>
       <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-sm text-body">
         {[...bands]
@@ -504,10 +535,11 @@ export function SismographesView({ rows, cats, scope, base }: ViewProps) {
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {data.map((d) => {
           const c = themes.find((x) => x.slug === d.slug)!;
-          const peak = d.v.indexOf(Math.max(...d.v));
+          const top = Math.max(...d.v);
+          const peak = top > 0 ? d.v.indexOf(top) : -1;
           const quake = rows
-            .filter((r) => r.category === d.slug && Math.floor((t(r) - start) / step) === peak)
-            .sort(byImportance)[0];
+            .filter((r) => r.category === d.slug && Math.min(n - 1, Math.floor((t(r) - start) / step)) === peak)
+            .sort((a, b) => b.weight - a.weight)[0];
           const pts = d.v.map((v, k) => `${(k / Math.max(1, n - 1)) * W},${Hh - (v / max) * (Hh - 4)}`).join(" ");
           return (
             <li key={d.slug} className="grid gap-1 md:grid-cols-[180px_1fr_minmax(0,34%)] md:items-center md:gap-4">
@@ -563,11 +595,15 @@ export function DiptyqueView({ rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-base text-body">
-        {both.size === 0 ? "Aucune news en commun entre les deux listes" : `${plural(both.size, "news")} en commun sur 10`} {scope}.
+        {rows.length <= 10
+          ? `Seulement ${plural(rows.length, "news")} ${scope} : les deux listes contiennent les mêmes, seul l'ordre change.`
+          : both.size === 0
+            ? `Aucune news en commun entre les deux listes ${scope}.`
+            : `${plural(both.size, "news")} en commun entre les deux listes de 10 ${scope}.`}
       </p>
       <div className="grid gap-8 md:grid-cols-2">
         {col("Pour le monde", "ampleur et reprises", world, (r) => `${r.editors} réd.`)}
-        {col("Pour toi", "pertinence", me, (r) => `${r.relevance ?? "—"}`)}
+        {col("Pour toi", "pertinence", me, (r) => (r.relevance == null ? "non notée" : `${r.relevance}`))}
       </div>
     </div>
   );
@@ -616,6 +652,7 @@ export function RadarView({ rows, cats, scope, base }: ViewProps) {
         <p className="m-0 text-sm text-muted">
           En pointillé gris, la part de chaque thème dans toutes les news {scope}. En ambre, sa part dans celles qui sont pour toi (pertinence 58 et plus, ou « Intéressant »). Un thème où l&apos;ambre dépasse le gris est un thème où l&apos;actu te parle.
         </p>
+        {!mine.length && <p className="m-0 text-sm text-body">Aucune news pour toi {scope} : seule la part de volume est tracée.</p>}
         <table className="w-full text-sm">
           <thead>
             <tr className="text-xs text-subtle">
@@ -682,7 +719,7 @@ export async function EchosView({ supabase, rows, scope, base }: ViewProps) {
       for (const m of a.mentions ?? []) {
         const w = worldOf(m.sources?.kind ?? null);
         if (w) worlds.get(a.cluster_id)?.add(w);
-        if (m.discussion_url) worlds.get(a.cluster_id)?.add("discussion");
+        if (m.discussion_url && !/(^|\.)(x|twitter)\.com\//i.test(m.discussion_url.replace(/^https?:\/\//, ""))) worlds.get(a.cluster_id)?.add("discussion");
       }
     }
   }
@@ -693,17 +730,18 @@ export async function EchosView({ supabase, rows, scope, base }: ViewProps) {
     .slice(0, 30);
   return (
     <div className="flex flex-col gap-5">
-      <p className="m-0 text-sm text-muted">Les news {scope} reprises dans au moins deux mondes : presse, X, discussions (Hacker News, Reddit), recherche et code (arXiv, Hugging Face, GitHub). Plus elles traversent de mondes, plus elles sont haut.</p>
-      {failed && <p className="m-0 text-sm text-rose-200">Une partie des reprises n&apos;a pas pu être lue : certains mondes peuvent manquer.</p>}
+      <p className="m-0 text-sm text-muted">Parmi les 300 news les plus lourdes {scope}, celles qu&apos;on retrouve dans au moins deux mondes : presse, X, discussions (Hacker News, Reddit), recherche et code (arXiv, Hugging Face, GitHub). Plus elles traversent de mondes, plus elles sont haut.</p>
+      {failed && <p className="m-0 text-sm text-rose-200">Une partie des reprises n&apos;a pas pu être lue : certains mondes peuvent manquer, la liste n&apos;est pas complète.</p>}
       {!list.length ? (
         <Empty>Aucune news reprise dans deux mondes {scope}.</Empty>
       ) : (
         <ul className="m-0 flex list-none flex-col p-0">
           {list.map(({ r, w }) => (
             <li key={r.id} className="border-b border-line last:border-b-0">
-              <Link href={loupe(base, r.id)} className="grid grid-cols-[1fr_auto] items-baseline gap-3 py-2.5 text-body hover:text-fg">
+              <Link href={loupe(base, r.id)} className="flex flex-col gap-1 py-2.5 text-body hover:text-fg md:flex-row md:items-baseline md:justify-between md:gap-3">
                 <span>{title(r)}</span>
-                <span className="flex gap-1" aria-label={`Reprise par : ${WORLDS.filter((x) => w.has(x.key)).map((x) => x.label).join(", ")}`}>
+                <span className="sr-only">Présente dans : {WORLDS.filter((x) => w.has(x.key)).map((x) => x.label).join(", ")}</span>
+                <span className="flex shrink-0 gap-1">
                   {WORLDS.map((x) => (
                     <span key={x.key} className={`rounded px-1.5 text-[11px] ${w.has(x.key) ? "bg-accent-soft text-accent-fg" : "text-subtle opacity-40"}`} aria-hidden="true">
                       {x.label === "Recherche et code" ? "Rech." : x.label === "Discussions" ? "Disc." : x.label}
