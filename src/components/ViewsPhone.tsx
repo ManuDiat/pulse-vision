@@ -617,9 +617,9 @@ export function BourseView({ rows, scope, base }: ViewProps) {
 
 // 13. Feux des sujets suivis : lequel de tes sujets demande ton attention ?
 export async function FeuxView({ supabase, rows, scope, base }: ViewProps) {
-  const { data: topics, error } = await supabase.from("topics").select("id, name").order("name");
+  const { data: topics, error } = await supabase.from("topics").select("id, slug, name").order("name");
   if (error) return <Empty>Tes sujets suivis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
-  const list = (topics ?? []) as { id: number; name: string }[];
+  const list = (topics ?? []) as { id: number; slug: string; name: string }[];
   if (!list.length)
     return (
       <Empty>
@@ -669,7 +669,7 @@ export async function FeuxView({ supabase, rows, scope, base }: ViewProps) {
               ))}
             </span>
             <span className="flex min-w-0 flex-col gap-1">
-              <Link href={`/fil?sujet=${x.id}`} className="font-serif text-lg font-semibold text-fg hover:text-accent">
+              <Link href={`/fil?sujet=${encodeURIComponent(x.slug)}`} className="font-serif text-lg font-semibold text-fg hover:text-accent">
                 {x.name}
               </Link>
               <span className="text-xs text-subtle">

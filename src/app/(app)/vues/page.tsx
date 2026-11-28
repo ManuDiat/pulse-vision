@@ -22,6 +22,10 @@ import { ArchipelView, CalendrierView, DiptyqueView, EchosView, MetroView, Mosai
 import { AppartenancesView, AvantCoureursView, CheminView, CotoieView, DossiersLiesView, GrapheActeursView, MemoireActeurView, PasserellesView, PeriodiqueView, RelaisView, SkylineView, ToileView, VoisinagesView } from "@/components/ViewsLinks";
 import { AccordView, CouvertureView, CroiseesView, CurseurView, DeuxPeriodesView, EssaiSujetView, ExempleView, FocusView, GoutsView, MixageView, OutilsView, RetraitView, SensibleView, SuspensView } from "@/components/ViewsYou";
 import { BandeauContexteView, BourseView, DefilantView, EprouvettesView, EtagereView, FeuxView, IndexPouceView, MeteoView, NotificationView, SousPressionView, StoriesView, UneMainView, WidgetView } from "@/components/ViewsPhone";
+import { AvisDossierView, EnvahissantsView, ExAequoView, FraicheurView } from "@/components/ViewsTri";
+import { CoteACoteView, DoublonsView, JournalView, LanceursView, MasquesView, RattachesView, ThermometreView, TweetNewsView, VoixOfficiellesView } from "@/components/ViewsX";
+import { ChineUsaView, CohortesView, EmploisView, EuropeView, FuseauxView, LeveesView, PersistantsView, PlancherView, SansVedetteView } from "@/components/ViewsWorld";
+import { BenchmarksView, CalendrierSortiesView, ConcurrentsView, CouverturesView, CourseModelesView, DirigeantsView, FicheEntrepriseView, FicheProduitView, JoursSemaineView, OuvertFermeView, StatutLancementsView, TrombinoscopeView } from "@/components/ViewsMarket";
 import { BinomesView, CarteSourceView, DuelsView, EndormiesView, ExclusivitesView, HorairesView, MurSourcesView, PremiersView, SansElleView, SourceSujetView, SuiveursView, TableauSourcesView, TicketView } from "@/components/ViewsSources";
 import { BristolView, ChiffresView, CitationsView, ConcordanceView, ConsequenceView, ExpressionsView, IncipitsView, LexiqueView, MargeView, OrphelinesView, SiglesView } from "@/components/ViewsWords";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
@@ -113,6 +117,40 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   horaires: HorairesView,
   "mur-sources": MurSourcesView,
   "source-sujet": SourceSujetView,
+  "jours-semaine": JoursSemaineView,
+  couvertures: CouverturesView,
+  trombinoscope: TrombinoscopeView,
+  dirigeants: DirigeantsView,
+  "fiche-entreprise": FicheEntrepriseView,
+  "calendrier-sorties": CalendrierSortiesView,
+  "fiche-produit": FicheProduitView,
+  benchmarks: BenchmarksView,
+  "ouvert-ferme": OuvertFermeView,
+  "course-modeles": CourseModelesView,
+  "statut-lancements": StatutLancementsView,
+  concurrents: ConcurrentsView,
+  levees: LeveesView,
+  emplois: EmploisView,
+  plancher: PlancherView,
+  persistants: PersistantsView,
+  "sans-vedette": SansVedetteView,
+  cohortes: CohortesView,
+  fuseaux: FuseauxView,
+  "chine-usa": ChineUsaView,
+  europe: EuropeView,
+  "cote-a-cote": CoteACoteView,
+  lanceurs: LanceursView,
+  "tweet-news": TweetNewsView,
+  "voix-officielles": VoixOfficiellesView,
+  thermometre: ThermometreView,
+  rattaches: RattachesView,
+  doublons: DoublonsView,
+  masques: MasquesView,
+  journal: JournalView,
+  "ex-aequo": ExAequoView,
+  envahissants: EnvahissantsView,
+  "avis-dossier": AvisDossierView,
+  fraicheur: FraicheurView,
   consequence: ConsequenceView,
   archipel: ArchipelView,
   metro: MetroView,
