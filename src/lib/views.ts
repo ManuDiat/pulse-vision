@@ -45,7 +45,7 @@ const FAMILY_OF: Record<string, Family> = {
   "jours-semaine": "temps", couvertures: "temps", trombinoscope: "marche", dirigeants: "marche", "fiche-entreprise": "marche", "calendrier-sorties": "marche", "fiche-produit": "marche", benchmarks: "marche", "ouvert-ferme": "marche", "course-modeles": "marche", "statut-lancements": "marche", concurrents: "marche",
   levees: "argent", emplois: "argent", plancher: "temps", persistants: "temps", "sans-vedette": "temps", cohortes: "temps", fuseaux: "monde", "chine-usa": "monde", europe: "monde",
   "cote-a-cote": "x", lanceurs: "x", "tweet-news": "x", "voix-officielles": "x", thermometre: "x", rattaches: "x", doublons: "controle", masques: "controle", journal: "controle", "ex-aequo": "controle", envahissants: "controle", "avis-dossier": "toi", fraicheur: "controle",
-  "fil-continu": "naviguer", "par-date": "naviguer", facettes: "naviguer", phrases: "naviguer", "lecture-longue": "lire", "en-chiffres": "lire", kiosque: "objets", "carte-jour": "objets", "carte-mentale": "liens", integrations: "marche",
+  "fil-continu": "naviguer", "par-date": "naviguer", facettes: "naviguer", phrases: "naviguer", "lecture-longue": "lire", "en-chiffres": "lire", kiosque: "objets", "carte-jour": "objets", "carte-mentale": "liens", integrations: "marche", contradictions: "liens", proximite: "naviguer", soustraction: "naviguer", "dans-ceux-ci": "naviguer", onglets: "naviguer",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
@@ -210,6 +210,11 @@ export const VIEWS: ViewDef[] = [
   { slug: "carte-jour", name: "Carte du jour", question: "Partager la news du jour en une carte ?", from: "4", ready: true },
   { slug: "carte-mentale", name: "Carte mentale d'un dossier", question: "Qui, quoi, où et combien dans une affaire ?", from: "4", ready: true },
   { slug: "integrations", name: "Carte des intégrations", question: "Quels produits se branchent les uns aux autres ?", from: "4", ready: true },
+  { slug: "contradictions", name: "Contradictions", question: "Quelles news semblent dire l'inverse ?", from: "4", ready: true },
+  { slug: "proximite", name: "Recherche de proximité", question: "Où deux mots apparaissent-ils ensemble ?", from: "4", ready: true },
+  { slug: "soustraction", name: "Requête par soustraction", question: "Quel mot bloque ma recherche ?", from: "4", ready: true },
+  { slug: "dans-ceux-ci", name: "Chercher dans ceux-ci", question: "Affiner une recherche dans ses propres résultats ?", from: "4", ready: true },
+  { slug: "onglets", name: "Onglets de recherche", question: "Garder plusieurs recherches ouvertes ?", from: "4", ready: true },
   { slug: "depuis", name: "Depuis mon passage", question: "Qu'ai-je manqué sur les affaires que je connais ?", from: "2", ready: false, needs: "l'heure de chaque lecture" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "accelerations", name: "Accélérations", question: "Quelle affaire prend ou perd de la vitesse ?", from: "2", ready: false, needs: "l'heure de chaque reprise" },
