@@ -14,6 +14,25 @@ export type ViewDef = {
   needs?: string;
 };
 
+/** Familles de la page « Vues » (plan validé le 28/11) ; les outils de contrôle servent à régler le tri, pas à lire */
+export const FAMILIES = [
+  { key: "lire", name: "Lire et parcourir" },
+  { key: "temps", name: "Le temps" },
+  { key: "comparer", name: "Comparer" },
+  { key: "trier", name: "Trier et filtrer" },
+  { key: "liens", name: "Liens et acteurs" },
+  { key: "controle", name: "Contrôle de l'algo" },
+] as const;
+export type Family = (typeof FAMILIES)[number]["key"];
+const FAMILY_OF: Record<string, Family> = {
+  matrice: "comparer", radar: "comparer", rang: "comparer", dispersion: "comparer", "poids-premier": "comparer", composition: "comparer", podium: "comparer", labos: "comparer", "face-a-face": "comparer", banc: "comparer",
+  silence: "temps", durees: "temps", intervalles: "temps", anneaux: "temps", horloge: "temps", nuit: "temps", "demi-vie": "temps", heures: "temps", "loupe-semaine": "temps", metro: "temps", calendrier: "temps", riviere: "temps", sismographes: "temps", classement: "temps", depuis: "temps", accelerations: "temps", agenda: "temps",
+  filtres: "trier", etages: "trier", quotas: "trier", seuil: "trier",
+  archipel: "liens", ricochets: "liens", acteurs: "liens", terrains: "liens",
+  diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
+};
+export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
+
 export const VIEWS: ViewDef[] = [
   // Construites
   { slug: "carte", name: "La carte en ronds", question: "Quelles affaires dominent, et lesquelles sont faites de plein de petites news ?", from: "1", ready: true },
@@ -46,6 +65,22 @@ export const VIEWS: ViewDef[] = [
   { slug: "diptyque", name: "Diptyque", question: "Le monde d'un côté, moi de l'autre : qu'est-ce qui diffère ?", from: "1", ready: true },
   { slug: "radar", name: "Radar personnel", question: "Mes thèmes sont-ils bien couverts aujourd'hui ?", from: "1", ready: true },
   { slug: "echos", name: "Échos croisés", question: "Quelles news sont reprises par des mondes différents (presse, X, recherche) ?", from: "1", ready: true },
+  // Galerie 3, familles « Comparer » et « Trier »
+  { slug: "rang", name: "Rang dans son thème", question: "Cette reprise est-elle inhabituelle pour ce thème ?", from: "3", ready: true },
+  { slug: "dispersion", name: "Profils de dispersion", question: "Dans quel thème la couverture varie-t-elle le plus ?", from: "3", ready: true },
+  { slug: "poids-premier", name: "Poids du premier", question: "Une seule news concentre-t-elle l'attention sur X ?", from: "3", ready: true },
+  { slug: "composition", name: "Dossiers à taille égale", question: "Deux affaires aussi fournies ont-elles la même ampleur ?", from: "3", ready: true },
+  { slug: "podium", name: "Podium par thème", question: "Quelles sont les trois news qui comptent dans ce thème ?", from: "3", ready: true },
+  { slug: "classement", name: "Classement qui bouge", question: "Quelle affaire a pris la tête, et quand ?", from: "3", ready: true },
+  { slug: "labos", name: "Petits multiples par labo", question: "Quelle entreprise a eu la période la plus chargée ?", from: "3", ready: true },
+  { slug: "palmares", name: "Palmarès sans doublon", question: "Quels titres couvrent le plus d'affaires sans répétition ?", from: "3", ready: true },
+  { slug: "filtres", name: "Filtres avec aperçu", question: "Quel filtre resserre ma sélection sans la vider ?", from: "3", ready: true },
+  { slug: "etages", name: "Tri à étages", question: "Parmi les majeures de même pertinence, laquelle est la plus récente ?", from: "3", ready: true },
+  { slug: "quotas", name: "Sélection par quotas", question: "Que contient ma sélection si je réserve plus de place à un thème ?", from: "3", ready: true },
+  { slug: "seuil", name: "Titres au seuil", question: "Quel article vais-je perdre si je relève mon seuil ?", from: "3", ready: true },
+  { slug: "terminal", name: "Terminal", question: "Tout voir d'un coup, en lignes serrées et triables ?", from: "3", ready: true },
+  { slug: "index", name: "Index de A à Z", question: "Où sont toutes les news sur ce nom ?", from: "3", ready: true },
+  { slug: "entonnoir", name: "Entonnoir", question: "Sur tout ce qui a été collecté, que reste-t-il ?", from: "3", ready: true },
   { slug: "depuis", name: "Depuis mon passage", question: "Qu'ai-je manqué sur les affaires que je connais ?", from: "2", ready: false, needs: "l'heure de chaque lecture" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "accelerations", name: "Accélérations", question: "Quelle affaire prend ou perd de la vitesse ?", from: "2", ready: false, needs: "l'heure de chaque reprise" },
