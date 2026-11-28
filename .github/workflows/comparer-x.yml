@@ -1,0 +1,27 @@
+name: Comparaison fil Abonnements (temporaire)
+on:
+  push:
+    branches: [claude/project-thread-hamvv4]
+    paths: [".github/workflows/comparer-x.yml"]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          sparse-checkout: collector
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npx tsx scripts/comparer-x.ts OpenAI AnthropicAI GoogleDeepMind GoogleAI AIatMeta MistralAI deepseek_ai Alibaba_Qwen MSFTResearch huggingface NVIDIAAI allen_ai karpathy sama
+        env:
+          X_COMPTE_1: ${{ secrets.X_COMPTE_1 }}
+          X_COMPTE_1_NOM: pulsevisionX

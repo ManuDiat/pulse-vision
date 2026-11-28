@@ -325,7 +325,7 @@ async function fetchX(src: SourceWithCache): Promise<FetchOutcome> {
       x: p,
     };
   });
-  return { items, etag: userId, lastModified: null };
+  return { items, etag: userId || src.etag, lastModified: null };
 }
 
 const isHttp = (u: string | null | undefined) => !!u && /^https?:\/\//i.test(u);

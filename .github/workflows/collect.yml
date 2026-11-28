@@ -65,6 +65,7 @@ jobs:
           COLLECT_KIND: x
           # Compte X connecté (« auth_token;ct0 ») : seule méthode de lecture ; 2 et 3 en relève s'ils existent
           X_COMPTE_1: ${{ secrets.X_COMPTE_1 }}
+          X_COMPTE_1_NOM: pulsevisionX # nom du compte, pour lire ses abonnements et son fil Abonnements
           X_COMPTE_2: ${{ secrets.X_COMPTE_2 }}
           X_COMPTE_3: ${{ secrets.X_COMPTE_3 }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
