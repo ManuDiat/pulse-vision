@@ -11,17 +11,39 @@ import { getSeries } from "@/lib/trends";
 import { Sparkline } from "@/components/Trends";
 import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
 import { BriefRow, MagnitudeBadge, TierTitle } from "@/components/Magnitude";
-import { LIGHT_SELECT, buildTiers, fetchPaged, forMeScore, rankRows, type LightRow, type Tiers } from "@/lib/tiers";
+import { LIGHT_SELECT, buildTiers, fetchPaged, forMeScore, loadFull, rankRows, type LightRow, type Tiers } from "@/lib/tiers";
+import { WEIGHT_MIN } from "@/lib/priority";
+import { Suites } from "@/components/Suites";
 
 export const dynamic = "force-dynamic";
 
-const SORTS = { importance: "Importance", recent: "Récent", pourmoi: "Pour moi", pertinence: "Pertinence", popularite: "Popularité", vues: "Vues" } as const;
-/** Tri par vues : seulement côté Tweets */
-const NEWS_SORTS = ["importance", "recent", "pourmoi", "pertinence", "popularite"] as const;
-const PERIOD_LABELS: Record<Period, string> = { "1h": "Dernière heure", "6h": "6 dernières heures", "24h": "24 heures", "72h": "72 heures" };
+const SORTS = {
+  importance: "Importantes",
+  nouveautes: "Nouveautés",
+  recent: "Récent",
+  pourmoi: "Pour moi",
+  ancien: "Pour moi (ancien calcul)",
+  pertinence: "Pertinence",
+  popularite: "Popularité",
+  vues: "Vues",
+} as const;
+/** Tri par vues : seulement côté Tweets. L'ancien calcul de pertinence reste visible jusqu'au 1er décembre inclus, pour comparer. */
+const OLD_CALC_UNTIL = Date.parse("2026-12-02T00:00:00+04:00");
+const NEWS_SORTS = ["importance", "nouveautes", "recent", "pourmoi", ...(Date.now() < OLD_CALC_UNTIL ? (["ancien"] as const) : []), "pertinence", "popularite"] as const;
+/** Les deux façons de lire les News, choisies d'un clic : les plus importantes, ou les nouveautés qui ont du poids */
+const MODES = ["importance", "nouveautes"] as const;
+const PERIOD_LABELS: Record<Period, string> = {
+  "1h": "Dernière heure",
+  "4h": "4 dernières heures",
+  "6h": "6 dernières heures",
+  "12h": "12 dernières heures",
+  "24h": "24 heures",
+  "72h": "72 heures",
+  "7j": "7 jours",
+};
 // Fenêtre en heures, sur la première apparition du sujet (publication, sinon repérage) :
 // une vieille news reprise récemment n'est pas une news fraîche.
-const PERIODS = { "1h": 1, "6h": 6, "24h": 24, "72h": 72 } as const;
+const PERIODS = { "1h": 1, "4h": 4, "6h": 6, "12h": 12, "24h": 24, "72h": 72, "7j": 168 } as const;
 const DEFAULT_PERIOD: Period = "6h";
 const PAGE_SIZE = 40;
 type Sort = keyof typeof SORTS;
@@ -50,7 +72,8 @@ const SIGNAL_MIN_RELIABILITY = 4;
  * Pour toi : peu reprises mais dans les goûts d'Emmanuel (pertinence élevée, « Intéressant » ou sujet suivi) ;
  * Notables ; puis En bref, une ligne par news, les plus récentes d'abord.
  */
-const TIER_LIMITS = { une: 4, pourToi: 6, pourToiMinRelevance: 68, notables: 20, brief: 60 };
+// Pour toi : pertinence ≥ 58, soit au moins « dans ses thèmes » et « un fait nouveau clair » (fit 2, value 2)
+const TIER_LIMITS = { une: 4, pourToi: 6, pourToiMinRelevance: 58, notables: 20, brief: 60 };
 const BRIEF_SHOWN = 12;
 
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
@@ -77,7 +100,8 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const tab: Tab = p.vue === "tweets" || p.origine === "x" ? "tweets" : "news";
   const nature = (tab === "tweets" ? pick(NATURES, p.nature, "tout") : "tout") as Nature;
   const isTweets = p.vue === "tweets" || p.origine === "x";
-  const sort: Sort = (sortAsked === "vues" && !isTweets) || (sortAsked === "importance" && isTweets) ? "recent" : sortAsked;
+  const newsOnly = sortAsked === "importance" || sortAsked === "nouveautes";
+  const sort: Sort = (sortAsked === "vues" && !isTweets) || (newsOnly && isTweets) || (sortAsked === "ancien" && Date.now() >= OLD_CALC_UNTIL) ? "recent" : sortAsked;
   const page = Math.max(1, Math.min(50, Number.parseInt(p.page ?? "1", 10) || 1));
   const supabase = db();
   const jar = await cookies();
@@ -127,24 +151,44 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
       .slice(0, SIGNAL_MAX);
   };
 
+  // Nouveautés : combien de news en tout, et combien ont du poids (pour le lien « tout voir »)
+  let lightCount = 0;
+  let shownWeighty = 0;
   const loadClusters = async (): Promise<{ rows: Cluster[]; error: { message: string } | null }> => {
-    if (sort === "pourmoi") {
+    if (sort === "pourmoi" || sort === "ancien" || sort === "nouveautes") {
       // Tri calculé : on classe d'abord des lignes légères, puis on charge la page demandée
-      const { data, error } = await fetchPaged<{ id: number; relevance: number | null; popularity: number; first_at: string }>((from, to) =>
-        filtered(supabase.from("clusters").select(`id, relevance, popularity, first_at${topicJoin}` as "id, relevance, popularity, first_at"))
-          .order("first_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(from, to),
-      );
-      if (error) return { rows: [], error };
-      const ranked = data
-        .map((c) => ({ id: c.id as number, score: forMeScore(c) }))
-        .sort((x, y) => y.score - x.score || y.id - x.id);
+      let ranked: { id: number; score: number }[];
+      if (sort === "nouveautes") {
+        // Les plus récentes d'abord, seulement celles qui ont du poids (pour le monde ou pour Emmanuel)
+        const { data, error } = await fetchPaged<LightRow>((from, to) =>
+          filtered(supabase.from("clusters").select(`${LIGHT_SELECT}${topicJoin}` as typeof LIGHT_SELECT))
+            .order("first_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        );
+        if (error) return { rows: [], error };
+        const r = await rankRows(supabase, data, PERIODS[period]);
+        if (r.error) return { rows: [], error: r.error };
+        ranked = r.rows.filter((c) => c.heft >= WEIGHT_MIN).map((c, i) => ({ id: c.id, score: -i }));
+        lightCount = r.rows.length;
+      } else {
+        const { data, error } = await fetchPaged<{ id: number; relevance: number | null; relevance_v1: number | null; popularity: number; first_at: string }>((from, to) =>
+          filtered(supabase.from("clusters").select(`id, relevance, relevance_v1, popularity, first_at${topicJoin}` as "id, relevance, relevance_v1, popularity, first_at"))
+            .order("first_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        );
+        if (error) return { rows: [], error };
+        ranked = data
+          .map((c) => ({ id: c.id as number, score: forMeScore(sort === "ancien" ? { ...c, relevance: c.relevance_v1 ?? c.relevance } : c) }))
+          .sort((x, y) => y.score - x.score || y.id - x.id);
+      }
       const ids = ranked.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE + 1).map((c) => c.id);
       if (!ids.length) return { rows: [], error: null };
-      const full = await supabase.from("clusters").select(CLUSTER_SELECT).in("id", ids);
+      const full = await loadFull(supabase, ids);
       if (full.error) return { rows: [], error: full.error };
-      const byId = new Map(((full.data ?? []) as unknown as Cluster[]).map((c) => [c.id, c]));
+      const byId = full.byId;
+      shownWeighty = ranked.length;
       return { rows: ids.map((id) => byId.get(id)).filter((c): c is Cluster => !!c), error: null };
     }
     let q = filtered(supabase.from("clusters").select(p.sujet ? `${CLUSTER_SELECT}, ft:cluster_topics!inner(topic_id)` : CLUSTER_SELECT)).range(
@@ -169,7 +213,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
         .range(from, to),
     );
     if (error) return { tiers: null, error };
-    const ranked = await rankRows(supabase, data);
+    const ranked = await rankRows(supabase, data, PERIODS[period]);
     if (ranked.error) return { tiers: null, error: ranked.error };
     return buildTiers(supabase, ranked.rows, TIER_LIMITS);
   };
@@ -199,7 +243,8 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
       active ? "border-accent/50 bg-accent-soft font-semibold text-accent-fg" : "border-line text-muted hover:border-line-strong hover:text-fg"
     }`;
 
-  const wider = period === "1h" ? "6h" : period === "6h" ? "24h" : period === "24h" ? "72h" : null;
+  const periodKeys = Object.keys(PERIODS) as Period[];
+  const wider = periodKeys[periodKeys.indexOf(period) + 1] ?? null;
   const link = "text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent";
   // Message de fin ou d'absence : dire quels filtres limitent la liste, et comment les lever
   const exits = [
@@ -209,7 +254,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     nature !== "tout" && { label: "Toutes les natures", href: href(p, { nature: undefined }) },
     p.sujet && { label: "Quitter le sujet", href: href(p, { sujet: undefined, periode: undefined }) },
   ].filter(Boolean) as { label: string; href: string }[];
-  const scope = `${tab === "tweets" ? "parmi les tweets, " : ""}${topic ? `sur ${topic.name}, ` : ""}${catLabel ? `en ${catLabel}, ` : ""}sur ${period === "1h" ? "la dernière heure" : `les ${PERIODS[period]} dernières heures`}`;
+  const scope = `${tab === "tweets" ? "parmi les tweets, " : ""}${topic ? `sur ${topic.name}, ` : ""}${catLabel ? `en ${catLabel}, ` : ""}sur ${period === "1h" ? "la dernière heure" : period === "7j" ? "les 7 derniers jours" : `les ${PERIODS[period]} dernières heures`}`;
 
   return (
     <FilTransition>
@@ -257,6 +302,32 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
             );
           })}
         </nav>
+        {tab === "news" && (
+          <nav aria-label="Importantes ou nouveautés" className="flex flex-col gap-1.5">
+            <div className="inline-flex w-fit gap-0.5 rounded-full border border-line-strong p-1">
+              {MODES.map((m) => {
+                const on = sort === m;
+                return (
+                  <FilLink
+                    key={m}
+                    href={href(p, { tri: m === "importance" ? undefined : m })}
+                    className={`flex min-h-9 items-center whitespace-nowrap rounded-full px-4 text-sm transition ${on ? "bg-accent-soft font-semibold text-accent-fg" : "text-muted hover:text-fg"}`}
+                    aria-current={on ? "page" : undefined}
+                  >
+                    {SORTS[m]}
+                  </FilLink>
+                );
+              })}
+            </div>
+            <p className="m-0 text-[13px] text-subtle">
+              {sort === "nouveautes"
+                ? "Les plus récentes d'abord, seulement celles qui comptent pour le monde de l'IA ou pour toi."
+                : sort === "importance"
+                  ? "Ce qui compte le plus sur la période, pour le monde de l'IA ou pour toi. Les autres épisodes d'une affaire sont repliés dessous."
+                  : `Tri ${SORTS[sort].toLowerCase()}.`}
+            </p>
+          </nav>
+        )}
         <div className="hidden flex-wrap gap-2 sm:flex">
           <FilLink href={href(p, { cat: undefined })} className={chip(!p.cat)} aria-current={!p.cat ? "page" : undefined}>
             Tout
@@ -368,6 +439,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
                   <div key={c.id} className="relative mb-3 rounded-xl border border-line-strong border-l-[3px] border-l-accent bg-card px-4 sm:px-5 [&>article]:border-b-0 [&>article]:pb-4 [&>article]:pt-4">
                     <div className="pt-4"><MagnitudeBadge m="majeure" /></div>
                     <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
+                    <Suites items={tiers.suites.get(c.id)} />
                   </div>
                 ))}
               </section>
@@ -381,6 +453,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
                     <div className="[&>article]:pt-2">
                       <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
                     </div>
+                    <Suites items={tiers.suites.get(c.id)} />
                   </div>
                 ))}
               </section>
@@ -389,7 +462,10 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
               <section aria-label="Notables" className="mt-10 first:mt-2">
                 <TierTitle>Notables</TierTitle>
                 {tiers.notables.map((c) => (
-                  <NewsCard key={c.id} c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
+                  <div key={c.id}>
+                    <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
+                    <Suites items={tiers.suites.get(c.id)} />
+                  </div>
                 ))}
               </section>
             )}
@@ -428,6 +504,12 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
           </div>
         )}
 
+        {sort === "nouveautes" && !hasNext && lightCount > shownWeighty && (
+          <p className="mt-4 text-sm text-subtle">
+            {lightCount - shownWeighty} autres news plus légères sur la période.{" "}
+            <FilLink href={href(p, { tri: "recent" })} className={link}>Tout voir</FilLink>
+          </p>
+        )}
         {(page > 1 || hasNext) && (
           <nav className="mt-6 flex justify-between text-sm" aria-label="Pages">
             {page > 1 ? <FilLink href={href(p, { page: String(page - 1) })} className="inline-flex min-h-10 items-center gap-2 text-muted hover:text-fg"><IconPrev />Précédentes</FilLink> : <span />}

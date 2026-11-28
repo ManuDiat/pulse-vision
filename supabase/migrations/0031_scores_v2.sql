@@ -9,7 +9,9 @@ alter table clusters
   add column if not exists pickups smallint not null default 0,
   add column if not exists profile_fit smallint check (profile_fit between 0 and 3),
   add column if not exists reading_value smallint check (reading_value between 0 and 3),
-  add column if not exists relevance_v1 smallint check (relevance_v1 between 0 and 100);
+  add column if not exists relevance_v1 smallint check (relevance_v1 between 0 and 100),
+  -- Fiabilité de la meilleure rédaction (hors Hacker News, Reddit, X) : une source unique peu fiable compte moins
+  add column if not exists press_reliability smallint;
 
 -- L'ancienne note de chaque news, pour la comparaison des premiers jours
 update clusters set relevance_v1 = relevance where relevance_v1 is null and relevance is not null;
@@ -32,7 +34,8 @@ as $$
            min(a.published_at) as published,
            max(least(now(), coalesce(a.published_at, a.first_seen_at))) as latest,
            max(m.last_seen_at) as seen,
-           bool_and(s.kind in ('hn', 'reddit', 'x')) as discussion_only
+           bool_and(s.kind in ('hn', 'reddit', 'x')) as discussion_only,
+           max(s.reliability) filter (where s.kind not in ('hn', 'reddit', 'x')) as press_rel
     from articles a
     join mentions m on m.article_id = a.id
     join sources s on s.id = m.source_id
@@ -47,7 +50,8 @@ as $$
     select p.cluster_id, count(*) as n,
            count(distinct case when not p.discussion_only then (case when p.is_depot then 'depot' else p.platform end) end) as editors,
            sum(p.hn_points) as hn, sum(p.rd_points) as rd,
-           min(p.published) as published, max(p.latest) as latest, max(p.seen) as seen
+           min(p.published) as published, max(p.latest) as latest, max(p.seen) as seen,
+           max(p.press_rel) as press_rel
     from per_platform p group by p.cluster_id
   ), score as (
     select agg.*,
@@ -58,6 +62,7 @@ as $$
   update clusters c set
     source_count = score.n,
     pickups = least(score.e, 32767)::smallint,
+    press_reliability = score.press_rel,
     popularity = least(100, round(75.0 * score.e / (score.e + 2) + 25.0 * score.q / (1 + score.q)))::smallint,
     published_at = score.published,
     latest_at = coalesce(score.latest, c.first_seen_at),
@@ -251,9 +256,6 @@ begin
     'remaining_in_batch', (select count(*) from clusters where score_batch = p_batch and scored_at is null));
 end;
 $$;
-
-revoke execute on function scoring_apply(text, uuid, jsonb) from public, authenticated;
-grant execute on function scoring_apply(text, uuid, jsonb) to anon;
 
 revoke execute on function scoring_apply(text, uuid, jsonb) from public, authenticated;
 grant execute on function scoring_apply(text, uuid, jsonb) to anon;

@@ -29,11 +29,22 @@ function Bar({ label, value, fill }: { label: string; value: number | null; fill
   );
 }
 
-export function ScoreBars({ relevance, popularity }: { relevance: number | null; popularity: number }) {
+/** En dessous de cet âge, une news sans reprise est « nouvelle » : on ne lui donne pas une popularité de 0 */
+const NEW_HOURS = 6;
+
+export function ScoreBars({ relevance, popularity, pickups, firstAt }: { relevance: number | null; popularity: number; pickups?: number | null; firstAt?: string }) {
+  const fresh = !pickups && firstAt !== undefined && Date.now() - new Date(firstAt).getTime() < NEW_HOURS * 3600_000;
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
       <Bar label="Pertinence" value={relevance} fill="bg-accent" />
-      <Bar label="Popularité" value={popularity} fill="bg-muted" />
+      {fresh && popularity < 20 ? (
+        <div className="flex items-center gap-2" title="Popularité : pas encore reprise par d'autres rédactions, elle vient d'apparaître">
+          <span className="text-[13px] text-muted">Popularité</span>
+          <span className="text-[13px] text-subtle">nouvelle, pas encore reprise</span>
+        </div>
+      ) : (
+        <Bar label="Popularité" value={popularity} fill="bg-muted" />
+      )}
     </div>
   );
 }

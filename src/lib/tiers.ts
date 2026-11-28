@@ -6,8 +6,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CLUSTER_SELECT, type Cluster } from "@/components/NewsCard";
 import { magnitudeOf, magnitudeWeight, type Magnitude } from "@/lib/magnitude";
+import { halfLifeFor, priorityOf, weightOf } from "@/lib/priority";
 
-export const LIGHT_SELECT = "id, relevance, popularity, first_at, scope, consequence, verdict, category, title_fr, dossier_id";
+export const LIGHT_SELECT = "id, relevance, popularity, first_at, scope, consequence, verdict, category, title_fr, dossier_id, press_reliability";
 export type LightRow = {
   id: number;
   relevance: number | null;
@@ -19,11 +20,17 @@ export type LightRow = {
   category: string | null;
   title_fr: string | null;
   dossier_id: number | null;
+  press_reliability: number | null;
 };
-export type Ranked = LightRow & { m: Magnitude; weight: number; forMe: number; editors: number; followed: boolean };
+/**
+ * weight : poids de l'ampleur (taille des ronds) ; heft : poids de la news sans la fraîcheur (src/lib/priority.ts) ;
+ * forMe : la priorité, qui range tous les étages.
+ */
+export type Ranked = LightRow & { m: Magnitude; weight: number; heft: number; forMe: number; editors: number; followed: boolean };
 
 export type TierLimits = { une: number; pourToi: number; pourToiMinRelevance: number; notables: number; brief: number };
-export type Tiers = { une: Cluster[]; pourToi: Cluster[]; notables: Cluster[]; brief: Cluster[]; briefTotal: number; mag: Map<number, Magnitude> };
+/** suites : autres épisodes du même dossier, repliés sous la news mère (la plus prioritaire du dossier sur la période) */
+export type Tiers = { une: Cluster[]; pourToi: Cluster[]; notables: Cluster[]; brief: Cluster[]; briefTotal: number; mag: Map<number, Magnitude>; suites: Map<number, Cluster[]> };
 
 /** PostgREST : une liste d'ids trop longue dépasse la taille d'une URL, on découpe */
 export const chunks = <T,>(xs: T[], n = 250): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
@@ -38,8 +45,8 @@ export function forMeScore(c: { relevance: number | null; popularity: number; fi
   return 0.6 * (c.relevance ?? 60) + 0.25 * c.popularity + 0.15 * fresh;
 }
 
-/** Ajoute l'ampleur, le poids et le score « Pour moi » à des lignes légères */
-export async function rankRows(supabase: SupabaseClient, light: LightRow[]): Promise<{ rows: Ranked[]; error: { message: string } | null }> {
+/** Ajoute l'ampleur, les poids et la priorité à des lignes légères. periodHours : la période regardée (fraîcheur). */
+export async function rankRows(supabase: SupabaseClient, light: LightRow[], periodHours = 24): Promise<{ rows: Ranked[]; error: { message: string } | null }> {
   const ids = light.map((c) => c.id);
   const editors = new Map<number, number>();
   const followed = new Set<number>();
@@ -66,15 +73,19 @@ export async function rankRows(supabase: SupabaseClient, light: LightRow[]): Pro
   );
   const error = aux.find(Boolean) ?? null;
   if (error) return { rows: [], error };
+  const halfLife = halfLifeFor(periodHours);
+  const now = Date.now();
   const rows = light.map((c) => {
     const ed = editors.get(c.id) ?? 0;
+    const input = { ...c, editors: ed, pressReliability: c.press_reliability, followed: followed.has(c.id) };
     return {
       ...c,
       editors: ed,
       followed: followed.has(c.id),
       m: magnitudeOf(c.scope, c.consequence, ed),
       weight: magnitudeWeight(c.scope, c.consequence, ed),
-      forMe: forMeScore(c),
+      heft: weightOf(input),
+      forMe: priorityOf(input, halfLife, now),
     };
   });
   return { rows, error: null };
@@ -91,29 +102,61 @@ export async function loadFull(supabase: SupabaseClient, ids: number[]): Promise
   return { byId, error: null };
 }
 
-export const byWeight = (a: Ranked, b: Ranked) => b.weight - a.weight || b.forMe - a.forMe;
+/** Priorité, puis à égalité la plus importante pour le monde (ampleur), puis la plus reprise */
+export const byPriority = (a: Ranked, b: Ranked) => b.forMe - a.forMe || b.weight - a.weight || b.editors - a.editors;
+/** Suites repliées sous une news mère : 3 au plus */
+const SUITES_MAX = 3;
+
+/**
+ * Une news par dossier dans les étages : la plus prioritaire de la période. Les autres épisodes sont repliés dessous.
+ * Sans dossier, chaque news reste seule (les doublons, eux, sont fusionnés par la notation).
+ */
+export function foldDossiers(rows: Ranked[]): { heads: Ranked[]; suites: Map<number, Ranked[]> } {
+  const byDossier = new Map<number, Ranked[]>();
+  const heads: Ranked[] = [];
+  for (const r of rows) {
+    if (r.dossier_id == null) heads.push(r);
+    else byDossier.set(r.dossier_id, [...(byDossier.get(r.dossier_id) ?? []), r]);
+  }
+  const suites = new Map<number, Ranked[]>();
+  for (const items of byDossier.values()) {
+    const [head, ...rest] = [...items].sort(byPriority);
+    heads.push(head);
+    if (rest.length) suites.set(head.id, rest.sort((a, b) => b.first_at.localeCompare(a.first_at)));
+  }
+  return { heads, suites };
+}
 
 /** Répartit des news classées en étages, puis charge celles qui seront affichées */
-export async function buildTiers(supabase: SupabaseClient, rows: Ranked[], lim: TierLimits): Promise<{ tiers: Tiers | null; error: { message: string } | null }> {
+export async function buildTiers(supabase: SupabaseClient, all: Ranked[], lim: TierLimits): Promise<{ tiers: Tiers | null; error: { message: string } | null }> {
+  const { heads: rows, suites: folded } = foldDossiers(all);
   const taken = new Set<number>();
   const take = (xs: Ranked[], max: number) => {
     const out = xs.filter((c) => !taken.has(c.id)).slice(0, max);
     for (const c of out) taken.add(c.id);
     return out.map((c) => c.id);
   };
-  const une = take(rows.filter((c) => c.m === "majeure").sort(byWeight), lim.une);
+  // À la une : seulement les news au badge Majeure, rangées par priorité
+  const une = take(rows.filter((c) => c.m === "majeure").sort(byPriority), lim.une);
   const pourToi = take(
-    rows.filter((c) => c.verdict === 1 || (c.relevance ?? 0) >= lim.pourToiMinRelevance || c.followed).sort((a, b) => b.forMe - a.forMe),
+    rows.filter((c) => c.verdict === 1 || (c.relevance ?? 0) >= lim.pourToiMinRelevance || c.followed).sort(byPriority),
     lim.pourToi,
   );
-  const notables = take(rows.filter((c) => c.m !== "mineure").sort(byWeight), lim.notables);
+  const notables = take(rows.filter((c) => c.m !== "mineure").sort(byPriority), lim.notables);
   const rest = rows.filter((c) => !taken.has(c.id)).sort((a, b) => b.first_at.localeCompare(a.first_at));
   const briefIds = rest.slice(0, lim.brief).map((c) => c.id);
-  const { byId, error } = await loadFull(supabase, [...une, ...pourToi, ...notables, ...briefIds]);
+  // Suites des news affichées en carte (pas des brèves d'une ligne)
+  const suiteIds = new Map<number, number[]>();
+  for (const id of [...une, ...pourToi, ...notables]) {
+    const s = folded.get(id);
+    if (s) suiteIds.set(id, s.slice(0, SUITES_MAX).map((c) => c.id));
+  }
+  const { byId, error } = await loadFull(supabase, [...une, ...pourToi, ...notables, ...briefIds, ...[...suiteIds.values()].flat()]);
   if (error) return { tiers: null, error };
   const get = (xs: number[]) => xs.map((id) => byId.get(id)).filter((c): c is Cluster => !!c);
-  const mag = new Map(rows.map((c) => [c.id, c.m]));
-  return { tiers: { une: get(une), pourToi: get(pourToi), notables: get(notables), brief: get(briefIds), briefTotal: rest.length, mag }, error: null };
+  const mag = new Map(all.map((c) => [c.id, c.m]));
+  const suites = new Map([...suiteIds.entries()].map(([id, xs]) => [id, get(xs)]));
+  return { tiers: { une: get(une), pourToi: get(pourToi), notables: get(notables), brief: get(briefIds), briefTotal: rest.length, mag, suites }, error: null };
 }
 
 /**

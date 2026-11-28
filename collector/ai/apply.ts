@@ -12,7 +12,11 @@ const pendingFile = process.argv[3] ?? "ai-pending.json";
 type Result = {
   id: number;
   category: string | null;
-  relevance: number;
+  /** Lien avec le profil d'Emmanuel et ce que la lecture apporte (0 à 3 chacun) ; la base en tire la pertinence */
+  fit?: number;
+  value?: number;
+  /** Ancien barème (0-100), facultatif : gardé quelques jours pour comparer */
+  relevance?: number | null;
   title_fr: string;
   summary_fr?: string | null;
   why_fr?: string | null;
@@ -32,7 +36,11 @@ function validate(raw: unknown, allowed: Set<number>, candidates: Map<number, Se
     if (typeof r !== "object" || r === null) return errors.push(`${where} : pas un objet`);
     const o = r as Record<string, unknown>;
     if (!Number.isInteger(o.id) || !allowed.has(o.id as number)) errors.push(`${where} : id ${String(o.id)} absent du lot`);
-    if (typeof o.relevance !== "number" || o.relevance < 0 || o.relevance > 100) errors.push(`${where} : relevance invalide`);
+    const note = (v: unknown) => v === 0 || v === 1 || v === 2 || v === 3;
+    if (!note(o.fit)) errors.push(`${where} : fit doit valoir 0, 1, 2 ou 3`);
+    if (!note(o.value)) errors.push(`${where} : value doit valoir 0, 1, 2 ou 3`);
+    if (o.relevance !== undefined && o.relevance !== null && (typeof o.relevance !== "number" || o.relevance < 0 || o.relevance > 100))
+      errors.push(`${where} : relevance invalide`);
     if (typeof o.title_fr !== "string" || !o.title_fr.trim() || o.title_fr.length > 300) errors.push(`${where} : title_fr invalide`);
     // Post X seul (light) : résumé facultatif
     const optional = light.has(o.id as number) && (o.summary_fr === undefined || o.summary_fr === null);
