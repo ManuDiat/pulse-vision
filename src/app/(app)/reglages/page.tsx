@@ -6,6 +6,7 @@ import { TopicSettings } from "./TopicSettings";
 import { SourcesManager, type Src } from "./SourcesManager";
 import { CategoriesManager, type Category } from "./CategoriesManager";
 import { HashToTab } from "./HashToTab";
+import { VIEWS } from "@/lib/views";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ const TABS = [
   { key: "sources", label: "Sources" },
   { key: "categories", label: "Catégories" },
   { key: "sujets", label: "Sujets suivis" },
+  { key: "vues", label: "Usage des vues" },
   { key: "base", label: "Base" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -53,6 +55,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
       {tab === "sources" && <SourcesTab filtre={p.filtre} />}
       {tab === "categories" && <CategoriesTab />}
       {tab === "sujets" && <TopicSettings />}
+      {tab === "vues" && <UsageTab />}
       {tab === "base" && <BaseTab />}
     </div>
   );
@@ -106,6 +109,55 @@ async function CategoriesTab() {
         Les thèmes du menu de gauche, dans le même ordre : les flèches les font monter ou descendre. La description aide l&apos;IA à ranger chaque news dans le bon thème. Tout est enregistré dès que tu quittes un champ.
       </p>
       <CategoriesManager categories={list} />
+    </section>
+  );
+}
+
+/** Ouvertures de chaque vue sur 30 jours, pour retirer celles qui ne servent pas */
+async function UsageTab() {
+  const since = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
+  const { data, error } = await db().from("view_usage").select("view, day, opens, last_at").gte("day", since);
+  if (error) return <LoadError what="l'usage des vues" message={error.message} />;
+  const stats = new Map<string, { opens: number; days: number; last: string }>();
+  for (const r of (data ?? []) as { view: string; opens: number; last_at: string }[]) {
+    const s = stats.get(r.view) ?? { opens: 0, days: 0, last: r.last_at };
+    s.opens += r.opens;
+    s.days += 1;
+    if (r.last_at > s.last) s.last = r.last_at;
+    stats.set(r.view, s);
+  }
+  const list = VIEWS.filter((v) => v.ready)
+    .map((v) => ({ v, s: stats.get(v.slug) }))
+    .sort((a, b) => (b.s?.opens ?? 0) - (a.s?.opens ?? 0));
+  const fmt = (iso: string) => new Date(iso).toLocaleString("fr-FR", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return (
+    <section>
+      <h2 className="m-0 mb-1 text-lg font-semibold text-fg">Usage des vues, 30 derniers jours</h2>
+      <p className="m-0 mb-4 max-w-prose text-sm text-muted">Chaque ouverture d&apos;une vue est comptée. Celles qui restent à zéro sont candidates au retrait.</p>
+      <table className="w-full max-w-2xl border-collapse text-sm">
+        <thead>
+          <tr className="border-b border-line text-left text-subtle">
+            <th scope="col" className="py-2 pr-4 font-medium">Vue</th>
+            <th scope="col" className="py-2 pr-4 text-right font-medium">Ouvertures</th>
+            <th scope="col" className="py-2 pr-4 text-right font-medium">Jours</th>
+            <th scope="col" className="py-2 font-medium">Dernière</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map(({ v, s }) => (
+            <tr key={v.slug} className="border-b border-line/60">
+              <td className="py-2 pr-4">
+                <Link href={`/vues?v=${v.slug}`} className="text-fg hover:text-accent">
+                  {v.name}
+                </Link>
+              </td>
+              <td className={`py-2 pr-4 text-right tabular-nums ${s ? "text-fg" : "text-subtle"}`}>{s?.opens ?? 0}</td>
+              <td className="py-2 pr-4 text-right tabular-nums text-muted">{s?.days ?? 0}</td>
+              <td className="py-2 text-muted">{s ? fmt(s.last) : "jamais"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   );
 }

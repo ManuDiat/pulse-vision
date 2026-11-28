@@ -1,0 +1,166 @@
+import Link from "next/link";
+import { db } from "@/lib/supabase";
+import { colorOf } from "@/components/BubbleMap";
+import { IconError } from "@/components/Icons";
+import { VIEWS, viewBySlug, type ViewDef } from "@/lib/views";
+import { VIEW_PERIODS, loadViewData, type ViewPeriod } from "@/lib/viewdata";
+import {
+  BruitView,
+  CarteView,
+  FlashView,
+  LoupeView,
+  MatriceView,
+  MurView,
+  PileView,
+  PupitreView,
+  QuartiersView,
+  type ViewProps,
+} from "@/components/Views";
+
+export const dynamic = "force-dynamic";
+
+// Page « Vues » : toutes les manières de regarder les news qu'Emmanuel a voulu essayer.
+// Chaque ouverture d'une vue est comptée (view_usage) pour retirer plus tard celles qui ne servent pas.
+const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<React.ReactNode>> = {
+  carte: CarteView,
+  quartiers: QuartiersView,
+  loupe: LoupeView,
+  matrice: MatriceView,
+  mur: MurView,
+  pupitre: PupitreView,
+  flash: FlashView,
+  bruit: BruitView,
+  pile: PileView,
+};
+const DEFAULT_PERIOD: ViewPeriod = "24h";
+const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", C: "Idée de Claude" };
+
+type Params = Record<string, string | string[] | undefined>;
+const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+
+const chip = (on: boolean) =>
+  `inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors motion-reduce:transition-none ${
+    on ? "border-accent/50 bg-accent-soft font-semibold text-accent-fg" : "border-line-strong text-muted hover:text-fg"
+  }`;
+
+export default async function Vues({ searchParams }: { searchParams: Promise<Params> }) {
+  const p = await searchParams;
+  const view = viewBySlug.get(one(p.v) ?? "");
+  const Component = view?.ready ? COMPONENTS[view.slug] : undefined;
+  if (!view || !Component) return <Index />;
+
+  const supabase = db();
+  // Compter l'ouverture : un échec ne doit jamais empêcher d'afficher la vue
+  await supabase.rpc("view_usage_hit", { p_view: view.slug }).then(
+    () => undefined,
+    () => undefined,
+  );
+
+  const asked = one(p.periode);
+  const period: ViewPeriod = asked && Object.hasOwn(VIEW_PERIODS, asked) ? (asked as ViewPeriod) : DEFAULT_PERIOD;
+  const [periodLabel, hours] = VIEW_PERIODS[period];
+  const { data: categories } = await supabase.from("categories").select("slug, name").eq("active", true).order("position");
+  const cats = (categories ?? []) as { slug: string; name: string }[];
+  const theme = cats.find((c) => c.slug === one(p.theme)) ?? null;
+  const { rows, dossiers, error } = await loadViewData(supabase, hours, theme?.slug ?? null);
+  const params = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, one(v)]));
+  const scope = `${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${theme ? ` en ${theme.name}` : ""}`;
+
+  const href = (change: { periode?: string; theme?: string }) => {
+    const next = { v: view.slug, periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug, ...change };
+    const qs = new URLSearchParams(Object.entries(next).filter(([, v]) => v) as [string, string][]).toString();
+    return `/vues?${qs}`;
+  };
+
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-8">
+      <header className="flex flex-col gap-3">
+        <p className="m-0 text-sm">
+          <Link href="/vues" className="text-muted hover:text-fg">
+            Toutes les vues
+          </Link>
+        </p>
+        <h1 className="m-0 font-serif text-4xl/10 font-bold">{view.name}</h1>
+        <p className="m-0 text-base text-muted">{view.question}</p>
+        {view.slug !== "loupe" && (
+          <>
+            <nav aria-label="Période" className="flex flex-wrap gap-1.5">
+              {(Object.keys(VIEW_PERIODS) as ViewPeriod[]).map((k) => (
+                <Link key={k} href={href({ periode: k === DEFAULT_PERIOD ? undefined : k })} aria-current={period === k ? "page" : undefined} className={chip(period === k)}>
+                  {VIEW_PERIODS[k][0]}
+                </Link>
+              ))}
+            </nav>
+            <nav aria-label="Thème" className="flex flex-wrap gap-1.5">
+              <Link href={href({ theme: undefined })} aria-current={!theme ? "page" : undefined} className={chip(!theme)}>
+                Tous les thèmes
+              </Link>
+              {cats.map((c) => (
+                <Link key={c.slug} href={href({ theme: c.slug })} aria-current={theme?.slug === c.slug ? "page" : undefined} className={chip(theme?.slug === c.slug)}>
+                  <span className="inline-block size-2 rounded-full" style={{ background: colorOf(c.slug) }} aria-hidden="true" />
+                  {c.name}
+                </Link>
+              ))}
+            </nav>
+          </>
+        )}
+      </header>
+      {error ? (
+        <p role="alert" className="m-0 flex items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
+          <IconError /> Impossible de charger les news : {error.message}
+        </p>
+      ) : (
+        <Component supabase={supabase} rows={rows} dossiers={dossiers} cats={cats} scope={scope} params={params} />
+      )}
+    </div>
+  );
+}
+
+/** Sommaire : les vues prêtes d'abord, puis celles à venir avec ce qui leur manque */
+function Index() {
+  const ready = VIEWS.filter((v) => v.ready);
+  const soon = VIEWS.filter((v) => !v.ready);
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-10">
+      <header className="flex flex-col gap-3">
+        <h1 className="m-0 font-serif text-4xl/10 font-bold md:text-5xl/[52px]">Vues</h1>
+        <p className="m-0 max-w-2xl text-base text-muted">
+          D&apos;autres façons de regarder les news. Chaque ouverture est comptée dans Réglages : on retirera celles qui ne servent pas.
+        </p>
+      </header>
+      <section aria-labelledby="pretes" className="flex flex-col gap-4">
+        <h2 id="pretes" className="m-0 font-sans text-lg/7 font-semibold">
+          Prêtes <span className="text-subtle">{ready.length}</span>
+        </h2>
+        <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+          {ready.map((v) => (
+            <li key={v.slug}>
+              <Link href={`/vues?v=${v.slug}`} className="flex h-full flex-col gap-1.5 rounded-xl border border-line bg-card p-4 transition-colors hover:border-accent/50 motion-reduce:transition-none">
+                <span className="font-serif text-lg/6 font-semibold text-fg">{v.name}</span>
+                <span className="text-sm text-muted">{v.question}</span>
+                <span className="mt-auto pt-1 text-xs text-subtle">{FROM_LABEL[v.from]}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section aria-labelledby="a-venir" className="flex flex-col gap-4">
+        <h2 id="a-venir" className="m-0 font-sans text-lg/7 font-semibold">
+          À venir <span className="text-subtle">{soon.length}</span>
+        </h2>
+        <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+          {soon.map((v) => (
+            <li key={v.slug} className="flex flex-col gap-1.5 rounded-xl border border-dashed border-line-strong p-4">
+              <span className="font-serif text-base/6 font-semibold text-muted">{v.name}</span>
+              <span className="text-sm text-subtle">{v.question}</span>
+              <span className="mt-auto pt-1 text-xs text-subtle">
+                {FROM_LABEL[v.from]}
+                {v.needs ? ` · il manque ${v.needs}` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
