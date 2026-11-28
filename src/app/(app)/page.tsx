@@ -45,6 +45,8 @@ function firstSentence(text: string | null, max = 180): string | null {
 /** Une brève : titre, infos, une phrase, puis scores et avis (toujours, pour pouvoir trier sur place). */
 function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolean; category?: string; full?: boolean; topics: TopicMap }) {
   const d = describe(c);
+  // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
+  if (d.awaitingTranslation) return null;
   return (
     <CardText
       href={d.href}

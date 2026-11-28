@@ -98,20 +98,24 @@ async function main() {
   const foreign = new Set(pending.items.filter((i) => i.translate).map((i) => i.id));
   const results = validate(raw, new Set(pending.items.map((i) => i.id)), candidates, light, foreign);
 
-  // Traductions anglaises d'abord : elles ne sont acceptées que tant que la news n'est pas notée
+  // Traductions anglaises d'abord : elles ne sont acceptées que tant que la news n'est pas notée.
+  // Une news étrangère dont la traduction est refusée n'est pas notée : elle revient au passage suivant.
   const en = results.filter((r) => foreign.has(r.id)).map((r) => ({ id: r.id, title_en: r.title_en, summary_en: r.summary_en }));
+  const translated = new Set<number>();
   if (en.length) {
     const tr = must(
       await publicDb().rpc("scoring_apply_en", { p_token: token, p_batch: pending.batch_id, p_items: en }),
       "enregistrement des traductions anglaises",
-    ) as { translated: number; rejected: { item: string; error: string }[] };
+    ) as { translated: number; ids: number[]; rejected: { item: string; error: string }[] };
+    for (const id of tr.ids ?? []) translated.add(Number(id));
     console.log(`${tr.translated} news traduites en anglais.`);
     if (tr.rejected.length) {
-      console.log("Traductions refusées par la base :");
+      console.log("Traductions refusées par la base (ces news ne sont pas notées, elles reviendront) :");
       for (const r of tr.rejected) console.log(`- ${r.error} (${r.item})`);
     }
   }
-  const forScoring = results.map(({ title_en: _t, summary_en: _s, ...rest }) => rest);
+  const skipped = results.filter((r) => foreign.has(r.id) && !translated.has(r.id)).map((r) => r.id);
+  const forScoring = results.filter((r) => !skipped.includes(r.id)).map(({ title_en: _t, summary_en: _s, ...rest }) => rest);
 
   const res = must(
     await publicDb().rpc("scoring_apply", { p_token: token, p_batch: pending.batch_id, p_results: forScoring }),
@@ -124,6 +128,10 @@ async function main() {
   if (res.rejected.length) {
     console.log("Refusées par la base :");
     for (const r of res.rejected) console.log(`- ${r.error} (${r.item})`);
+    process.exit(2);
+  }
+  if (skipped.length) {
+    console.log(`News étrangères non notées faute de traduction acceptée : ${skipped.join(", ")}`);
     process.exit(2);
   }
 }

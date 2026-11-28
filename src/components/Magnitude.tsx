@@ -35,6 +35,8 @@ export function TierTitle({ children, note }: { children: React.ReactNode; note?
 /** Une ligne d'« En bref » : heure, titre, source principale */
 export function BriefRow({ c }: { c: Cluster }) {
   const d = describe(c);
+  // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
+  if (d.awaitingTranslation) return null;
   const href = d.href;
   const label = (
     <>

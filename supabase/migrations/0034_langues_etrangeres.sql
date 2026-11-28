@@ -77,7 +77,9 @@ as $$
 declare
   r jsonb;
   v_ok int := 0;
+  v_ids jsonb := '[]'::jsonb;
   v_rows int;
+  v_lang text;
   v_rejected jsonb := '[]'::jsonb;
 begin
   perform public._check_scorer(p_token);
@@ -86,31 +88,39 @@ begin
   end if;
   for r in select * from jsonb_array_elements(p_items) loop
     begin
-      if jsonb_typeof(r) <> 'object' or jsonb_typeof(r->'id') <> 'number' then
+      if jsonb_typeof(r) is distinct from 'object' or jsonb_typeof(r->'id') is distinct from 'number' then
         raise exception 'id manquant ou non numérique';
       end if;
-      if jsonb_typeof(r->'title_en') <> 'string' or length(trim(r->>'title_en')) = 0 or length(r->>'title_en') > 300 then
+      -- « is distinct from » : une clé absente donne NULL, qui doit être refusé
+      if jsonb_typeof(r->'title_en') is distinct from 'string' or length(trim(r->>'title_en')) = 0 or length(r->>'title_en') > 300 then
         raise exception 'title_en invalide';
       end if;
-      if jsonb_typeof(r->'summary_en') <> 'string' or length(trim(r->>'summary_en')) = 0 or length(r->>'summary_en') > 2000 then
+      if jsonb_typeof(r->'summary_en') is distinct from 'string' or length(trim(r->>'summary_en')) = 0 or length(r->>'summary_en') > 2000 then
         raise exception 'summary_en invalide';
+      end if;
+      v_lang := public._cluster_lang((r->>'id')::bigint);
+      if v_lang is null then
+        raise exception 'id % : pas une news en langue étrangère', r->>'id';
       end if;
       update public.clusters set
         title_en = trim(r->>'title_en'),
         summary_en = trim(r->>'summary_en'),
-        lang = public._cluster_lang(id)
+        lang = v_lang
       where id = (r->>'id')::bigint and score_batch = p_batch and scored_at is null;
       get diagnostics v_rows = row_count;
       if v_rows = 0 then
         raise exception 'id % absent de ce lot ou déjà noté', r->>'id';
       end if;
       v_ok := v_ok + 1;
+      v_ids := v_ids || to_jsonb((r->>'id')::bigint);
     exception when others then
       if sqlstate = '28000' then raise; end if;
       v_rejected := v_rejected || jsonb_build_object('item', left(r::text, 120), 'error', sqlerrm);
     end;
   end loop;
-  return jsonb_build_object('translated', v_ok, 'rejected', v_rejected);
+  -- ids : les traductions acceptées. Le script ne note pas les autres news étrangères : elles restent
+  -- dans le lot et reviennent au passage suivant, plutôt que d'être notées sans traduction.
+  return jsonb_build_object('translated', v_ok, 'ids', v_ids, 'rejected', v_rejected);
 end;
 $$;
 revoke execute on function public.scoring_apply_en(text, uuid, jsonb) from public, authenticated;

@@ -36,6 +36,8 @@ const byImportance = (a: ViewRow, b: ViewRow) => RANK[b.m] - RANK[a.m] || byPrio
 /** Titre et lien d'une news chargée en entier */
 function NewsLink({ c, className = "" }: { c: Cluster; className?: string }) {
   const d = describe(c);
+  // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
+  if (d.awaitingTranslation) return null;
   return d.href ? (
     <a href={d.href} target="_blank" rel="noopener noreferrer" className={`hover:text-accent ${className}`}>
       {c.title_fr ?? d.title}

@@ -51,10 +51,10 @@ async function main() {
 
   // Sources en langues étrangères : traduction anglaise demandée, texte lu raccourci
   if (data.items.length) {
-    const langs = must(
-      await publicDb().rpc("scoring_langs", { p_token: token, p_batch: data.batch_id }),
-      "langues du lot",
-    ) as Record<string, string>;
+    // Base pas encore à jour (fonction absente) : on note comme avant, sans traduction
+    const res = await publicDb().rpc("scoring_langs", { p_token: token, p_batch: data.batch_id });
+    if (res.error) console.warn(`Langues du lot indisponibles (${res.error.message}) : pas de traduction anglaise ce passage.`);
+    const langs = (res.error ? {} : res.data) as Record<string, string>;
     for (const item of data.items) {
       const lang = langs[String(item.id)];
       if (!lang) continue;
