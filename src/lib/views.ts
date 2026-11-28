@@ -45,7 +45,7 @@ const FAMILY_OF: Record<string, Family> = {
   "jours-semaine": "temps", couvertures: "temps", trombinoscope: "marche", dirigeants: "marche", "fiche-entreprise": "marche", "calendrier-sorties": "marche", "fiche-produit": "marche", benchmarks: "marche", "ouvert-ferme": "marche", "course-modeles": "marche", "statut-lancements": "marche", concurrents: "marche",
   levees: "argent", emplois: "argent", plancher: "temps", persistants: "temps", "sans-vedette": "temps", cohortes: "temps", fuseaux: "monde", "chine-usa": "monde", europe: "monde",
   "cote-a-cote": "x", lanceurs: "x", "tweet-news": "x", "voix-officielles": "x", thermometre: "x", rattaches: "x", doublons: "controle", masques: "controle", journal: "controle", "ex-aequo": "controle", envahissants: "controle", "avis-dossier": "toi", fraicheur: "controle",
-  "fil-continu": "naviguer", "par-date": "naviguer", facettes: "naviguer", phrases: "naviguer", "lecture-longue": "lire", "en-chiffres": "lire", kiosque: "objets", "carte-jour": "objets", "carte-mentale": "liens", integrations: "marche", contradictions: "liens", proximite: "naviguer", soustraction: "naviguer", "dans-ceux-ci": "naviguer", onglets: "naviguer",
+  "fil-continu": "naviguer", "par-date": "naviguer", facettes: "naviguer", phrases: "naviguer", "lecture-longue": "lire", "en-chiffres": "lire", kiosque: "objets", "carte-jour": "objets", "carte-mentale": "liens", integrations: "marche", contradictions: "liens", proximite: "naviguer", soustraction: "naviguer", "dans-ceux-ci": "naviguer", onglets: "naviguer", fenetre: "objets", volets: "objets", "index-miniature": "naviguer", plateau: "objets", kanban: "toi",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
@@ -215,6 +215,11 @@ export const VIEWS: ViewDef[] = [
   { slug: "soustraction", name: "Requête par soustraction", question: "Quel mot bloque ma recherche ?", from: "4", ready: true },
   { slug: "dans-ceux-ci", name: "Chercher dans ceux-ci", question: "Affiner une recherche dans ses propres résultats ?", from: "4", ready: true },
   { slug: "onglets", name: "Onglets de recherche", question: "Garder plusieurs recherches ouvertes ?", from: "4", ready: true },
+  { slug: "fenetre", name: "Fenêtre détachable", question: "Lire une news à part sans perdre la liste ?", from: "4", ready: true },
+  { slug: "volets", name: "Page à volets", question: "Article, rédactions et posts d'une news, d'un geste ?", from: "4", ready: true },
+  { slug: "index-miniature", name: "Index miniature", question: "Sauter d'un coup à n'importe quel titre ?", from: "4", ready: true },
+  { slug: "plateau", name: "Plateau de lecture", question: "Lire les épisodes d'un dossier côte à côte ?", from: "4", ready: true },
+  { slug: "kanban", name: "Kanban de lecture", question: "Ranger ses lectures en à lire, lu, à suivre ?", from: "4", ready: true },
   { slug: "depuis", name: "Depuis mon passage", question: "Qu'ai-je manqué sur les affaires que je connais ?", from: "2", ready: false, needs: "l'heure de chaque lecture" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "accelerations", name: "Accélérations", question: "Quelle affaire prend ou perd de la vitesse ?", from: "2", ready: false, needs: "l'heure de chaque reprise" },
