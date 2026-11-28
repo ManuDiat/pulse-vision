@@ -6,7 +6,7 @@ import { TopicSettings } from "./TopicSettings";
 import { SourcesManager, type Src } from "./SourcesManager";
 import { CategoriesManager, type Category } from "./CategoriesManager";
 import { HashToTab } from "./HashToTab";
-import { VIEWS } from "@/lib/views";
+import { familyOf, VIEWS } from "@/lib/views";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +14,7 @@ const TABS = [
   { key: "sources", label: "Sources" },
   { key: "categories", label: "Catégories" },
   { key: "sujets", label: "Sujets suivis" },
+  { key: "outils", label: "Outils de l'algo" },
   { key: "vues", label: "Usage des vues" },
   { key: "apprentissage", label: "Apprentissage" },
   { key: "base", label: "Base" },
@@ -56,6 +57,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
       {tab === "sources" && <SourcesTab filtre={p.filtre} />}
       {tab === "categories" && <CategoriesTab />}
       {tab === "sujets" && <TopicSettings />}
+      {tab === "outils" && <ToolsTab />}
       {tab === "vues" && <UsageTab />}
       {tab === "apprentissage" && <LearningTab />}
       {tab === "base" && <BaseTab />}
@@ -116,6 +118,35 @@ async function CategoriesTab() {
 }
 
 /** Ouvertures de chaque vue sur 30 jours, pour retirer celles qui ne servent pas */
+/** Outils de réglage de l'algorithme : les vues de la famille « Contrôle de l'algo », rangées ici pour vérifier le tri */
+function ToolsTab() {
+  const tools = VIEWS.filter((v) => v.ready && familyOf(v.slug) === "controle").sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  return (
+    <section className="flex flex-col gap-4">
+      <div>
+        <h2 className="m-0 mb-1 text-lg font-semibold text-fg">Outils de réglage de l&apos;algorithme</h2>
+        <p className="m-0 max-w-prose text-sm text-muted">
+          Ces {tools.length} vues servent à vérifier le tri, la notation et les sources plutôt qu&apos;à lire les news. Elles restent aussi dans la page Vues, famille « Contrôle de l&apos;algo ».
+        </p>
+      </div>
+      {tools.length ? (
+        <ul className="m-0 grid max-w-4xl list-none gap-3 p-0 sm:grid-cols-2">
+          {tools.map((v) => (
+            <li key={v.slug}>
+              <Link href={`/vues?v=${v.slug}`} className="flex min-h-11 flex-col gap-1 rounded-xl border border-line bg-card p-4 hover:border-accent/50">
+                <span className="font-semibold text-fg">{v.name}</span>
+                <span className="text-sm text-muted">{v.question}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="m-0 text-sm text-muted">Aucun outil de réglage pour l&apos;instant.</p>
+      )}
+    </section>
+  );
+}
+
 async function UsageTab() {
   // 30 jours, aujourd'hui compris, en dates de Dubaï comme les compteurs
   const todayDubai = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });
