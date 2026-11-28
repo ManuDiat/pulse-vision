@@ -16,7 +16,6 @@ const Empty = ({ children }: { children: React.ReactNode }) => (
 const loupe = (base: ViewBase, id: number) => viewHref(base, "loupe", { news: id });
 const plural = (n: number, w: string) => `${n} ${w}${n > 1 && !w.endsWith("s") && !w.endsWith("x") ? "s" : ""}`;
 const Dot = ({ slug }: { slug: string | null }) => <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: slug ? colorOf(slug) : "var(--color-line-strong)" }} aria-hidden="true" />;
-const fmt = (n: number) => n.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
 /** Les news dans l'ordre du Fil (priorité, puis départages) */
 const ranked = (rows: ViewRow[]) => [...rows].sort(byPriority);
 const Line = ({ r, base, rank, note }: { r: ViewRow; base: ViewBase; rank?: number; note?: React.ReactNode }) => (
@@ -47,12 +46,12 @@ export function ExAequoView({ rows, scope, base }: ViewProps) {
   const ties = [...groups.entries()].filter(([, g]) => g.length > 1).sort((a, b) => b[0] - a[0]);
   // Ce qui a départagé deux news voisines du groupe
   const why = (a: ViewRow, b: ViewRow) =>
-    a.forMe !== b.forMe ? `priorité exacte ${fmt(a.forMe)} contre ${fmt(b.forMe)}` : a.weight !== b.weight ? "poids" : a.editors !== b.editors ? "nombre de rédactions" : a.popularity !== b.popularity ? "popularité" : "ordre d'arrivée";
+    a.forMe !== b.forMe ? "priorité plus haute avant arrondi" : a.weight !== b.weight ? "poids" : a.editors !== b.editors ? "nombre de rédactions" : a.popularity !== b.popularity ? "popularité" : "identifiant";
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Parmi les 80 premières news {scope} rangées par priorité (l&apos;ordre de base du Fil, avant ses étages), celles dont la priorité arrondie à l&apos;unité est la même : {ties.length ? `${plural(ties.length, "groupe")} d'ex æquo` : "aucun groupe"}. Dans un groupe, l&apos;ordre
-        suit la priorité exacte, puis le poids, le nombre de rédactions, la popularité et enfin l&apos;ordre d&apos;arrivée ; la note dit ce qui a placé chaque news sous la précédente.
+        Parmi les {list.length} premières news {scope} rangées par priorité (l&apos;ordre de base du Fil, avant ses étages), celles dont la priorité arrondie à l&apos;unité est la même : {ties.length ? `${plural(ties.length, "groupe")} d'ex æquo` : "aucun groupe"}. Dans un groupe, l&apos;ordre
+        suit la priorité exacte, puis le poids, le nombre de rédactions, la popularité et enfin l&apos;identifiant ; la note dit ce qui a placé chaque news sous la précédente.
       </p>
       {ties.map(([k, g]) => (
         <section key={k} className="flex flex-col">
@@ -87,8 +86,10 @@ export function EnvahissantsView({ rows, dossiers, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les {list.length} premières news {scope} rangées par priorité (l&apos;ordre de base du Fil, avant ses étages), regroupées par dossier : un dossier qui a plusieurs épisodes dans ce haut de liste prend des places à d&apos;autres sujets.{" "}
-        {heavy.length ? `${plural(heavy.length, "dossier")} y ont plusieurs épisodes, soit ${plural(taken, "place")} de plus qu'un épisode chacun.` : "Aucun dossier n'y a plus d'un épisode."}
+        Les {list.length} premières news {scope} rangées par priorité (l&apos;ordre de base du Fil, avant ses étages), regroupées par dossier.{" "}
+        {heavy.length
+          ? `Dossiers avec plusieurs épisodes dans ce haut de liste : ${heavy.length}, soit ${plural(taken, "place")} de plus qu'un épisode chacun. Les cases ambrées sont les places de ces dossiers.`
+          : "Aucun dossier n'y a plus d'un épisode."}
       </p>
       <div className="flex flex-wrap gap-1" aria-hidden="true">
         {list.map((r) => {
@@ -120,7 +121,7 @@ export function AvisDossierView({ rows, dossiers, scope, params, base }: ViewPro
     else by.set(r.dossier_id, [r]);
   }
   const voted = [...by.entries()]
-    .filter(([, g]) => g.length > 1 && g.some((r) => r.verdict != null))
+    .filter(([, g]) => g.some((r) => r.verdict != null))
     .sort((a, b) => b[1].filter((r) => r.verdict != null).length - a[1].filter((r) => r.verdict != null).length || b[1].length - a[1].length || a[0] - b[0]);
   if (!voted.length) return <Empty>Aucun dossier {scope} n&apos;a d&apos;avis de ta part sur ses épisodes.</Empty>;
   const asked = params.dossier ? Number(params.dossier) : null;
@@ -132,10 +133,10 @@ export function AvisDossierView({ rows, dossiers, scope, params, base }: ViewPro
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
-        Les dossiers {scope} où tu as donné au moins un avis, et pour l&apos;un d&apos;eux ses épisodes dans l&apos;ordre d&apos;apparition avec ton avis : on voit si ton intérêt s&apos;use au fil de l&apos;affaire.
+        Les dossiers {scope} où tu as donné au moins un avis, et pour l&apos;un d&apos;eux tes avis, épisode par épisode, dans l&apos;ordre d&apos;apparition (sans la date de chaque vote).
       </p>
       <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-        {voted.slice(0, 12).map(([id, g]) => (
+        {(voted.slice(0, 12).some(([id]) => id === curId) ? voted.slice(0, 12) : [...voted.slice(0, 12), [curId, cur] as [number, ViewRow[]]]).map(([id, g]) => (
           <li key={id}>
             <Link href={viewHref(base, "avis-dossier", { dossier: id })} aria-current={id === curId ? "true" : undefined} className={`inline-flex min-h-9 items-center rounded-full border px-3 text-sm ${id === curId ? "border-accent/50 bg-accent-soft font-semibold text-accent-fg" : "border-line-strong text-muted hover:text-fg"}`}>
               {dossiers.get(id) ?? "Dossier sans nom"} ({g.filter((r) => r.verdict != null).length}/{g.length})
@@ -143,7 +144,7 @@ export function AvisDossierView({ rows, dossiers, scope, params, base }: ViewPro
           </li>
         ))}
       </ul>
-      {voted.length > 12 && <p className="m-0 text-xs text-subtle">12 dossiers proposés sur {voted.length}.</p>}
+      {voted.length > 12 && <p className="m-0 text-xs text-subtle">Les 12 dossiers les plus notés sur {voted.length}.</p>}
       <section className="flex flex-col">
         <TierTitle note={`${eps.length} épisodes · ${yes} Intéressant · ${no} Pas pour moi`}>{dossiers.get(curId) ?? "Dossier sans nom"}</TierTitle>
         <ol className="m-0 flex list-none flex-col p-0">
@@ -152,11 +153,11 @@ export function AvisDossierView({ rows, dossiers, scope, params, base }: ViewPro
             return (
               <li key={r.id} className="border-b border-line last:border-b-0">
                 <Link href={loupe(base, r.id)} className="flex min-h-11 flex-col gap-1 py-2 text-body hover:text-fg sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-                  <span className="flex min-w-0 items-baseline gap-2">
-                    <span className="w-20 shrink-0 text-xs text-subtle">{at(r.first_at)}</span>
+                  <span className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
+                    <span className="text-xs text-subtle sm:w-20 sm:shrink-0">{at(r.first_at)}</span>
                     {title(r)}
                   </span>
-                  <span className={`pl-22 text-xs sm:shrink-0 sm:pl-0 ${m.cls}`}>{m.txt}</span>
+                  <span className={`text-xs sm:shrink-0 ${m.cls}`}>{m.txt}</span>
                 </Link>
               </li>
             );
@@ -176,8 +177,8 @@ export function FraicheurView({ rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Les 10 premières news {scope} rangées par priorité (l&apos;ordre de base du Fil, avant ses étages), avec leur âge et le nombre de news plus récentes rangées plus bas : ce que la tête de liste fait attendre. Une news ancienne en tête avec beaucoup de news fraîches
-        sous elle, c&apos;est le poids qui l&apos;emporte sur la fraîcheur.
+        Les {head.length} premières news {scope} rangées par priorité (l&apos;ordre de base du Fil, avant ses étages), avec leur âge et le nombre de news plus récentes classées plus bas avant les étages. Une news ancienne en tête avec beaucoup de news fraîches sous elle, c&apos;est le poids qui
+        l&apos;emporte sur la fraîcheur.
       </p>
       <ul className="m-0 flex list-none flex-col p-0">
         {head.map((r, i) => {
