@@ -30,7 +30,7 @@ export type Bubble = {
   editors: number;
 };
 
-type Placed = { b: Bubble; r: number; f: number; x: number; y: number };
+type Placed = { b: Bubble; r: number; f: number; x: number; y: number; lines: string[]; fs: number };
 
 /** Place les ronds en spirale autour du centre, du plus gros au plus petit, sans chevauchement */
 function pack(list: Omit<Placed, "x" | "y">[], W: number, H: number, gap: number): Placed[] {
@@ -41,13 +41,29 @@ function pack(list: Omit<Placed, "x" | "y">[], W: number, H: number, gap: number
     let x = W / 2;
     let y = H / 2;
     let ok = false;
+    const free = (px: number, py: number) =>
+      px - o.f >= 4 && px + o.f <= W - 4 && py - o.f >= 4 && py + o.f <= H - 4 && placed.every((p) => Math.hypot(p.x - px, p.y - py) >= p.f + o.f + gap);
+    if (H > W) {
+      // Carte en hauteur (téléphone) : on remplit de haut en bas, en alternant les côtés
+      for (let py = o.f + 4; py <= H - o.f - 4 && !ok; py += 6) {
+        for (let px = o.f + 4; px <= W - o.f - 4 && !ok; px += 6) {
+          const cx = placed.length % 2 ? W - px : px;
+          if (free(cx, py)) {
+            x = cx;
+            y = py;
+            ok = true;
+          }
+        }
+      }
+      if (ok) placed.push({ ...o, x, y });
+      continue;
+    }
     for (let s = 0; s < 6000 && !ok; s++) {
       x = W / 2 + rad * Math.cos(a) * (W / H);
       y = H / 2 + rad * Math.sin(a);
       a += 0.3;
       rad += 0.6;
-      if (x - o.f < 4 || x + o.f > W - 4 || y - o.f < 4 || y + o.f > H - 4) continue;
-      ok = placed.every((p) => Math.hypot(p.x - x, p.y - y) >= p.f + o.f + gap);
+      ok = free(x, y);
     }
     // Plus de place : on n'affiche pas ce rond plutôt que de le superposer
     if (ok) placed.push({ ...o, x, y });
@@ -55,11 +71,17 @@ function pack(list: Omit<Placed, "x" | "y">[], W: number, H: number, gap: number
   return placed;
 }
 
-/** Coupe un texte en lignes d'au plus `max` caractères */
-function wrap(text: string, max: number, lines: number): string[] {
+/** Coupe un texte en lignes d'au plus `max` caractères, sans jamais le tronquer */
+function wrap(text: string, max: number): string[] {
   const out: string[] = [];
   let cur = "";
-  for (const w of text.split(/\s+/)) {
+  // Espaces insécables du français : « : », « ? », guillemets restent collés à leur mot
+  const glued = text
+    .replace(/[\t\n\r ]+/g, " ")
+    .replace(/ ([:;?!»])/g, "\u00a0$1")
+    .replace(/« /g, "«\u00a0")
+    .replace(/(\d) (?=\d{3}\b)/g, "$1\u00a0");
+  for (const w of glued.split(" ")) {
     if (!cur) cur = w;
     else if ((cur + " " + w).length <= max) cur += " " + w;
     else {
@@ -68,18 +90,36 @@ function wrap(text: string, max: number, lines: number): string[] {
     }
   }
   if (cur) out.push(cur);
-  if (out.length > lines) {
-    const kept = out.slice(0, lines);
-    kept[lines - 1] = `${kept[lines - 1].replace(/[\s,;:.]+$/, "")}…`;
-    return kept;
-  }
   return out;
 }
 
-const HALO = { paintOrder: "stroke", stroke: "#0c0e12", strokeWidth: 4, strokeLinejoin: "round" } as const;
+/** Largeur moyenne d'un caractère (serif, gras) et interligne, en proportion de la taille du texte */
+const CHAR_W = 0.56;
+const LINE_H = 1.18;
+
+/**
+ * Le plus petit rond qui contient le titre entier (et la ligne « n rédactions ») : on essaie
+ * 1 à 7 lignes et on garde la disposition la plus compacte.
+ */
+function fitTitle(name: string, fs: number, meta: { h: number; w: number }) {
+  let best = { r: Infinity, lines: [name] };
+  for (let n = 1; n <= 7; n++) {
+    const lines = wrap(name, Math.max(6, Math.ceil(name.length / n) + 2));
+    const w = Math.max(Math.max(...lines.map((l) => l.length)) * fs * CHAR_W, meta.w);
+    const h = lines.length * fs * LINE_H + meta.h;
+    const r = Math.hypot(w / 2, h / 2) + fs * 0.6;
+    if (r < best.r) best = { r, lines };
+  }
+  return best;
+}
+
+const META_FS = 0.78;
+/** Ligne sous le titre : rédactions et épisodes, seulement si l'affaire pèse */
+const metaOf = (b: Bubble) =>
+  b.weight >= 2.5 || b.items.length > 1 ? `${b.editors} rédaction${b.editors > 1 ? "s" : ""}${b.items.length > 1 ? ` · ${b.items.length} news` : ""}` : null;
 
 /** Satellites affichés au plus autour d'un rond */
-const SATELLITES_MAX = 12;
+const SATELLITES_MAX = 10;
 
 export function BubbleMap({
   bubbles,
@@ -90,23 +130,51 @@ export function BubbleMap({
 }: {
   bubbles: Bubble[];
   width?: number;
+  /** Hauteur de départ : la carte s'allonge si les ronds n'y tiennent pas */
   height?: number;
   label: string;
   /** Agrandit les textes quand la carte est affichée en petit (téléphone) */
   textScale?: number;
 }) {
   const W = width;
-  const H = height;
-  // Rayon : de ~18 (mineure seule) à ~100 (majeure très reprise avec plusieurs épisodes), écart marqué
-  const scale = Math.min(1, Math.sqrt((W * H) / (980 * 520)));
-  const objs = bubbles.map((b) => {
-    const r = (16 + 1.6 * b.weight ** 2 + 3 * Math.min(b.items.length - 1, 6)) * scale;
-    // Emprise : satellites (écart + diamètre maximal) et libellé placé sous les petits ronds
-    const sat = b.items.length > 1 ? 9 * scale + 18 * scale + 2 : 4;
-    const labelRoom = r >= 40 * textScale ? 0 : (b.items.length > 1 ? 56 : 44) * textScale;
-    return { b, r, f: r + Math.max(sat, labelRoom) };
+  const fs = 15 * textScale;
+  const small = fs * META_FS;
+  const sat = (n: number) => (n > 1 ? 7 * textScale + 2 * 8 * textScale + 2 : 4);
+  // Chaque rond fait au moins la taille de son titre entier ; l'ampleur l'agrandit au-delà.
+  // On cherche le plus grand zoom où tous les ronds tiennent, en allongeant la carte s'il le faut.
+  const base = bubbles.map((b) => {
+    const metaText = metaOf(b);
+    const t = fitTitle(b.name, fs, metaText ? { h: small * 1.6, w: metaText.length * small * 0.52 } : { h: 0, w: 0 });
+    return { b, t, r0: 10 + 1.6 * b.weight ** 2 + 3 * Math.min(b.items.length - 1, 6) };
   });
-  const placed = pack(objs, W, H, 8 * scale);
+  const layout = (k: number, H: number, n: number) => {
+    const objs = base
+      .slice(0, n)
+      .map(({ b, t, r0 }) => {
+        // L'ampleur grossit aussi les petits ronds, pour que la taille reste lisible d'un coup d'œil
+        const r = Math.max(t.r * (1 + 0.04 * b.weight), r0 * k);
+        return { b, r, f: r + sat(b.items.length), lines: t.lines, fs };
+      })
+      .sort((a, c) => c.r - a.r);
+    return pack(objs, W, H, 6 * textScale);
+  };
+  // Les ronds arrivent du plus important au moins important : si tout ne tient pas même en allongeant
+  // la carte (jusqu'à 1,8 fois sa hauteur), on retire les moins importants plutôt que de rapetisser le texte.
+  let H = height;
+  let placed: Placed[] = [];
+  search: for (let n = bubbles.length; n > 0; n--) {
+    for (H = height; H <= height * 1.8; H = Math.round(H * 1.15)) {
+      for (let k = 3.2; k >= 0.8; k -= 0.3) {
+        placed = layout(k, H, n);
+        if (placed.length === n) break search;
+      }
+    }
+  }
+  // Recadre la hauteur sur ce qui est réellement occupé
+  const top = Math.min(...placed.map((p) => p.y - p.f), H);
+  const bottom = Math.max(...placed.map((p) => p.y + p.f), 0);
+  const y0 = placed.length ? Math.max(0, top - 12) : 0;
+  const VH = placed.length ? Math.min(H, bottom + 12) - y0 : H;
 
   return (
     <>
@@ -119,66 +187,52 @@ export function BubbleMap({
           </li>
         ))}
       </ul>
-      <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true" className="block h-auto w-full font-sans">
-      {placed.map(({ b, r, x, y }) => {
-        const c = colorOf(b.category);
-        const major = b.magnitude === "majeure";
-        const others = b.items.slice(1, 1 + SATELLITES_MAX);
-        const fs = (r > 70 ? 16 : r > 52 ? 13.5 : 12) * textScale;
-        const small = 11 * textScale;
-        const inside = r >= 40 * textScale;
-        const lines = inside ? wrap(b.name, Math.max(8, Math.floor((r * 1.55) / (fs * 0.55))), r > 60 ? 4 : 3) : wrap(b.name, Math.round(18 / textScale), 2);
-        const sr = (n: number) => Math.max(3, Math.min(9, 3 + n * 0.8)) * scale;
-        return (
-          <a key={b.key} href={b.href} tabIndex={-1} className="group/bubble">
-            <g className="cursor-pointer">
-              {others.map((it, i) => {
-                const ang = -Math.PI / 2 + ((i + 0.5) * 2 * Math.PI) / others.length;
-                const s = sr(it.editors);
-                const d = r + 9 * scale + s;
-                const sx = x + d * Math.cos(ang);
-                const sy = y + d * Math.sin(ang);
-                return (
-                  <g key={it.id}>
-                    <line x1={x + r * Math.cos(ang)} y1={y + r * Math.sin(ang)} x2={sx} y2={sy} stroke="#343c49" />
-                    <circle cx={sx} cy={sy} r={s} fill={c} fillOpacity={0.35} stroke={c}>
-                      <title>{it.title}</title>
-                    </circle>
-                  </g>
-                );
-              })}
-              <circle className="main transition-[fill-opacity] group-hover/bubble:fill-opacity-30" cx={x} cy={y} r={r} fill={c} fillOpacity={major ? 0.2 : 0.11} stroke={c} strokeWidth={major ? 2 : 1.2}>
-                <title>{b.name}</title>
-              </circle>
-              {inside ? (
-                <>
-                  <text x={x} y={y - ((lines.length - 1) * fs * 1.15) / 2 - (r > 52 ? 6 : 0)} textAnchor="middle" fontSize={fs} fill="#f4f1ea" className="font-serif" fontWeight={600}>
-                    {lines.map((l, i) => (
-                      <tspan key={i} x={x} dy={i === 0 ? fs * 0.35 : fs * 1.15}>
-                        {l}
-                      </tspan>
-                    ))}
-                  </text>
-                  {r > 52 * textScale && (
-                    <text x={x} y={y + ((lines.length - 1) * fs * 1.15) / 2 + fs + 6} textAnchor="middle" fontSize={small} fill="#b0b7c5">
-                      {b.editors} rédaction{b.editors > 1 ? "s" : ""}
-                      {b.items.length > 1 ? ` · ${b.items.length} news` : ""}
-                    </text>
-                  )}
-                </>
-              ) : (
-                <text x={x} y={y + r + (others.length ? 2 * sr(3) + 22 : 15) * textScale} textAnchor="middle" fontSize={small} fill="#d9dce3" {...HALO}>
+      <svg viewBox={`0 ${y0} ${W} ${VH}`} aria-hidden="true" className="block h-auto w-full font-sans">
+        {placed.map(({ b, r, x, y, lines }) => {
+          const c = colorOf(b.category);
+          const major = b.magnitude === "majeure";
+          const others = b.items.slice(1, 1 + SATELLITES_MAX);
+          const sr = (n: number) => Math.max(3, Math.min(8, 3 + n * 0.7)) * textScale;
+          const meta = metaOf(b);
+          const blockH = (lines.length - 1) * fs * LINE_H + (meta ? small * 1.6 : 0);
+          const firstY = y - blockH / 2 + fs * 0.35;
+          return (
+            <a key={b.key} href={b.href} tabIndex={-1} className="group/bubble">
+              <g className="cursor-pointer">
+                {others.map((it, i) => {
+                  const ang = -Math.PI / 2 + ((i + 0.5) * 2 * Math.PI) / others.length;
+                  const s = sr(it.editors);
+                  const d = r + 7 * textScale + s;
+                  const sx = x + d * Math.cos(ang);
+                  const sy = y + d * Math.sin(ang);
+                  return (
+                    <g key={it.id}>
+                      <line x1={x + r * Math.cos(ang)} y1={y + r * Math.sin(ang)} x2={sx} y2={sy} stroke="#343c49" />
+                      <circle cx={sx} cy={sy} r={s} fill={c} fillOpacity={0.35} stroke={c}>
+                        <title>{it.title}</title>
+                      </circle>
+                    </g>
+                  );
+                })}
+                <circle className="main transition-[fill-opacity] group-hover/bubble:fill-opacity-30" cx={x} cy={y} r={r} fill={c} fillOpacity={major ? 0.2 : 0.11} stroke={c} strokeWidth={major ? 2 : 1.2}>
+                  <title>{b.name}</title>
+                </circle>
+                <text x={x} y={firstY} textAnchor="middle" fontSize={fs} fill="#f4f1ea" className="font-serif" fontWeight={600}>
                   {lines.map((l, i) => (
-                    <tspan key={i} x={x} dy={i === 0 ? 0 : small * 1.2}>
+                    <tspan key={i} x={x} dy={i === 0 ? 0 : fs * LINE_H}>
                       {l}
                     </tspan>
                   ))}
                 </text>
-              )}
-            </g>
-          </a>
-        );
-      })}
+                {meta && (
+                  <text x={x} y={firstY + (lines.length - 1) * fs * LINE_H + small * 1.6} textAnchor="middle" fontSize={small} fill="#b0b7c5">
+                    {meta}
+                  </text>
+                )}
+              </g>
+            </a>
+          );
+        })}
       </svg>
     </>
   );
