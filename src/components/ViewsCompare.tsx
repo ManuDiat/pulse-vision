@@ -64,7 +64,7 @@ export function RangView({ rows, cats, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Dans chaque thème {scope}, les news classées par nombre de rédactions qui les reprennent. « Hors norme » : au moins le double de la médiane du thème et 3 rédactions ou plus.
+        Dans chaque thème {scope}, les 6 news les plus reprises (nombre de rédactions ; à égalité, même rang). « Hors norme » : au moins le double de la médiane du thème et 3 rédactions ou plus.
       </p>
       <div className="grid gap-6 md:grid-cols-2">
         {themes.map((th) => {
@@ -76,7 +76,8 @@ export function RangView({ rows, cats, scope, base }: ViewProps) {
                 <span style={{ color: colorOf(th.slug) }}>{th.name}</span>
               </TierTitle>
               <ol className="m-0 flex list-none flex-col p-0">
-                {sorted.slice(0, 6).map((r, i) => {
+                {sorted.slice(0, 6).map((r) => {
+                  const i = sorted.findIndex((x) => x.editors === r.editors);
                   const odd = r.editors >= 3 && r.editors >= 2 * med;
                   return (
                     <li key={r.id} className="border-b border-line last:border-b-0">
@@ -114,10 +115,11 @@ export function DispersionView({ rows, cats, scope }: ViewProps) {
   const top = Math.max(...themes.map((th) => th.max), 1);
   const x = (v: number) => `${(v / top) * 100}%`;
   const widest = [...themes].sort((a, b) => b.q3 - b.q1 - (a.q3 - a.q1))[0];
+  const tie = themes.length < 2 || themes.filter((th) => th.q3 - th.q1 === widest.q3 - widest.q1).length > 1;
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-base text-body">
-        Couverture la plus inégale {scope} : <strong className="text-fg">{widest.name}</strong> (la moitié centrale de ses news va de {fmt(widest.q1)} à {fmt(widest.q3)} rédactions).
+        {tie ? "Écart le plus large (à égalité ou seul thème)" : "Couverture la plus inégale"} {scope} : <strong className="text-fg">{widest.name}</strong> (la moitié centrale de ses news va de {fmt(widest.q1)} à {fmt(widest.q3)} rédactions).
       </p>
       <ul className="m-0 flex list-none flex-col gap-4 p-0">
         {themes.map((th) => (
@@ -127,12 +129,12 @@ export function DispersionView({ rows, cats, scope }: ViewProps) {
             </span>
             <span className="relative h-6 rounded-md bg-[#11141a]" aria-hidden="true">
               <span className="absolute top-1/2 h-px bg-line-strong" style={{ left: 0, width: x(th.max) }} />
-              <span className="absolute top-1 bottom-1 rounded-sm" style={{ left: x(th.q1), width: `calc(${x(th.q3)} - ${x(th.q1)} + 3px)`, background: colorOf(th.slug), opacity: 0.55 }} />
+              <span className="absolute top-1 bottom-1 rounded-sm" style={{ left: x(th.q1), width: `max(2px, calc(${x(th.q3)} - ${x(th.q1)}))`, background: colorOf(th.slug), opacity: 0.55 }} />
               <span className="absolute top-0 bottom-0 w-0.5 bg-fg" style={{ left: x(th.med) }} />
               <span className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg/70" style={{ left: x(th.max) }} />
             </span>
             <span className="text-xs tabular-nums text-muted">
-              médiane {fmt(th.med)} · max {th.max} <span className="text-subtle">({th.rows.length} news)</span>
+              médiane {fmt(th.med)} · {fmt(th.q1)} à {fmt(th.q3)} · max {th.max} <span className="text-subtle">({th.rows.length} news)</span>
             </span>
           </li>
         ))}
@@ -149,7 +151,7 @@ export function PoidsPremierView({ rows, cats, scope, base }: ViewProps) {
       const withX = th.rows.filter((r) => (r.x_views ?? 0) > 0);
       const total = withX.reduce((s, r) => s + (r.x_views ?? 0), 0);
       const first = [...withX].sort((a, b) => (b.x_views ?? 0) - (a.x_views ?? 0))[0];
-      return { ...th, total, first, share: total ? (first?.x_views ?? 0) / total : 0, count: withX.length };
+      return { ...th, total, first, share: total ? (first?.x_views ?? 0) / total : 0, count: withX.length, all: th.rows.length };
     })
     .filter((th) => th.total > 0)
     .sort((a, b) => b.share - a.share);
@@ -165,11 +167,11 @@ export function PoidsPremierView({ rows, cats, scope, base }: ViewProps) {
                 {th.name}
               </span>
               <span className="tabular-nums text-body">
-                {Math.round(th.share * 100)} % <span className="text-xs text-subtle">de {Math.round(th.total).toLocaleString("fr-FR")} vues, {plural(th.count, "news")}</span>
+                {Math.round(th.share * 100)} % <span className="text-xs text-subtle">de {Math.round(th.total).toLocaleString("fr-FR")} vues, {th.count} news vues sur X sur {th.all}</span>
               </span>
             </span>
             <span className="h-2 rounded-full bg-line" aria-hidden="true">
-              <span className="block h-full rounded-full" style={{ width: `${Math.max(2, th.share * 100)}%`, background: colorOf(th.slug) }} />
+              <span className="block h-full rounded-full" style={{ width: `${th.share * 100}%`, background: colorOf(th.slug) }} />
             </span>
             {th.first && (
               <Link href={loupe(base, th.first.id)} className="truncate text-xs text-muted hover:text-fg">
@@ -198,7 +200,7 @@ export function CompositionView({ rows, dossiers, scope, base }: ViewProps) {
   ] as const;
   return (
     <div className="flex flex-col gap-5">
-      <p className="m-0 text-sm text-muted">Chaque affaire {scope} a la même largeur : on compare sa composition, pas sa taille. Le nombre de news est indiqué à droite.</p>
+      <p className="m-0 text-sm text-muted">Les 20 affaires {scope} qui ont le plus de news, toutes à la même largeur : on compare leur composition, pas leur taille. Le nombre de news est indiqué à droite.</p>
       <ul className="m-0 flex list-none gap-x-4 p-0 text-xs text-body">
         {parts.map(([k, label, c]) => (
           <li key={k} className="inline-flex items-center gap-1.5">
@@ -240,31 +242,28 @@ export function PodiumView({ rows, cats, scope, base }: ViewProps) {
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {themes.map((th) => {
           const top3 = [...th.rows].sort((a, b) => b.editors - a.editors || RANK[b.m] - RANK[a.m] || byPriority(a, b)).slice(0, 3);
-          const best = [...top3].sort((a, b) => (b.relevance ?? -1) - (a.relevance ?? -1))[0];
-          const order = [top3[1], top3[0], top3[2]];
-          const h = [64, 96, 44];
+          const best = [...top3].filter((r) => r.relevance != null).sort((a, b) => (b.relevance ?? 0) - (a.relevance ?? 0))[0];
+          // Dans l'ordre des rangs pour la lecture ; la marche 1 est placée au centre à l'affichage
+          const h = [96, 64, 44];
+          const place = [2, 1, 3];
           return (
             <section key={th.slug} className="flex flex-col gap-2 rounded-xl border border-line bg-card p-3">
               <h2 className="m-0 text-sm font-semibold" style={{ color: colorOf(th.slug) }}>
                 {th.name}
               </h2>
               <ol className="m-0 grid list-none grid-cols-3 items-end gap-1.5 p-0">
-                {order.map((r, i) =>
-                  r ? (
-                    <li key={r.id} className="flex flex-col justify-end gap-1" style={{ order: i }}>
-                      <Link href={loupe(base, r.id)} className="line-clamp-4 text-xs/4 text-body hover:text-fg">
-                        <span className="sr-only">{i === 1 ? "Premier" : i === 0 ? "Deuxième" : "Troisième"} : </span>
-                        {title(r)}
-                      </Link>
-                      {r === best && (r.relevance ?? 0) > 0 && <span className="w-fit rounded-full border border-accent/50 px-1.5 text-[10px] text-accent">pour toi</span>}
-                      <span className="flex items-start justify-center rounded-t-md pt-1 text-sm font-semibold tabular-nums text-fg" style={{ height: h[i], background: `color-mix(in srgb, ${colorOf(th.slug)} ${i === 1 ? 60 : 35}%, #101216)` }} aria-hidden="true">
-                        {i === 1 ? 1 : i === 0 ? 2 : 3}
-                      </span>
-                    </li>
-                  ) : (
-                    <li key={i} aria-hidden="true" />
-                  ),
-                )}
+                {top3.map((r, i) => (
+                  <li key={r.id} className="flex flex-col justify-end gap-1" style={{ order: place[i] }}>
+                    <Link href={loupe(base, r.id)} className="line-clamp-4 text-xs/4 text-body hover:text-fg">
+                      <span className="sr-only">{["Premier", "Deuxième", "Troisième"][i]} : </span>
+                      {title(r)}
+                    </Link>
+                    {r === best && <span className="w-fit rounded-full border border-accent/50 px-1.5 text-[10px] text-accent">pour toi</span>}
+                    <span className="flex items-start justify-center rounded-t-md pt-1 text-sm font-semibold tabular-nums text-fg" style={{ height: h[i], background: `color-mix(in srgb, ${colorOf(th.slug)} ${i === 0 ? 60 : 35}%, #101216)` }} aria-hidden="true">
+                      {i + 1}
+                    </span>
+                  </li>
+                ))}
               </ol>
             </section>
           );
@@ -281,23 +280,28 @@ export function ClassementView({ rows, dossiers, scope, base }: ViewProps) {
   const ds = dossiersOf(rows, dossiers);
   if (ds.length < 2) return <Empty>Pas assez d&apos;affaires {scope}.</Empty>;
   // Poids cumulé de chaque affaire à la fin de chaque jour ; classement des 8 plus lourdes à la fin
-  const cum = ds.map((d) => ({ d, w: days.map((day) => d.items.filter((i) => dayOf(t(i)) <= day).reduce((s, i) => s + i.weight, 0)) }));
-  const top = [...cum].sort((a, b) => b.w[days.length - 1] - a.w[days.length - 1]).slice(0, 8);
+  // Poids sans fraîcheur (heft) pour ne pas favoriser le dernier jour ; rang parmi toutes les affaires, chaque jour
+  const cum = ds.map((d) => ({ d, w: days.map((day) => d.items.filter((i) => dayOf(t(i)) <= day).reduce((s, i) => s + i.heft, 0)) }));
   const rank = days.map((_, k) => {
-    const order = [...top].filter((c) => c.w[k] > 0).sort((a, b) => b.w[k] - a.w[k]);
+    const order = cum.filter((c) => c.w[k] > 0).sort((a, b) => b.w[k] - a.w[k]);
     return new Map(order.map((c, i) => [c.d.id, i + 1]));
   });
+  const top = [...cum].filter((c) => c.w[days.length - 1] > 0).sort((a, b) => b.w[days.length - 1] - a.w[days.length - 1]).slice(0, 8);
+  if (!top.length) return <Empty>Pas assez d&apos;affaires {scope}.</Empty>;
+  const ROWS = 10;
   const W = 900;
-  const Hh = 40 + top.length * 40;
+  const Hh = 40 + ROWS * 40;
   const x = (k: number) => 40 + (k / (days.length - 1)) * (W - 300);
   const y = (r: number) => 20 + (r - 1) * 40;
   const leader = top[0];
-  const firstLead = days.findIndex((_, k) => rank[k].get(leader.d.id) === 1);
+  // Début de la série en tête qui court jusqu'au dernier jour
+  let firstLead = days.length - 1;
+  while (firstLead > 0 && rank[firstLead - 1].get(leader.d.id) === 1) firstLead--;
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-base text-body">
         En tête à la fin : <Link href={viewHref(base, "loupe", { dossier: leader.d.id })} className="font-semibold text-fg hover:text-accent">{leader.d.name}</Link>
-        {firstLead >= 0 ? `, première depuis ${dayLabel(days[firstLead])}` : ""}.
+        {firstLead < days.length - 1 ? `, en tête sans interruption depuis ${dayLabel(days[firstLead])}` : ", passée en tête le dernier jour"}.
       </p>
       <div className={`${frame} overflow-x-auto`}>
         <svg viewBox={`0 0 ${W} ${Hh}`} className="block h-auto w-full min-w-[640px] font-sans" aria-hidden="true">
@@ -307,7 +311,7 @@ export function ClassementView({ rows, dossiers, scope, base }: ViewProps) {
             </text>
           ))}
           {top.map((c) => {
-            const pts = days.map((_, k) => [k, rank[k].get(c.d.id)] as const).filter((p): p is readonly [number, number] => p[1] != null);
+            const pts = days.map((_, k) => [k, rank[k].get(c.d.id)] as const).filter((p): p is readonly [number, number] => p[1] != null && p[1] <= ROWS);
             const col = colorOf(c.d.category);
             const last = pts[pts.length - 1];
             return (
@@ -339,7 +343,7 @@ export function ClassementView({ rows, dossiers, scope, base }: ViewProps) {
           </li>
         ))}
       </ol>
-      <p className="m-0 text-xs text-subtle">Classement par poids cumulé (ampleur et reprises) à la fin de chaque jour, parmi les 8 affaires les plus lourdes {scope}.</p>
+      <p className="m-0 text-xs text-subtle">Rang parmi toutes les affaires {scope}, par poids cumulé (ampleur et reprises, selon les poids actuels) à la fin de chaque jour. Le graphique montre les 8 premières à la fin et les 10 premiers rangs ; la liste donne tous leurs rangs.</p>
     </div>
   );
 }
@@ -365,9 +369,9 @@ export function LabosView({ rows, scope, base }: ViewProps) {
                 <span className="font-serif text-base font-semibold text-fg">{l.name}</span>
                 <span className="text-xs tabular-nums text-subtle">{l.hits.length}</span>
               </span>
-              <span className="flex h-12 items-end gap-0.5" aria-hidden="true">
+              <span className="flex h-12 items-end gap-0.5 border-b border-line" aria-hidden="true">
                 {l.per.map((v, k) => (
-                  <span key={k} className="flex-1 rounded-t-sm bg-accent/70" style={{ height: `${v ? Math.max(8, (v / max) * 100) : 2}%`, opacity: v ? 1 : 0.25 }} />
+                  <span key={k} className="flex-1 rounded-t-sm bg-accent/70" style={{ height: `${(v / max) * 100}%` }} />
                 ))}
               </span>
               <span className="sr-only">{l.per.map((v, k) => `${dayLabel(days[k])} : ${v}`).join(", ")}</span>
@@ -394,7 +398,7 @@ export function PalmaresView({ rows, dossiers, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Les news les plus lourdes {scope} (ampleur et reprises), en ne gardant que la meilleure de chaque affaire : {plural(list.length, "sujet")} différents pour {plural(rows.length, "news")}.
+        Les news les plus lourdes {scope} (ampleur et reprises), en ne gardant que la meilleure de chaque dossier ; une news hors dossier compte seule. {plural(list.length, "sujet")} différents pour {plural(rows.length, "news")}{list.length > 30 ? ", 30 affichés" : ""}.
       </p>
       <ol className="m-0 flex list-none flex-col p-0">
         {list.slice(0, 30).map((r, i) => (
@@ -422,7 +426,7 @@ const FILTERS: { key: string; label: string; test: (r: ViewRow) => boolean }[] =
   { key: "notables", label: "Majeures et notables", test: (r) => r.m !== "mineure" },
   { key: "pour-toi", label: "Pour toi", test: forMe },
   { key: "reprises", label: "3 rédactions ou plus", test: (r) => r.editors >= 3 },
-  { key: "dossier", label: "Dans une affaire suivie", test: (r) => r.dossier_id != null },
+  { key: "dossier", label: "Dans un dossier", test: (r) => r.dossier_id != null },
   { key: "x", label: "Vue sur X", test: (r) => (r.x_count ?? 0) > 0 },
   { key: "suivis", label: "Sujets suivis", test: (r) => r.followed },
 ];
@@ -440,7 +444,7 @@ export function FiltresView({ rows, scope, params, base }: ViewProps) {
           const next = isOn ? active.filter((a) => a !== f) : [...active, f];
           const count = rows.filter((r) => next.every((n) => n.test(r))).length;
           return (
-            <Link key={f.key} href={hrefWith(next.map((n) => n.key))} aria-pressed={isOn} className={chip(isOn)}>
+            <Link key={f.key} href={hrefWith(next.map((n) => n.key))} aria-label={`${isOn ? "Retirer" : "Ajouter"} ${f.label} : ${count} news`} aria-current={isOn ? "true" : undefined} className={chip(isOn)}>
               {f.label}
               <span className={`tabular-nums ${count === 0 ? "text-rose-300" : "text-subtle"}`}>{count}</span>
             </Link>
@@ -450,7 +454,7 @@ export function FiltresView({ rows, scope, params, base }: ViewProps) {
       <section className="flex flex-col">
         <TierTitle note={active.length ? active.map((a) => a.label).join(" + ") : "aucun filtre"}>{plural(kept.length, "news")}</TierTitle>
         {!kept.length ? (
-          <p className="m-0 py-3 text-sm text-muted">Plus rien avec ces filtres : retire-en un.</p>
+          <p className="m-0 py-3 text-sm text-muted">{active.length ? "Plus rien avec ces filtres : retire-en un." : `Aucune news ${scope}.`}</p>
         ) : (
           <ul className="m-0 flex list-none flex-col p-0">
             {[...kept]
@@ -474,7 +478,7 @@ export function FiltresView({ rows, scope, params, base }: ViewProps) {
 // 10. Tri à étages : des critères dans l'ordre choisi ; on voit où le suivant départage
 const CRITERIA = {
   a: { label: "Ampleur", value: (r: ViewRow) => RANK[r.m], show: (r: ViewRow) => r.m },
-  p: { label: "Pertinence", value: (r: ViewRow) => Math.round((r.relevance ?? 0) / 10), show: (r: ViewRow) => `pert. ${r.relevance ?? "—"}` },
+  p: { label: "Pertinence", value: (r: ViewRow) => (r.relevance == null ? -1 : Math.round(r.relevance / 10)), show: (r: ViewRow) => `pert. ${r.relevance ?? "—"}` },
   e: { label: "Reprises", value: (r: ViewRow) => r.editors, show: (r: ViewRow) => `${r.editors} réd.` },
   r: { label: "Récence", value: (r: ViewRow) => Math.floor(t(r) / H), show: (r: ViewRow) => at(r.first_at) },
 } as const;
@@ -514,13 +518,16 @@ export function EtagesView({ rows, scope, params, base }: ViewProps) {
           </li>
         ))}
       </ol>
-      <p className="m-0 text-sm text-muted">La flèche fait passer un critère avant le précédent. Pertinence comptée par dizaines, récence par heure. À droite : le critère qui a départagé la news de celle du dessus.</p>
+      <p className="m-0 text-sm text-muted">La flèche fait passer un critère avant le précédent. Pertinence arrondie à la dizaine (non notée en dernier), récence groupée par heure. En ambre, à droite : la valeur qui a départagé la news de celle du dessus (à égalité complète, la plus récemment créée passe devant).</p>
       <ol className="m-0 flex list-none flex-col p-0">
         {sorted.slice(0, 30).map((r, i) => (
-          <li key={r.id} className={`border-b border-line last:border-b-0 ${decidedBy[i] && decidedBy[i] !== order[0] ? "" : "border-t-line-strong"}`}>
+          <li key={r.id} className="border-b border-line last:border-b-0">
             <Link href={loupe(base, r.id)} className={rowLink}>
-              <span>{title(r)}</span>
-              <span className="shrink-0 text-right text-xs tabular-nums text-subtle">
+              <span>
+                {title(r)}
+                {decidedBy[i] && <span className="sr-only"> (départagée par {CRITERIA[decidedBy[i]!].label})</span>}
+              </span>
+              <span className="max-w-[45%] text-right text-xs tabular-nums text-subtle">
                 {order.map((k) => (
                   <span key={k} className={k === decidedBy[i] ? "text-accent" : ""}>
                     {k === "a" ? "" : " · "}
@@ -566,7 +573,7 @@ export function QuotasView({ rows, cats, scope, params, base }: ViewProps) {
             </TierTitle>
             <ul className="m-0 flex list-none flex-col p-0">
               {[...th.rows]
-                .sort((a, b) => (b.relevance ?? 0) - (a.relevance ?? 0) || byPriority(a, b))
+                .sort((a, b) => (b.relevance ?? -1) - (a.relevance ?? -1) || byPriority(a, b))
                 .slice(0, places(th.slug))
                 .map((r) => (
                   <li key={r.id} className="border-b border-line last:border-b-0">
@@ -603,11 +610,12 @@ export function SeuilView({ rows, scope, params, base }: ViewProps) {
         ))}
       </nav>
       <p className="m-0 text-base text-body">
-        À {seuil}, tu gardes {plural(inside.length, "news")} sur {scored.length} {scope}. 58 est le seuil de « Pour toi » sur le site.
+        À {seuil}, tu gardes {plural(inside.length, "news")} sur {scored.length} notées {scope}
+        {rows.length > scored.length ? ` (${rows.length - scored.length} sans note)` : ""}. Sur le site, « Pour toi » prend les notes de 58 et plus, plus tes « Intéressant ».
       </p>
       <div className="grid gap-6 md:grid-cols-2">
         <section className="flex flex-col">
-          <TierTitle note={`juste au-dessus de ${seuil}`}>Derniers admis</TierTitle>
+          <TierTitle note={`au seuil de ${seuil} ou juste au-dessus`}>Derniers admis</TierTitle>
           <ul className="m-0 flex list-none flex-col p-0">
             {inside.slice(-6).reverse().map((r) => (
               <li key={r.id} className="border-b border-line last:border-b-0">
@@ -643,10 +651,10 @@ export function SeuilView({ rows, scope, params, base }: ViewProps) {
 const SORTS = {
   heure: { label: "Heure", by: (a: ViewRow, b: ViewRow) => t(b) - t(a) },
   red: { label: "Rédactions", by: (a: ViewRow, b: ViewRow) => b.editors - a.editors || t(b) - t(a) },
-  x: { label: "Vues X", by: (a: ViewRow, b: ViewRow) => (b.x_views ?? 0) - (a.x_views ?? 0) || t(b) - t(a) },
+  x: { label: "Vues X", by: (a: ViewRow, b: ViewRow) => (b.x_views ?? -1) - (a.x_views ?? -1) || t(b) - t(a) },
   pert: { label: "Pertinence", by: (a: ViewRow, b: ViewRow) => (b.relevance ?? -1) - (a.relevance ?? -1) || t(b) - t(a) },
 } as const;
-const compact = (n: number | null) => (!n ? "—" : n >= 1e6 ? `${fmt(n / 1e6)} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : String(n));
+const compact = (n: number | null) => (n == null ? "—" : n === 0 ? "0" : n >= 1e6 ? `${fmt(n / 1e6)} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : String(n));
 export function TerminalView({ rows, scope, params, base }: ViewProps) {
   if (!rows.length) return <Empty>Aucune news {scope}.</Empty>;
   const key = (params.tri && Object.hasOwn(SORTS, params.tri) ? params.tri : "heure") as keyof typeof SORTS;
@@ -663,7 +671,7 @@ export function TerminalView({ rows, scope, params, base }: ViewProps) {
       <p className="m-0 text-sm text-muted">
         {rows.length > 200 ? `Les 200 premières sur ${rows.length}` : plural(rows.length, "news")} {scope}. Toucher un en-tête trie la colonne.
       </p>
-      <div className="relative w-full overflow-x-auto rounded-xl border border-line bg-[#0c0e12]">
+      <div className="relative w-full overflow-x-auto rounded-xl border border-line bg-[#0c0e12] focus-visible:outline-2 focus-visible:outline-accent" tabIndex={0} role="region" aria-label="Tableau des news">
         <table className="w-full min-w-[720px] font-mono text-xs">
           <thead className="border-b border-line text-left">
             <tr>
@@ -718,7 +726,7 @@ export function IndexView({ rows, scope, base }: ViewProps) {
   const letters = [...new Set(entries.map(([w]) => w[0].toLocaleUpperCase("fr").normalize("NFD")[0]))];
   return (
     <div className="flex flex-col gap-5">
-      <p className="m-0 text-sm text-muted">Les noms propres qui reviennent dans au moins deux titres {scope}, comme l&apos;index d&apos;un livre : le nombre de news et les jours où ils apparaissent.</p>
+      <p className="m-0 text-sm text-muted">Les mots à majuscule qui reviennent dans au moins deux titres {scope} (repérage automatique : un nom composé peut être coupé), comme l&apos;index d&apos;un livre. Toucher un nom ouvre sa news la plus importante.</p>
       <nav aria-label="Lettres" className="flex flex-wrap gap-1">
         {letters.map((L) => (
           <a key={L} href={`#idx-${L}`} className="inline-flex size-9 items-center justify-center rounded-md border border-line text-sm text-body hover:border-accent/50 hover:text-fg">
@@ -765,8 +773,8 @@ export async function EntonnoirView({ supabase, rows, scope, base }: ViewProps) 
   const [art, clu, scored] = await Promise.all([supabase.from("articles").select("id", { count: "exact", head: true }).gte("first_seen_at", since), news(), news().not("scored_at", "is", null)]);
   const failed = art.error || clu.error || scored.error;
   if (failed) return <Empty>Les compteurs n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
+  const collected = art.count ?? 0;
   const steps = [
-    { label: "Articles collectés", n: art.count ?? 0, note: "toutes sources, posts X compris" },
     { label: "News (articles regroupés)", n: clu.count ?? 0, note: "un même fait repris par plusieurs sources compte une fois" },
     { label: "Notées par l'IA", n: scored.count ?? 0, note: "résumé, pertinence, ampleur" },
     { label: "Gardées", n: rows.length, note: "sans les promos, vides et « pas pour moi »" },
@@ -777,14 +785,15 @@ export async function EntonnoirView({ supabase, rows, scope, base }: ViewProps) 
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
-        Ce qui reste à chaque étape {scope}{base.theme ? " (la première étape compte tous les thèmes : un article n'a pas encore de thème)" : ""}.
+        Ce qui reste à chaque étape, parmi les news apparues {scope}. En amont, {collected.toLocaleString("fr-FR")} articles collectés sur la même durée, tous thèmes et posts X compris (un même fait repris par plusieurs sources ne fait qu&apos;une news).
       </p>
       <ol className="m-0 flex list-none flex-col items-center gap-1.5 p-0">
         {steps.map((s, i) => (
           <li key={s.label} className="flex w-full flex-col items-center gap-0.5">
-            <span className="flex min-h-12 items-center justify-center rounded-lg px-3 text-center text-sm text-fg" style={{ width: `${Math.max(28, (s.n / max) * 100)}%`, background: `color-mix(in srgb, #f0bc70 ${18 + i * 12}%, #101216)` }}>
-              <span className="font-semibold tabular-nums">{s.n.toLocaleString("fr-FR")}</span>&nbsp;{s.label.toLowerCase()}
+            <span className="text-sm text-fg">
+              <span className="font-semibold tabular-nums">{s.n.toLocaleString("fr-FR")}</span> {s.label.toLowerCase()}
             </span>
+            <span className="h-3 rounded-full" style={{ width: `${(s.n / max) * 100}%`, minWidth: s.n ? 4 : 0, background: `color-mix(in srgb, #f0bc70 ${30 + i * 12}%, #101216)` }} aria-hidden="true" />
             <span className="text-xs text-subtle">
               {s.note}
               {i > 0 && steps[i - 1].n > 0 ? ` · ${Math.round((s.n / steps[i - 1].n) * 100)} % de l'étape d'avant` : ""}
