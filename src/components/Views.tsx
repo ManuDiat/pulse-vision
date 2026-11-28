@@ -9,7 +9,7 @@ import { BubbleLegend, BubbleMap, colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
 import { toBubbles, RANK } from "@/lib/bubbles";
 import { byPriority, loadFull } from "@/lib/tiers";
-import type { ViewRow } from "@/lib/viewdata";
+import { viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
 
 type Cat = { slug: string; name: string };
 export type ViewProps = {
@@ -18,11 +18,15 @@ export type ViewProps = {
   dossiers: Map<number, string>;
   cats: Cat[];
   scope: string;
-  params: Record<string, string | undefined>;
+  /** Paramètres d'URL déjà validés par la page */
+  params: { news?: string; dossier?: string; min?: string; tiroir?: string };
+  /** Période et thème courants, à garder dans les liens */
+  base: ViewBase;
 };
 
 const link = "text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent";
-const loupeHref = (id: number) => `/vues?v=loupe&news=${id}`;
+/** Lien vers la loupe d'une news, sur la même période et le même thème */
+const loupeOf = (base: ViewBase) => (id: number) => viewHref(base, "loupe", { news: id });
 const Empty = ({ children }: { children: React.ReactNode }) => (
   <p className="m-0 rounded-xl border border-dashed border-line-strong px-6 py-10 text-center text-muted">{children}</p>
 );
@@ -42,8 +46,8 @@ function NewsLink({ c, className = "" }: { c: Cluster; className?: string }) {
 }
 
 // 1. La carte en ronds
-export function CarteView({ rows, dossiers, cats, scope }: ViewProps) {
-  const bubbles = toBubbles(rows, dossiers, null, 22, loupeHref);
+export function CarteView({ rows, dossiers, cats, scope, base }: ViewProps) {
+  const bubbles = toBubbles(rows, dossiers, null, 22, loupeOf(base));
   if (!bubbles.length) return <Empty>Aucune news notée {scope}.</Empty>;
   return (
     <div className="flex flex-col gap-3">
@@ -62,7 +66,7 @@ export function CarteView({ rows, dossiers, cats, scope }: ViewProps) {
 }
 
 // 2. Quartiers : une petite carte par thème
-export function QuartiersView({ rows, dossiers, cats, scope }: ViewProps) {
+export function QuartiersView({ rows, dossiers, cats, scope, base }: ViewProps) {
   const zones = cats.map((c) => ({ c, rows: rows.filter((r) => r.category === c.slug) })).filter((z) => z.rows.length);
   if (!zones.length) return <Empty>Aucune news notée {scope}.</Empty>;
   return (
@@ -77,8 +81,8 @@ export function QuartiersView({ rows, dossiers, cats, scope }: ViewProps) {
               {zr.length} news · {zr.filter((r) => r.m === "majeure").length} majeure{zr.filter((r) => r.m === "majeure").length > 1 ? "s" : ""}
             </span>
           </div>
-          <BubbleMap bubbles={toBubbles(zr, dossiers, null, 7, loupeHref)} width={460} height={360} label={`Affaires en ${c.name}`} />
-          <Link href={`/fil?cat=${encodeURIComponent(c.slug)}&periode=72h`} className={`w-fit text-sm ${link}`}>
+          <BubbleMap bubbles={toBubbles(zr, dossiers, null, 7, loupeOf(base))} width={460} height={360} label={`Affaires en ${c.name}`} />
+          <Link href={`/fil?${new URLSearchParams({ cat: c.slug, periode: base.periode === undefined ? "24h" : "72h" })}`} className={`w-fit text-sm ${link}`}>
             Le thème dans le fil
           </Link>
         </section>
@@ -87,45 +91,47 @@ export function QuartiersView({ rows, dossiers, cats, scope }: ViewProps) {
   );
 }
 
-// 3. La loupe : un dossier (ou une news seule) et ses épisodes dans l'ordre
-export async function LoupeView({ supabase, rows, dossiers, params }: ViewProps) {
-  const newsId = Number.parseInt(params.news ?? "", 10);
-  let dossierId = Number.parseInt(params.dossier ?? "", 10);
-  if (!Number.isFinite(dossierId) && Number.isFinite(newsId)) {
-    const { data } = await supabase.from("clusters").select("dossier_id").eq("id", newsId).maybeSingle();
-    dossierId = (data as { dossier_id: number | null } | null)?.dossier_id ?? Number.NaN;
-  }
-  // Choix d'un dossier : ceux de la période, les plus lourds d'abord
+// 3. La loupe : un dossier (ou une news seule) et ses épisodes de la période, dans l'ordre
+export async function LoupeView({ supabase, rows, dossiers, params, base, scope }: ViewProps) {
+  // On ne montre que des news de la période déjà chargée : un identifiant hors période ne déclenche aucune lecture
+  const byId = new Map(rows.map((r) => [r.id, r]));
   const groups = new Map<number, ViewRow[]>();
-  for (const r of rows) if (r.dossier_id != null) groups.set(r.dossier_id, [...(groups.get(r.dossier_id) ?? []), r]);
+  for (const r of rows) {
+    if (r.dossier_id == null) continue;
+    const g = groups.get(r.dossier_id);
+    if (g) g.push(r);
+    else groups.set(r.dossier_id, [r]);
+  }
+  const nameOf = (id: number, items: ViewRow[]) => dossiers.get(id) ?? items.find((i) => i.title_fr)?.title_fr ?? "Sans titre";
   const picker = [...groups.entries()]
-    .map(([id, items]) => ({ id, name: dossiers.get(id) ?? items[0].title_fr ?? "Sans titre", n: items.length, w: Math.max(...items.map((i) => i.weight)) }))
+    .map(([id, items]) => {
+      let w = 0;
+      for (const i of items) w = Math.max(w, i.weight);
+      return { id, name: nameOf(id, items), n: items.length, w };
+    })
     .sort((a, b) => b.w + b.n * 0.3 - (a.w + a.n * 0.3));
 
-  let title = "";
-  let episodes: Cluster[] = [];
-  if (Number.isFinite(dossierId)) {
-    const [{ data: d }, { data: eps }] = await Promise.all([
-      supabase.from("dossiers").select("title_fr").eq("id", dossierId).maybeSingle(),
-      supabase.from("clusters").select("id").eq("dossier_id", dossierId).order("first_at", { ascending: true }).limit(60),
-    ]);
-    title = (d as { title_fr: string } | null)?.title_fr ?? "";
-    const ids = ((eps ?? []) as { id: number }[]).map((e) => e.id);
-    const { byId } = await loadFull(supabase, ids);
-    episodes = ids.map((id) => byId.get(id)).filter((c): c is Cluster => !!c);
-  } else if (Number.isFinite(newsId)) {
-    const { byId } = await loadFull(supabase, [newsId]);
-    episodes = [...byId.values()];
-    title = episodes[0]?.title_fr ?? "";
-  }
+  const news = params.news ? byId.get(Number(params.news)) : undefined;
+  const dossierId = params.dossier ? Number(params.dossier) : news?.dossier_id ?? null;
+  const members = dossierId != null ? groups.get(dossierId) : undefined;
+  const chosen = members ?? (news ? [news] : []);
+  const asked = !!(params.news || params.dossier);
+  const ordered = [...chosen].sort((a, b) => Date.parse(a.first_at) - Date.parse(b.first_at)).slice(0, 60);
+  const { byId: full } = await loadFull(
+    supabase,
+    ordered.map((r) => r.id),
+  );
+  const episodes = ordered.map((r) => full.get(r.id)).filter((c): c is Cluster => !!c);
+  const title = members && dossierId != null ? nameOf(dossierId, members) : episodes[0]?.title_fr ?? "";
   const mag = new Map(rows.map((r) => [r.id, r.m]));
 
   return (
     <div className="flex flex-col gap-8">
+      {asked && episodes.length === 0 && <Empty>Cette affaire n&apos;a pas de news {scope}. Choisis une période plus longue ou un dossier ci-dessous.</Empty>}
       {episodes.length > 0 && (
         <section className="flex flex-col gap-4 rounded-xl border border-line bg-card p-5 md:p-7">
           <p className="m-0 text-xs font-semibold uppercase tracking-widest text-accent">
-            {Number.isFinite(dossierId) ? `Dossier · ${episodes.length} épisode${episodes.length > 1 ? "s" : ""}` : "News seule, sans dossier pour l'instant"}
+            {members ? `Dossier · ${episodes.length} épisode${episodes.length > 1 ? "s" : ""} ${scope}` : "News seule, sans dossier pour l'instant"}
           </p>
           <h2 className="m-0 font-serif text-2xl/8 font-bold md:text-3xl/9">{title}</h2>
           <ol className="m-0 flex list-none flex-col gap-0 border-l border-line-strong p-0 pl-5">
@@ -149,12 +155,12 @@ export async function LoupeView({ supabase, rows, dossiers, params }: ViewProps)
       <section className="flex flex-col">
         <TierTitle note="les plus lourds d'abord">Dossiers de la période</TierTitle>
         {picker.length === 0 ? (
-          <p className="m-0 py-3 text-sm text-muted">Aucun dossier encore : la notation les forme à chaque passage horaire.</p>
+          <p className="m-0 py-3 text-sm text-muted">Aucun dossier {scope} : la notation les forme à chaque passage horaire.</p>
         ) : (
           <ul className="m-0 flex list-none flex-col p-0">
             {picker.map((d) => (
               <li key={d.id} className="border-b border-line last:border-b-0">
-                <Link href={`/vues?v=loupe&dossier=${d.id}`} className="flex min-h-11 items-baseline justify-between gap-3 py-2 text-body hover:text-fg">
+                <Link href={viewHref(base, "loupe", { dossier: d.id })} aria-current={d.id === dossierId ? "page" : undefined} className="flex min-h-11 items-baseline justify-between gap-3 py-2 text-body hover:text-fg">
                   <span className={d.id === dossierId ? "font-semibold text-accent" : ""}>{d.name}</span>
                   <span className="shrink-0 text-xs text-subtle">{d.n} news</span>
                 </Link>
@@ -168,7 +174,15 @@ export async function LoupeView({ supabase, rows, dossiers, params }: ViewProps)
 }
 
 // 4. Matrice ampleur × pertinence
-export function MatriceView({ rows, cats, scope }: ViewProps) {
+const QUADRANTS = [
+  ["absolument", "À lire absolument", (w: number, rel: number) => w >= 3.25 && rel >= 60],
+  ["pour-toi", "Pour toi", (w: number, rel: number) => w < 3.25 && rel >= 60],
+  ["le-monde", "Le monde en parle", (w: number, rel: number) => w >= 3.25 && rel < 60],
+  ["bruit", "Bruit de fond", (w: number, rel: number) => w < 3.25 && rel < 60],
+] as const;
+
+export function MatriceView({ rows, cats, scope, base }: ViewProps) {
+  const loupeHref = loupeOf(base);
   const pts = rows.filter((r) => r.relevance != null);
   if (!pts.length) return <Empty>Aucune news notée {scope}.</Empty>;
   const W = 980;
@@ -181,7 +195,7 @@ export function MatriceView({ rows, cats, scope }: ViewProps) {
   return (
     <div className="flex flex-col gap-3">
       <div className={frame}>
-        <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full font-sans" role="group" aria-label={`Matrice ampleur et pertinence ${scope}`}>
+        <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full font-sans" aria-hidden="true">
           <line x1={x(3.25)} y1={pad} x2={x(3.25)} y2={H - pad} stroke="#343c49" strokeDasharray="4 4" />
           <line x1={pad} y1={y(60)} x2={W - pad} y2={y(60)} stroke="#343c49" strokeDasharray="4 4" />
           {[
@@ -205,12 +219,12 @@ export function MatriceView({ rows, cats, scope }: ViewProps) {
             const cx = x(r.weight) + ((r.id % 7) - 3) * 2;
             const cy = y(r.relevance ?? 0);
             return (
-              <a key={r.id} href={loupeHref(r.id)}>
+              <a key={r.id} href={loupeHref(r.id)} tabIndex={-1}>
                 <circle cx={cx} cy={cy} r={4 + Math.min(r.editors, 10) * 0.9} fill={c} fillOpacity={labelled.has(r.id) ? 0.55 : 0.25} stroke={c}>
                   <title>{r.title_fr}</title>
                 </circle>
                 {labelled.has(r.id) && (
-                  <text x={cx + 9} y={cy + 4} fontSize={11.5} fill="#d9dce3" paintOrder="stroke" stroke="#0c0e12" strokeWidth={4} strokeLinejoin="round">
+                  <text x={cx > W * 0.62 ? cx - 9 : cx + 9} y={cy + 4} textAnchor={cx > W * 0.62 ? "end" : "start"} fontSize={11.5} fill="#d9dce3" paintOrder="stroke" stroke="#0c0e12" strokeWidth={4} strokeLinejoin="round">
                     {(r.title_fr ?? "").length > 46 ? `${(r.title_fr ?? "").slice(0, 45)}…` : r.title_fr}
                   </text>
                 )}
@@ -220,6 +234,30 @@ export function MatriceView({ rows, cats, scope }: ViewProps) {
         </svg>
       </div>
       <BubbleLegend categories={cats} />
+      {/* Les points ne sont pas atteignables au clavier (des centaines d'arrêts) : la même lecture en listes, par quart */}
+      <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
+        {QUADRANTS.map(([key, name, test]) => {
+          const inQ = pts.filter((r) => test(r.weight, r.relevance ?? 0)).sort(byPriority);
+          return (
+            <section key={key} aria-labelledby={`q-${key}`} className="flex flex-col">
+              <TierTitle note={`${inQ.length} news`}>
+                <span id={`q-${key}`}>{name}</span>
+              </TierTitle>
+              <ul className="m-0 flex list-none flex-col p-0">
+                {inQ.slice(0, 6).map((r) => (
+                  <li key={r.id} className="border-b border-line last:border-b-0">
+                    <Link href={loupeHref(r.id)} className="flex min-h-11 items-baseline justify-between gap-3 py-2 text-sm text-body hover:text-fg">
+                      <span>{r.title_fr ?? "Sans titre"}</span>
+                      <span className="shrink-0 text-xs tabular-nums text-subtle">pert. {r.relevance}</span>
+                    </Link>
+                  </li>
+                ))}
+                {inQ.length === 0 && <li className="py-2 text-sm text-subtle">Rien ici {scope}.</li>}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -233,7 +271,9 @@ export async function MurView({ supabase, rows, scope }: ViewProps) {
     top.map((r) => r.id),
   );
   const get = (r: ViewRow) => byId.get(r.id);
-  const [lead, ...rest] = top;
+  const loaded = top.filter((r) => byId.has(r.id));
+  if (!loaded.length) return <Empty>Impossible de charger les news {scope}. Recharge la page dans un instant.</Empty>;
+  const [lead, ...rest] = loaded;
   const L = get(lead);
   const columns = rest.slice(0, 6);
   const briefs = rest.slice(6);
@@ -289,58 +329,64 @@ export async function MurView({ supabase, rows, scope }: ViewProps) {
   );
 }
 
-// 6. Le pupitre : des compteurs qui ouvrent leur liste
-export function PupitreView({ rows, dossiers, scope, params }: ViewProps) {
-  const periode = params.periode ?? "24h";
-  const fil = periode === "7j" || periode === "72h" ? "72h" : "24h";
-  const majeures = rows.filter((r) => r.m === "majeure");
-  const notables = rows.filter((r) => r.m === "notable");
-  const pourToi = rows.filter((r) => (r.relevance ?? 0) >= 68 || r.verdict === 1);
-  const suivis = rows.filter((r) => r.followed);
-  const dossierIds = new Set(rows.map((r) => r.dossier_id).filter((d) => d != null));
-  const xBuzz = rows.filter((r) => (r.x_views ?? 0) >= 50_000);
-  const tiles: [string, number, string, string][] = [
-    ["Majeures", majeures.length, "les faits qui changent quelque chose", `/?periode=${periode === "72h" ? "7j" : periode}#une`],
-    ["Pour toi", pourToi.length, "dans tes goûts ou tes « Intéressant »", `/fil?periode=${fil}&tri=pourmoi`],
-    ["Dossiers actifs", dossierIds.size, "affaires suivies sur plusieurs jours", "/vues?v=loupe"],
-    ["Notables", notables.length, "à connaître sans urgence", `/fil?periode=${fil}`],
-    ["Sujets suivis", suivis.length, "news qui touchent tes sujets", "/reglages?onglet=sujets"],
-    ["Très vues sur X", xBuzz.length, "plus de 50 000 vues", "/vues?v=bruit"],
+// 6. Le pupitre : des compteurs ; chacun ouvre, juste en dessous, la liste exacte qu'il compte
+export function PupitreView({ rows, dossiers, scope, params, base }: ViewProps) {
+  const loupeHref = loupeOf(base);
+  const firstOfDossier = (list: ViewRow[]) => {
+    const seen = new Set<number>();
+    return list.filter((r) => r.dossier_id == null || (!seen.has(r.dossier_id) && !!seen.add(r.dossier_id)));
+  };
+  const drawers = [
+    { key: "majeures", label: "Majeures", note: "les faits qui changent quelque chose", list: rows.filter((r) => r.m === "majeure") },
+    { key: "pour-toi", label: "Pour toi", note: "dans tes goûts ou tes « Intéressant »", list: rows.filter((r) => (r.relevance ?? 0) >= 58 || r.verdict === 1) },
+    { key: "dossiers", label: "Dossiers actifs", note: "une news par affaire, la plus importante", list: firstOfDossier([...rows].sort(byImportance).filter((r) => r.dossier_id != null)) },
+    { key: "notables", label: "Notables", note: "à connaître sans urgence", list: rows.filter((r) => r.m === "notable") },
+    { key: "suivis", label: "Sujets suivis", note: "news qui touchent tes sujets", list: rows.filter((r) => r.followed) },
+    { key: "x", label: "Très vues sur X", note: "plus de 50 000 vues", list: rows.filter((r) => (r.x_views ?? 0) >= 50_000) },
   ];
+  const open = drawers.find((d) => d.key === params.tiroir) ?? drawers[0];
+  const list = [...open.list].sort(byPriority);
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        {tiles.map(([label, n, note, href]) => (
-          <Link key={label} href={href} className="flex flex-col gap-1 rounded-xl border border-line bg-card p-4 transition-colors hover:border-accent/50">
-            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">{label}</span>
-            <span className="font-serif text-4xl font-bold tabular-nums text-fg">{n}</span>
-            <span className="text-xs text-muted">{note}</span>
+      <nav aria-label="Tiroirs" className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        {drawers.map((d) => (
+          <Link
+            key={d.key}
+            href={viewHref(base, "pupitre", { tiroir: d.key === "majeures" ? undefined : d.key })}
+            aria-current={d === open ? "true" : undefined}
+            className={`flex flex-col gap-1 rounded-xl border bg-card p-4 transition-colors hover:border-accent/50 ${d === open ? "border-accent/60" : "border-line"}`}
+          >
+            <span className="text-xs font-semibold uppercase tracking-wider text-subtle">{d.label}</span>
+            <span className="font-serif text-4xl font-bold tabular-nums text-fg">{d.list.length}</span>
+            <span className="text-xs text-muted">{d.note}</span>
           </Link>
         ))}
-      </div>
+      </nav>
       <section className="flex flex-col">
-        <TierTitle note={scope}>Les majeures</TierTitle>
-        {majeures.length === 0 ? (
-          <p className="m-0 py-3 text-sm text-muted">Aucune news majeure {scope}.</p>
+        <TierTitle note={scope}>{open.label}</TierTitle>
+        {list.length === 0 ? (
+          <p className="m-0 py-3 text-sm text-muted">Rien dans ce tiroir {scope}.</p>
         ) : (
           <ul className="m-0 flex list-none flex-col p-0">
-            {majeures.sort(byPriority).map((r) => (
+            {list.slice(0, 40).map((r) => (
               <li key={r.id} className="border-b border-line last:border-b-0">
                 <Link href={loupeHref(r.id)} className="flex min-h-11 items-baseline justify-between gap-3 py-2 text-body hover:text-fg">
-                  <span>{r.title_fr}</span>
+                  <span>{r.title_fr ?? "Sans titre"}</span>
                   <span className="shrink-0 text-xs text-subtle">{r.dossier_id != null ? dossiers.get(r.dossier_id) ?? "dossier" : `${r.editors} réd.`}</span>
                 </Link>
               </li>
             ))}
           </ul>
         )}
+        {list.length > 40 && <p className="m-0 pt-2 text-sm text-subtle">Les 40 plus prioritaires sur {list.length}.</p>}
       </section>
     </div>
   );
 }
 
 // 7. Flash 30 secondes : une carte par affaire, à faire défiler
-export async function FlashView({ supabase, rows, dossiers, scope }: ViewProps) {
+export async function FlashView({ supabase, rows, dossiers, scope, base }: ViewProps) {
+  const loupeHref = loupeOf(base);
   // Une seule news par dossier : la plus importante
   const seen = new Set<number>();
   const picks: ViewRow[] = [];
@@ -357,6 +403,7 @@ export async function FlashView({ supabase, rows, dossiers, scope }: ViewProps) 
     supabase,
     picks.map((r) => r.id),
   );
+  if (!picks.some((r) => byId.has(r.id))) return <Empty>Impossible de charger les news {scope}. Recharge la page dans un instant.</Empty>;
   return (
     <div className="flex flex-col gap-3">
       <ol className="-mx-4 m-0 flex list-none snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 md:mx-0 md:px-0">
@@ -378,37 +425,44 @@ export async function FlashView({ supabase, rows, dossiers, scope }: ViewProps) 
                 <NewsLink c={c} />
               </h2>
               {c.why_fr && <p className="m-0 text-[15px]/6 text-body">{c.why_fr}</p>}
-              <span className="mt-auto text-xs text-subtle">
-                {ago(c.published_at ?? c.first_seen_at)} · {c.source_count} source{c.source_count > 1 ? "s" : ""}
+              <span className="mt-auto flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">
+                <span>
+                  {ago(c.published_at ?? c.first_seen_at)} · {c.source_count} source{c.source_count > 1 ? "s" : ""}
+                </span>
+                <Link href={loupeHref(r.id)} className={link}>
+                  L&apos;affaire en entier
+                </Link>
               </span>
             </li>
           );
         })}
       </ol>
-      <p className="m-0 text-sm text-subtle">Fais défiler : une carte par affaire, la plus importante d&apos;abord.</p>
+      <p className="m-0 text-sm text-subtle">Fais défiler (ou passe d&apos;un lien à l&apos;autre au clavier) : une carte par affaire, la plus importante d&apos;abord.</p>
     </div>
   );
 }
 
 // 8. Bruit ou signal : vues sur X face à la reprise par la presse
-export function BruitView({ rows, scope }: ViewProps) {
+export function BruitView({ rows, scope, base }: ViewProps) {
+  const loupeHref = loupeOf(base);
   const pts = rows.filter((r) => (r.x_views ?? 0) > 0).sort((a, b) => (b.x_views ?? 0) - (a.x_views ?? 0)).slice(0, 25);
   if (!pts.length) return <Empty>Aucune news reprise sur X {scope}.</Empty>;
-  const maxLog = Math.log10(Math.max(...pts.map((r) => r.x_views ?? 1)));
+  const maxLog = Math.log1p(Math.max(...pts.map((r) => r.x_views ?? 0)));
+  // On parle de reprise par des rédactions, pas de vérification des faits
   const verdict = (r: ViewRow) =>
-    r.editors >= 3 ? ["Confirmé par la presse", "text-fresh"] : r.editors >= 1 && (r.x_views ?? 0) < 100_000 ? ["Repris", "text-body"] : ["Buzz sans presse", "text-accent"];
+    r.editors >= 3 ? ["Largement repris", "text-fresh"] : r.editors >= 1 ? ["Peu repris", "text-body"] : ["Buzz sans presse", "text-accent"];
   return (
     <div className="flex flex-col gap-2">
       <div className="hidden grid-cols-[1fr_180px_90px_150px] gap-3 text-xs text-subtle md:grid">
         <span>News</span>
         <span>Vues sur X</span>
         <span>Rédactions</span>
-        <span>Lecture</span>
+        <span>Reprise</span>
       </div>
       <ul className="m-0 flex list-none flex-col p-0">
         {pts.map((r) => {
           const [label, tone] = verdict(r);
-          const w = (Math.log10(r.x_views ?? 1) / maxLog) * 100;
+          const w = maxLog > 0 ? (Math.log1p(r.x_views ?? 0) / maxLog) * 100 : 0;
           return (
             <li key={r.id} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 border-b border-line py-2.5 md:grid-cols-[1fr_180px_90px_150px] md:items-center">
               <Link href={loupeHref(r.id)} className="col-span-2 text-[15px] text-body hover:text-fg md:col-span-1">
@@ -431,8 +485,10 @@ export function BruitView({ rows, scope }: ViewProps) {
 }
 
 // 9. Pile de lecture : quoi lire en 10, 20 ou 60 minutes
-const PILES = { "10": 3, "20": 6, "60": 15 } as const;
-export async function PileView({ supabase, rows, scope, params }: ViewProps) {
+/** Temps de lecture estimé par news (résumé et un coup d'œil à l'article) */
+const READ_MIN = 3;
+const PILES = { "10": 3, "20": 6, "60": 20 } as const;
+export async function PileView({ supabase, rows, scope, params, base }: ViewProps) {
   const minutes = (params.min && Object.hasOwn(PILES, params.min) ? params.min : "20") as keyof typeof PILES;
   const seen = new Set<number>();
   const picks: ViewRow[] = [];
@@ -455,11 +511,16 @@ export async function PileView({ supabase, rows, scope, params }: ViewProps) {
     <div className="flex flex-col gap-4">
       <nav aria-label="Temps de lecture" className="flex flex-wrap gap-1.5">
         {Object.keys(PILES).map((m) => (
-          <Link key={m} href={`/vues?v=pile&min=${m}${params.periode ? `&periode=${params.periode}` : ""}`} className={chip(m === minutes)}>
+          <Link key={m} href={viewHref(base, "pile", { min: m === "20" ? undefined : m })} aria-current={m === minutes ? "page" : undefined} className={chip(m === minutes)}>
             {m} minutes
           </Link>
         ))}
       </nav>
+      {picks.length > 0 && (
+        <p className="m-0 text-sm text-muted">
+          {picks.length} lecture{picks.length > 1 ? "s" : ""}, environ {picks.length * READ_MIN} minutes.
+        </p>
+      )}
       {picks.length === 0 ? (
         <Empty>Aucune news notée {scope}.</Empty>
       ) : (
@@ -472,7 +533,9 @@ export async function PileView({ supabase, rows, scope, params }: ViewProps) {
                 <div className="flex min-w-0 flex-col gap-1">
                   <NewsLink c={c} className="font-serif text-lg/7 font-semibold text-fg" />
                   {c.why_fr && <p className="m-0 text-[15px]/6 text-muted">{c.why_fr}</p>}
-                  <span className="text-xs text-subtle">≈ 3 min · pertinence {r.relevance ?? "?"}</span>
+                  <span className="text-xs text-subtle">
+                    ≈ {READ_MIN} min · pertinence {r.relevance ?? "?"}
+                  </span>
                 </div>
               </li>
             ) : null;

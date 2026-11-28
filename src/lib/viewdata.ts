@@ -8,6 +8,16 @@ import { LIGHT_SELECT, chunks, fetchPaged, rankRows, type LightRow, type Ranked 
 export const VIEW_PERIODS = { "24h": ["24 h", 24], "72h": ["3 jours", 72], "7j": ["7 jours", 168] } as const;
 export type ViewPeriod = keyof typeof VIEW_PERIODS;
 
+/** Filtres communs à toutes les vues (déjà validés) */
+export type ViewBase = { periode?: string; theme?: string };
+/** Lien vers une vue en gardant la période et le thème ; les valeurs sont encodées */
+export function viewHref(base: ViewBase, v: string, extra: Record<string, string | number | undefined> = {}): string {
+  const qs = new URLSearchParams();
+  qs.set("v", v);
+  for (const [k, val] of Object.entries({ ...base, ...extra })) if (val !== undefined && val !== "") qs.set(k, String(val));
+  return `/vues?${qs.toString()}`;
+}
+
 export type ViewRow = Ranked & { kind: string | null; x_views: number | null };
 export type ViewData = { rows: ViewRow[]; dossiers: Map<number, string>; error: { message: string } | null };
 
@@ -20,6 +30,8 @@ export async function loadViewData(supabase: SupabaseClient, hours: number, them
       .gte("first_at", since)
       .gt("source_count", 0)
       .eq("x_only", false)
+      .not("scored_at", "is", null)
+      .or("kind.is.null,kind.neq.depot")
       .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
     if (theme) q = q.eq("category", theme);
     return q.order("first_at", { ascending: false }).order("id", { ascending: false }).range(from, to);

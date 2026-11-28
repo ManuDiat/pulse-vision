@@ -3,7 +3,8 @@ import { db } from "@/lib/supabase";
 import { colorOf } from "@/components/BubbleMap";
 import { IconError } from "@/components/Icons";
 import { VIEWS, viewBySlug, type ViewDef } from "@/lib/views";
-import { VIEW_PERIODS, loadViewData, type ViewPeriod } from "@/lib/viewdata";
+import { VIEW_PERIODS, loadViewData, viewHref, type ViewPeriod } from "@/lib/viewdata";
+import { CountOpen } from "./CountOpen";
 import {
   BruitView,
   CarteView,
@@ -50,12 +51,6 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   if (!view || !Component) return <Index />;
 
   const supabase = db();
-  // Compter l'ouverture : un échec ne doit jamais empêcher d'afficher la vue
-  await supabase.rpc("view_usage_hit", { p_view: view.slug }).then(
-    () => undefined,
-    () => undefined,
-  );
-
   const asked = one(p.periode);
   const period: ViewPeriod = asked && Object.hasOwn(VIEW_PERIODS, asked) ? (asked as ViewPeriod) : DEFAULT_PERIOD;
   const [periodLabel, hours] = VIEW_PERIODS[period];
@@ -63,14 +58,12 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const cats = (categories ?? []) as { slug: string; name: string }[];
   const theme = cats.find((c) => c.slug === one(p.theme)) ?? null;
   const { rows, dossiers, error } = await loadViewData(supabase, hours, theme?.slug ?? null);
-  const params = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, one(v)]));
+  // Seuls des paramètres validés arrivent aux vues : identifiants entiers, choix dans une liste fermée
+  const id = (v: string | undefined) => (v && /^\d{1,12}$/.test(v) ? v : undefined);
+  const params = { news: id(one(p.news)), dossier: id(one(p.dossier)), min: one(p.min), tiroir: one(p.tiroir) };
+  const base = { periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug };
   const scope = `${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${theme ? ` en ${theme.name}` : ""}`;
-
-  const href = (change: { periode?: string; theme?: string }) => {
-    const next = { v: view.slug, periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug, ...change };
-    const qs = new URLSearchParams(Object.entries(next).filter(([, v]) => v) as [string, string][]).toString();
-    return `/vues?${qs}`;
-  };
+  const href = (change: { periode?: string; theme?: string }) => viewHref({ ...base, ...change }, view.slug, params);
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8">
@@ -82,35 +75,32 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
         </p>
         <h1 className="m-0 font-serif text-4xl/10 font-bold">{view.name}</h1>
         <p className="m-0 text-base text-muted">{view.question}</p>
-        {view.slug !== "loupe" && (
-          <>
-            <nav aria-label="Période" className="flex flex-wrap gap-1.5">
-              {(Object.keys(VIEW_PERIODS) as ViewPeriod[]).map((k) => (
-                <Link key={k} href={href({ periode: k === DEFAULT_PERIOD ? undefined : k })} aria-current={period === k ? "page" : undefined} className={chip(period === k)}>
-                  {VIEW_PERIODS[k][0]}
-                </Link>
-              ))}
-            </nav>
-            <nav aria-label="Thème" className="flex flex-wrap gap-1.5">
-              <Link href={href({ theme: undefined })} aria-current={!theme ? "page" : undefined} className={chip(!theme)}>
-                Tous les thèmes
-              </Link>
-              {cats.map((c) => (
-                <Link key={c.slug} href={href({ theme: c.slug })} aria-current={theme?.slug === c.slug ? "page" : undefined} className={chip(theme?.slug === c.slug)}>
-                  <span className="inline-block size-2 rounded-full" style={{ background: colorOf(c.slug) }} aria-hidden="true" />
-                  {c.name}
-                </Link>
-              ))}
-            </nav>
-          </>
-        )}
+        <CountOpen slug={view.slug} />
+        <nav aria-label="Période" className="flex flex-wrap gap-1.5">
+          {(Object.keys(VIEW_PERIODS) as ViewPeriod[]).map((k) => (
+            <Link key={k} href={href({ periode: k === DEFAULT_PERIOD ? undefined : k })} aria-current={period === k ? "page" : undefined} className={chip(period === k)}>
+              {VIEW_PERIODS[k][0]}
+            </Link>
+          ))}
+        </nav>
+        <nav aria-label="Thème" className="flex flex-wrap gap-1.5">
+          <Link href={href({ theme: undefined })} aria-current={!theme ? "page" : undefined} className={chip(!theme)}>
+            Tous les thèmes
+          </Link>
+          {cats.map((c) => (
+            <Link key={c.slug} href={href({ theme: c.slug })} aria-current={theme?.slug === c.slug ? "page" : undefined} className={chip(theme?.slug === c.slug)}>
+              <span className="inline-block size-2 rounded-full" style={{ background: colorOf(c.slug) }} aria-hidden="true" />
+              {c.name}
+            </Link>
+          ))}
+        </nav>
       </header>
       {error ? (
         <p role="alert" className="m-0 flex items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
           <IconError /> Impossible de charger les news : {error.message}
         </p>
       ) : (
-        <Component supabase={supabase} rows={rows} dossiers={dossiers} cats={cats} scope={scope} params={params} />
+        <Component supabase={supabase} rows={rows} dossiers={dossiers} cats={cats} scope={scope} params={params} base={base} />
       )}
     </div>
   );

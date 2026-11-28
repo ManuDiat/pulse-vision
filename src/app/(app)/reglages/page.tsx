@@ -115,7 +115,9 @@ async function CategoriesTab() {
 
 /** Ouvertures de chaque vue sur 30 jours, pour retirer celles qui ne servent pas */
 async function UsageTab() {
-  const since = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
+  // 30 jours, aujourd'hui compris, en dates de Dubaï comme les compteurs
+  const todayDubai = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });
+  const since = new Date(Date.parse(`${todayDubai}T00:00:00Z`) - 29 * 86400_000).toISOString().slice(0, 10);
   const { data, error } = await db().from("view_usage").select("view, day, opens, last_at").gte("day", since);
   if (error) return <LoadError what="l'usage des vues" message={error.message} />;
   const stats = new Map<string, { opens: number; days: number; last: string }>();
@@ -134,7 +136,8 @@ async function UsageTab() {
     <section>
       <h2 className="m-0 mb-1 text-lg font-semibold text-fg">Usage des vues, 30 derniers jours</h2>
       <p className="m-0 mb-4 max-w-prose text-sm text-muted">Chaque ouverture d&apos;une vue est comptée. Celles qui restent à zéro sont candidates au retrait.</p>
-      <table className="w-full max-w-2xl border-collapse text-sm">
+      <div className="max-w-2xl overflow-x-auto" tabIndex={0} role="region" aria-label="Usage des vues">
+      <table className="w-full min-w-[420px] border-collapse text-sm">
         <thead>
           <tr className="border-b border-line text-left text-subtle">
             <th scope="col" className="py-2 pr-4 font-medium">Vue</th>
@@ -146,11 +149,11 @@ async function UsageTab() {
         <tbody>
           {list.map(({ v, s }) => (
             <tr key={v.slug} className="border-b border-line/60">
-              <td className="py-2 pr-4">
+              <th scope="row" className="py-2 pr-4 text-left font-normal">
                 <Link href={`/vues?v=${v.slug}`} className="text-fg hover:text-accent">
                   {v.name}
                 </Link>
-              </td>
+              </th>
               <td className={`py-2 pr-4 text-right tabular-nums ${s ? "text-fg" : "text-subtle"}`}>{s?.opens ?? 0}</td>
               <td className="py-2 pr-4 text-right tabular-nums text-muted">{s?.days ?? 0}</td>
               <td className="py-2 text-muted">{s ? fmt(s.last) : "jamais"}</td>
@@ -158,6 +161,7 @@ async function UsageTab() {
           ))}
         </tbody>
       </table>
+      </div>
     </section>
   );
 }
