@@ -28,6 +28,7 @@ export const FAMILIES = [
   { key: "marche", name: "Entreprises, produits et modèles" },
   { key: "argent", name: "Argent et emplois" },
   { key: "monde", name: "Le monde" },
+  { key: "x", name: "La presse et X" },
   { key: "controle", name: "Contrôle de l'algo" },
 ] as const;
 export type Family = (typeof FAMILIES)[number]["key"];
@@ -42,6 +43,7 @@ const FAMILY_OF: Record<string, Family> = {
   duels: "sources", ticket: "sources", binomes: "sources", "tableau-sources": "sources", premiers: "sources", suiveurs: "sources", "sans-elle": "sources", "carte-source": "sources", endormies: "sources", exclusivites: "sources", horaires: "sources", "mur-sources": "sources", "source-sujet": "sources",
   "jours-semaine": "temps", couvertures: "temps", trombinoscope: "marche", dirigeants: "marche", "fiche-entreprise": "marche", "calendrier-sorties": "marche", "fiche-produit": "marche", benchmarks: "marche", "ouvert-ferme": "marche", "course-modeles": "marche", "statut-lancements": "marche", concurrents: "marche",
   levees: "argent", emplois: "argent", plancher: "temps", persistants: "temps", "sans-vedette": "temps", cohortes: "temps", fuseaux: "monde", "chine-usa": "monde", europe: "monde",
+  "cote-a-cote": "x", lanceurs: "x", "tweet-news": "x", "voix-officielles": "x", thermometre: "x", rattaches: "x", doublons: "controle", masques: "controle", journal: "controle",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
@@ -183,6 +185,15 @@ export const VIEWS: ViewDef[] = [
   { slug: "fuseaux", name: "Fuseaux horaires", question: "À quelle heure du monde l'actu tombe-t-elle ?", from: "4", ready: true },
   { slug: "chine-usa", name: "Chine et États-Unis", question: "Qui pèse le plus, thème par thème ?", from: "4", ready: true },
   { slug: "europe", name: "L'Europe", question: "Que se passe-t-il en Europe ?", from: "4", ready: true },
+  { slug: "cote-a-cote", name: "Presse et X côte à côte", question: "Qui a dit quoi, et quand, dans la presse et sur X ?", from: "4", ready: true },
+  { slug: "lanceurs", name: "Comptes qui lancent", question: "Quels comptes X parlent avant la presse ?", from: "4", ready: true },
+  { slug: "tweet-news", name: "Du tweet à la news", question: "Qui parle en premier, X ou la presse ?", from: "4", ready: true },
+  { slug: "voix-officielles", name: "Voix officielles", question: "Que disent les labos et entreprises eux-mêmes ?", from: "4", ready: true },
+  { slug: "thermometre", name: "Thermomètre X", question: "Quelles news chauffent le plus sur X ?", from: "4", ready: true },
+  { slug: "rattaches", name: "Tweets rattachés", question: "Combien de posts X trouvent leur news ?", from: "4", ready: true },
+  { slug: "doublons", name: "Doublons fusionnés", question: "Les articles regroupés parlent-ils bien de la même chose ?", from: "4", ready: true },
+  { slug: "masques", name: "Masqués par l'IA", question: "Qu'est-ce que l'IA a caché, et pourquoi ?", from: "4", ready: true },
+  { slug: "journal", name: "Journal des passages", question: "Quand la notation est-elle passée, et combien de news ?", from: "4", ready: true },
   { slug: "depuis", name: "Depuis mon passage", question: "Qu'ai-je manqué sur les affaires que je connais ?", from: "2", ready: false, needs: "l'heure de chaque lecture" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "accelerations", name: "Accélérations", question: "Quelle affaire prend ou perd de la vitesse ?", from: "2", ready: false, needs: "l'heure de chaque reprise" },
