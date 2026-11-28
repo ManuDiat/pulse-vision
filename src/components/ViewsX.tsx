@@ -17,6 +17,7 @@ const H = 3600_000;
 const Empty = ({ children }: { children: React.ReactNode }) => (
   <p className="m-0 rounded-xl border border-dashed border-line-strong px-6 py-10 text-center text-muted">{children}</p>
 );
+const Capped = ({ n, max }: { n: number; max: number }) => (n >= max ? <p className="m-0 text-xs text-accent">Lecture arrêtée à {max.toLocaleString("fr-FR")} lignes : le résultat est incomplet.</p> : null);
 const Failed = () => <Empty>Les données n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
 const loupe = (base: ViewBase, id: number) => viewHref(base, "loupe", { news: id });
 const byImportance = (a: ViewRow, b: ViewRow) => RANK[b.m] - RANK[a.m] || byPriority(a, b);
@@ -60,6 +61,8 @@ const ORGS = new Set(
   ].map((n) => n.toLocaleLowerCase("fr")),
 );
 const accountOf = (s: Src) => s.name.replace(/^X\s*·\s*/, "");
+const handleOf = (s: Src | undefined, fallback: string) => (s?.url && /^[A-Za-z0-9_]{1,15}$/.test(s.url) ? `@${s.url}` : fallback);
+const viewsLabel = (v: number | null) => (v == null ? "" : ` · ${v ? fmtViews(v) : "0"} vue${v > 1 ? "s" : ""} au dernier relevé`);
 const isOrg = (s: Src) => s.kind === "x" && ORGS.has(accountOf(s).toLocaleLowerCase("fr"));
 
 const NEWS_MAX = 600;
@@ -67,6 +70,7 @@ const NEWS_MAX = 600;
 async function xData(supabase: ViewProps["supabase"], rows: ViewRow[]): Promise<XData> {
   const mixed = rows.filter((r) => (r.x_count ?? 0) > 0).sort(byImportance).slice(0, NEWS_MAX);
   const out: XData = { press: new Map(), posts: new Map(), sources: new Map(), read: mixed.length, error: true };
+  if (!mixed.length) return { ...out, error: false };
   const { data: srcs, error: e1 } = await fetchPaged<Src>((from, to) => supabase.from("sources").select("id, name, kind, url").order("id").range(from, to));
   if (e1) return out;
   out.sources = new Map(srcs.map((s) => [s.id, s]));
@@ -79,9 +83,10 @@ async function xData(supabase: ViewProps["supabase"], rows: ViewRow[]): Promise<
     );
     if (error) return out;
     for (const a of data) {
-      const m = (a.mentions ?? [])[0];
+      // La mention qui dit d'où vient l'article : un compte X ou un flux de rédaction
+      const m = (a.mentions ?? []).find((x) => ["x", "rss"].includes(out.sources.get(x.source_id)?.kind ?? ""));
       const src = m ? out.sources.get(m.source_id) : undefined;
-      if (!src) continue;
+      if (!m || !src) continue;
       const seen = Date.parse(m.first_seen_at ?? a.first_seen_at);
       if (src.kind === "x") {
         const it: Item = { cluster: a.cluster_id, who: accountOf(src), sourceId: src.id, title: postText(a.title), url: a.url, at: seen, dated: false, views: null };
@@ -89,8 +94,10 @@ async function xData(supabase: ViewProps["supabase"], rows: ViewRow[]): Promise<
       } else if (src.kind === "rss") {
         const pub = a.published_at ? Date.parse(a.published_at) : NaN;
         // Une heure de publication dans le futur (fuseau mal déclaré) est ramenée à l'entrée dans Pulse
-        const dated = Number.isFinite(pub) && pub <= seen + H;
-        const it: Item = { cluster: a.cluster_id, who: a.origin_name?.trim() || src.name, sourceId: src.id, title: a.title, url: a.url, at: dated ? Math.min(pub, seen) : seen, dated, views: null };
+        // Une heure de publication un peu après l'entrée dans Pulse (horloges décalées) est ramenée à l'entrée, et ne compte plus comme datée
+        const usable = Number.isFinite(pub) && pub <= seen + H;
+        const dated = usable && pub <= seen;
+        const it: Item = { cluster: a.cluster_id, who: a.origin_name?.trim() || src.name, sourceId: src.id, title: a.title, url: a.url, at: usable ? Math.min(pub, seen) : seen, dated, views: null };
         const l = out.press.get(a.cluster_id);
         if (l) l.push(it);
         else out.press.set(a.cluster_id, [it]);
@@ -99,8 +106,8 @@ async function xData(supabase: ViewProps["supabase"], rows: ViewRow[]): Promise<
   }
   // Heure exacte et vues de chaque post
   for (const part of chunks([...xArticles.keys()])) {
-    const { data, error } = await fetchPaged<{ article_id: number; posted_at: string; views: number | null }>((from, to) =>
-      supabase.from("x_posts").select("article_id, posted_at, views").in("article_id", part).order("tweet_id").range(from, to),
+    const { data, error } = await fetchPaged<{ article_id: number; source_id: number; posted_at: string; views: number | null }>((from, to) =>
+      supabase.from("x_posts").select("article_id, source_id, posted_at, views").in("article_id", part).order("tweet_id").range(from, to),
     );
     if (error) return out;
     for (const p of data) {
@@ -112,6 +119,12 @@ async function xData(supabase: ViewProps["supabase"], rows: ViewRow[]): Promise<
         it.dated = true;
       }
       it.views = p.views;
+      // Le compte est celui du post lui-même
+      const src = out.sources.get(p.source_id);
+      if (src) {
+        it.sourceId = src.id;
+        it.who = accountOf(src);
+      }
     }
   }
   for (const it of xArticles.values()) {
@@ -145,8 +158,8 @@ export async function CoteACoteView({ supabase, rows, scope, params, base }: Vie
           <li key={i} className="flex flex-col gap-0.5 border-b border-line py-2 last:border-b-0">
             <span className="text-xs text-subtle">
               {at(new Date(it.at).toISOString())}
-              {!it.dated && " (entrée dans Pulse)"} · {x ? `@${d.sources.get(it.sourceId)?.url ?? it.who}` : it.who}
-              {x && it.views ? ` · ${fmtViews(it.views)} vues` : ""}
+              {!it.dated && " (heure d'entrée dans Pulse)"} · {x ? handleOf(d.sources.get(it.sourceId), it.who) : it.who}
+              {x && viewsLabel(it.views)}
             </span>
             {ext(it.url) ? (
               <a href={ext(it.url)!} target="_blank" rel="noopener noreferrer" className="line-clamp-3 text-sm text-body hover:text-fg">
@@ -163,10 +176,10 @@ export async function CoteACoteView({ supabase, rows, scope, params, base }: Vie
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
-        Pour une news {scope} : à gauche les articles de presse, à droite les posts X qui lui sont rattachés, chacun dans l&apos;ordre de sa publication (heure de Dubaï). Les liens ouvrent l&apos;article ou le post d&apos;origine.
+        Pour une news de la période ({scope}) : les articles de presse (colonne Presse) et les posts X qui lui sont rattachés (colonne Posts X), chacun dans l&apos;ordre de sa publication, heure de Dubaï ; articles et posts peuvent être plus anciens que la période. Les liens ouvrent l&apos;article ou le post d&apos;origine.
       </p>
       <details className="rounded-xl border border-line px-3 py-2">
-        <summary className="min-h-9 cursor-pointer py-1 text-sm text-muted">Choisir une autre news ({both.length} ont les deux)</summary>
+        <summary className="min-h-9 cursor-pointer py-1 text-sm text-muted">Choisir une autre news ({both.length > 12 ? `les 12 plus importantes sur ${both.length}` : `${both.length} ont les deux`})</summary>
         <ul className="m-0 flex list-none flex-col p-0 pt-1">
           {choices.map((r) => (
             <li key={r.id}>
@@ -230,18 +243,18 @@ export async function LanceursView({ supabase, rows, scope }: ViewProps) {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Sur les {plural(f.length, "news")} {scope} qui ont un article de presse daté et des posts X, les comptes classés selon le nombre de news où leur premier post est arrivé avant le premier article. Un compte
-        officiel qui annonce lui-même sa nouveauté arrive logiquement en tête.
+        Sur les {plural(f.length, "news")} de la période ({scope}) qui ont un article de presse daté et des posts X datés, les comptes suivis classés selon le nombre de news où leur premier post est
+        arrivé avant le premier article de presse retrouvé. Plusieurs comptes peuvent précéder la presse sur la même news.
       </p>
       {leaders.length ? (
         <div className="w-full overflow-x-auto" tabIndex={0} role="region" aria-label="Comptes qui lancent, défilable">
-          <table className="w-full min-w-[420px] border-collapse text-sm">
+          <table className="w-full min-w-[360px] border-collapse text-sm">
             <caption className="sr-only">Comptes X qui ont précédé la presse {scope}</caption>
             <thead>
               <tr className="text-left text-xs text-subtle">
                 <th scope="col" className="py-1.5 pr-3 font-medium">Compte</th>
                 <th scope="col" className="py-1.5 pr-3 text-right font-medium">Avant la presse</th>
-                <th scope="col" className="py-1.5 pr-3 text-right font-medium">News où il poste</th>
+                <th scope="col" className="py-1.5 pr-3 text-right font-medium">News comparables</th>
                 <th scope="col" className="py-1.5 font-medium">Nature</th>
               </tr>
             </thead>
@@ -249,7 +262,7 @@ export async function LanceursView({ supabase, rows, scope }: ViewProps) {
               {leaders.slice(0, 30).map((x) => (
                 <tr key={x.s.id} className="border-t border-line">
                   <th scope="row" className="py-2 pr-3 text-left font-normal text-body">
-                    {accountOf(x.s)} <span className="text-xs text-subtle">@{x.s.url}</span>
+                    {accountOf(x.s)} <span className="text-xs text-subtle">{handleOf(x.s, "")}</span>
                   </th>
                   <td className="py-2 pr-3 text-right tabular-nums text-fg">{x.ahead}</td>
                   <td className="py-2 pr-3 text-right tabular-nums text-muted">{x.on}</td>
@@ -260,7 +273,7 @@ export async function LanceursView({ supabase, rows, scope }: ViewProps) {
           </table>
         </div>
       ) : (
-        <p className="m-0 text-sm text-muted">Aucun compte n&apos;a précédé la presse {scope} : les posts sont tous arrivés après le premier article.</p>
+        <p className="m-0 text-sm text-muted">Aucun compte n&apos;a précédé la presse {scope} : aucun post daté n&apos;est arrivé avant le premier article.</p>
       )}
       <More shown={30} total={leaders.length} />
       <ReadNote read={d.read} total={rows.filter((r) => (r.x_count ?? 0) > 0).length} />
@@ -275,21 +288,24 @@ export async function TweetNewsView({ supabase, rows, scope, base }: ViewProps) 
   const f = firsts(d, rows).map((x) => ({ ...x, delta: x.press.at - x.post.at }));
   if (!f.length) return <Empty>Aucune news {scope} n&apos;a à la fois un article de presse daté et un post X.</Empty>;
   const xFirst = f.filter((x) => x.delta > 0).sort((a, b) => b.delta - a.delta);
-  const pressFirst = f.filter((x) => x.delta <= 0).sort((a, b) => a.delta - b.delta);
+  const pressFirst = f.filter((x) => x.delta < 0).sort((a, b) => a.delta - b.delta);
+  const same = f.filter((x) => x.delta === 0);
   const med = median(xFirst.map((x) => x.delta));
   const groups = [
-    { name: "X d'abord", list: xFirst, note: (x: (typeof f)[number]) => `X ${gap(x.delta)} avant · @${d.sources.get(x.post.sourceId)?.url ?? x.post.who}` },
+    { name: "X d'abord", list: xFirst, note: (x: (typeof f)[number]) => `X ${gap(x.delta)} avant · ${handleOf(d.sources.get(x.post.sourceId), x.post.who)}` },
     { name: "La presse d'abord", list: pressFirst, note: (x: (typeof f)[number]) => `presse ${gap(x.delta)} avant · ${x.press.who}` },
+    ...(same.length ? [{ name: "À la même minute", list: same, note: (x: (typeof f)[number]) => `${x.press.who} et ${handleOf(d.sources.get(x.post.sourceId), x.post.who)}` }] : []),
   ];
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Pour chacune des {plural(f.length, "news")} {scope} qui ont un article de presse daté et un post X : qui a parlé en premier, et avec quelle avance. {xFirst.length} fois X d&apos;abord (avance médiane :{" "}
-        {xFirst.length ? gap(med) : "–"}), {pressFirst.length} fois la presse d&apos;abord. Les posts lus sont ceux des comptes suivis, rattachés à la news.
+        Pour chacune des {plural(f.length, "news")} de la période ({scope}) qui ont un article de presse daté et un post X daté : lequel est arrivé en premier entre le premier post d&apos;un compte suivi et le premier article retrouvé, et avec quelle avance. {xFirst.length} fois X d&apos;abord (avance médiane :{" "}
+        {xFirst.length ? gap(med) : "–"}), {pressFirst.length} fois la presse d&apos;abord{same.length ? `, ${same.length} fois à la même minute` : ""}. Les posts lus sont ceux des comptes suivis, rattachés à la news.
       </p>
       <div className="flex h-3 overflow-hidden rounded-full" aria-hidden="true">
         <span className="h-full bg-[#7FB3FF]" style={{ width: `${(xFirst.length / f.length) * 100}%` }} />
         <span className="h-full bg-[#F0BC70]" style={{ width: `${(pressFirst.length / f.length) * 100}%` }} />
+        <span className="h-full bg-line-strong" style={{ width: `${(same.length / f.length) * 100}%` }} />
       </div>
       {groups.map((g) => (
         <section key={g.name} className="flex flex-col">
@@ -339,24 +355,38 @@ export async function VoixOfficiellesView({ supabase, scope, base }: ViewProps) 
     2000,
   );
   if (e2) return <Failed />;
-  const posts = raw.filter((p) => byId.has(p.source_id));
-  if (!posts.length) return <Empty>Aucun post des comptes officiels {scope}.</Empty>;
-  const ids = posts.map((p) => p.article_id).filter((x): x is number => x != null);
+  const all = raw.filter((p) => byId.has(p.source_id));
+  if (!all.length) return <Empty>Aucun post des comptes officiels publié {scope}.</Empty>;
+  const accounts = new Set(all.map((p) => p.source_id));
+  // Texte des 80 premiers posts ; ceux dont la news est masquée par l'IA (sans « Intéressant ») sont écartés
+  const head = all.slice(0, 80);
+  const ids = [...new Set(head.map((p) => p.article_id).filter((x): x is number => x != null))];
   const arts = new Map<number, { title: string | null; url: string | null; cluster_id: number | null }>();
   for (const part of chunks(ids)) {
     const { data, error } = await supabase.from("articles").select("id, title, url, cluster_id").in("id", part);
     if (error) return <Failed />;
     for (const a of data ?? []) arts.set(a.id, a);
   }
-  const accounts = new Set(posts.map((p) => p.source_id));
+  const hidden = new Set<number>();
+  const cids = [...new Set([...arts.values()].map((a) => a.cluster_id).filter((x): x is number => x != null))];
+  for (const part of chunks(cids)) {
+    const { data, error } = await supabase.from("clusters").select("id").in("id", part).not("ai_hidden", "is", null).or("verdict.is.null,verdict.neq.1");
+    if (error) return <Failed />;
+    for (const c of data ?? []) hidden.add(c.id);
+  }
+  const posts = head.filter((p) => {
+    const c = p.article_id != null ? arts.get(p.article_id)?.cluster_id : null;
+    return c == null || !hidden.has(c);
+  });
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Les {plural(posts.length, "post")} {scope} des comptes officiels de labos, d&apos;entreprises et d&apos;instituts ({accounts.size} actif{accounts.size > 1 ? "s" : ""} sur {plural(orgs.length, "compte")} suivi{orgs.length > 1 ? "s" : ""}), du plus récent au plus ancien.
-        Les comptes de personnes, même dirigeants, et ceux des médias sont laissés de côté.
+        Les {plural(all.length, "post")} publiés {scope} par les comptes officiels de labos, d&apos;entreprises et d&apos;instituts ({accounts.size} actif{accounts.size > 1 ? "s" : ""} sur {plural(orgs.length, "compte")} suivi{orgs.length > 1 ? "s" : ""}), du plus récent au plus ancien.
+        Comptes officiels : une liste de labos, d&apos;entreprises et d&apos;instituts tenue dans le code ; les comptes de personnes, même dirigeants, et ceux des médias sont laissés de côté. Les posts d&apos;une
+        news masquée par l&apos;IA n&apos;apparaissent pas{all.length > head.length ? ` ; les ${head.length} plus récents sont affichés` : ""}.
       </p>
       <ul className="m-0 flex list-none flex-col p-0">
-        {posts.slice(0, 60).map((p, i) => {
+        {posts.map((p, i) => {
           const a = p.article_id != null ? arts.get(p.article_id) : undefined;
           const s = byId.get(p.source_id)!;
           const href = ext(a?.url ?? null);
@@ -364,20 +394,19 @@ export async function VoixOfficiellesView({ supabase, scope, base }: ViewProps) 
             <li key={i} className="flex flex-col gap-0.5 border-b border-line py-2 last:border-b-0">
               <span className="text-xs text-subtle">
                 {accountOf(s)} · {at(p.posted_at)}
-                {p.views ? ` · ${fmtViews(p.views)} vues` : ""}
+                {viewsLabel(p.views)}
               </span>
               {href ? (
-                <a href={href} target="_blank" rel="noopener noreferrer" className="line-clamp-3 text-sm text-body hover:text-fg">
+                <a href={href} target="_blank" rel="noopener noreferrer" className="text-sm text-body hover:text-fg">
                   {postText(a?.title ?? null) || "Sans texte"}
                 </a>
               ) : (
-                <span className="line-clamp-3 text-sm text-body">{postText(a?.title ?? null) || "Sans texte"}</span>
+                <span className="text-sm text-body">{postText(a?.title ?? null) || "Sans texte"}</span>
               )}
             </li>
           );
         })}
       </ul>
-      <More shown={60} total={posts.length} />
     </div>
   );
 }
@@ -386,19 +415,20 @@ export async function VoixOfficiellesView({ supabase, scope, base }: ViewProps) 
 export function ThermometreView({ rows, base }: ViewProps) {
   const now = Date.now();
   const list = rows
-    .filter((r) => (r.x_views ?? 0) > 0 && now - t(r) <= 24 * H)
-    .map((r) => ({ r, rate: (r.x_views ?? 0) / Math.max(1, (now - t(r)) / H) }))
-    .sort((a, b) => b.rate - a.rate);
+    .map((r) => ({ r, age: now - t(r) }))
+    .filter(({ r, age }) => (r.x_views ?? 0) > 0 && age >= 0 && age <= 24 * H)
+    .map(({ r, age }) => ({ r, age, rate: (r.x_views ?? 0) / Math.max(1, age / H) }))
+    .sort((a, b) => b.rate - a.rate || byImportance(a.r, b.r));
   if (!list.length) return <Empty>Aucune news des dernières 24 h n&apos;a de vues X.</Empty>;
   const max = list[0].rate;
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Les news apparues dans les dernières 24 h qui ont des vues X (posts rattachés), classées par vues par heure : le total des vues relevé au dernier passage de la collecte, divisé par les heures écoulées
-        depuis la première apparition de la news (une heure au moins). C&apos;est une moyenne, pas la vitesse du moment. Cette vue regarde toujours les 24 dernières heures.
+        Parmi les news de la période choisie, au plus celles des dernières 24 h, celles qui ont des vues X (posts rattachés), classées par un ratio : les vues relevées au dernier passage de la collecte,
+        divisées par l&apos;âge de la news en heures (une heure au moins). Les posts peuvent être plus récents que la news : c&apos;est un ordre de grandeur, pas la vitesse du moment.
       </p>
       <ul className="m-0 flex list-none flex-col p-0">
-        {list.slice(0, 30).map(({ r, rate }) => (
+        {list.slice(0, 30).map(({ r, rate, age }) => (
           <li key={r.id} className="border-b border-line last:border-b-0">
             <Link href={loupe(base, r.id)} className="flex min-h-11 flex-col gap-1 py-2 text-body hover:text-fg">
               <span className="flex min-w-0 items-baseline justify-between gap-3">
@@ -410,7 +440,7 @@ export function ThermometreView({ rows, base }: ViewProps) {
               </span>
               <span className="h-1.5 rounded-full bg-[#7FB3FF]" style={{ width: `${Math.max(2, (rate / max) * 100)}%` }} aria-hidden="true" />
               <span className="text-xs text-subtle">
-                {fmtViews(r.x_views ?? 0)} vues en {dur(now - t(r))}, {plural(r.x_count ?? 0, "post")}
+                {fmtViews(r.x_views ?? 0)} vues au dernier relevé · news apparue il y a {dur(age)} · {plural(r.x_count ?? 0, "post")}
               </span>
             </Link>
           </li>
@@ -439,7 +469,7 @@ export async function DoublonsView({ supabase, rows, scope, base }: ViewProps) {
     );
     if (error) return <Failed />;
     for (const a of data) {
-      const s = a.mentions?.[0]?.sources;
+      const s = (a.mentions ?? []).map((m) => m.sources).find((x) => x?.kind === "rss");
       if (!s || s.kind !== "rss" || !a.title) continue;
       const l = arts.get(a.cluster_id) ?? [];
       l.push({ title: a.title, who: a.origin_name?.trim() || s.name, url: a.url });
@@ -451,8 +481,10 @@ export async function DoublonsView({ supabase, rows, scope, base }: ViewProps) {
     .map((r) => {
       const l = arts.get(r.id) ?? [];
       const ws = l.map((a) => wordsOf(a.title));
-      const odd = l.map((_, i) => l.length > 1 && ws.every((w, j) => j === i || overlap(ws[i], w) < 0.2));
-      return { r, l, odd, n: odd.filter(Boolean).length };
+      const odd = l.map((_, i) => l.length > 1 && ws[i].size > 0 && ws.every((w, j) => j === i || overlap(ws[i], w) < 0.2));
+      // Titres signalés en premier, pour qu'aucun ne soit coupé par la limite d'affichage
+      const order = l.map((_, i) => i).sort((a, b) => Number(odd[b]) - Number(odd[a]) || a - b);
+      return { r, l: order.map((i) => l[i]), odd: order.map((i) => odd[i]), n: odd.filter(Boolean).length };
     })
     .filter((x) => x.l.length >= 2)
     .sort((a, b) => b.n - a.n || byImportance(a.r, b.r));
@@ -461,8 +493,8 @@ export async function DoublonsView({ supabase, rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
-        Les {plural(checked.length, "news")} {scope} les plus importantes qui regroupent plusieurs articles de presse, avec le titre de chaque article. Un article est signalé quand son titre partage moins
-        d&apos;un mot sur cinq avec chacun des autres : ce n&apos;est pas forcément une erreur (titres en langues différentes, angles différents), mais c&apos;est là qu&apos;il faut regarder. {suspect} news en ont au moins un.
+        Les {plural(checked.length, "news")} {scope} les plus importantes qui regroupent plusieurs articles de presse, avec le titre de chaque article. Ne sont lues que les news reprises par au moins deux rédactions. Un article est signalé quand son titre partage moins
+        d&apos;un mot sur cinq avec chacun des autres (mots de plus de deux lettres, rapportés au titre le plus court) : ce n&apos;est pas forcément une erreur (titres en langues différentes, angles différents), mais c&apos;est là qu&apos;il faut regarder. {suspect} news en ont au moins un.
       </p>
       {checked.slice(0, 25).map(({ r, l, odd, n }) => (
         <section key={r.id} className={`flex flex-col gap-1 rounded-xl border p-3 ${n ? "border-accent/50" : "border-line"}`}>
@@ -473,10 +505,13 @@ export async function DoublonsView({ supabase, rows, scope, base }: ViewProps) {
           <ul className="m-0 flex list-none flex-col p-0">
             {l.slice(0, 12).map((a, i) => (
               <li key={i} className="flex flex-col gap-0.5 border-t border-line py-1.5 text-sm sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-                <span className={odd[i] ? "text-accent-fg" : "text-body"}>
-                  {odd[i] && <span className="sr-only">À vérifier : </span>}
-                  {a.title}
-                </span>
+                {ext(a.url) ? (
+                  <a href={ext(a.url)!} target="_blank" rel="noopener noreferrer" className={odd[i] ? "text-accent-fg hover:text-fg" : "text-body hover:text-fg"}>
+                    {a.title}
+                  </a>
+                ) : (
+                  <span className={odd[i] ? "text-accent-fg" : "text-body"}>{a.title}</span>
+                )}
                 <span className="shrink-0 text-xs text-subtle">
                   {a.who}
                   {odd[i] ? " · à vérifier" : ""}
@@ -501,6 +536,7 @@ export async function MasquesView({ supabase, scope, base }: ViewProps) {
         .from("clusters")
         .select("id, title_fr, ai_hidden, first_at, category, verdict")
         .not("ai_hidden", "is", null)
+        .or("verdict.is.null,verdict.neq.1")
         .eq("x_only", false)
         .gte("first_at", sinceOf(base))
         .order("first_at", { ascending: false })
@@ -510,15 +546,16 @@ export async function MasquesView({ supabase, scope, base }: ViewProps) {
   );
   if (error) return <Failed />;
   if (!data.length) return <Empty>Aucune news masquée par l&apos;IA {scope}.</Empty>;
+  const cap = <Capped n={data.length} max={2000} />;
   const groups = Object.keys(HIDDEN)
     .map((k) => ({ k, list: data.filter((c) => c.ai_hidden === k) }))
     .filter((g) => g.list.length);
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les {plural(data.length, "news")} {scope} que l&apos;IA a masquées, rangées par motif. « Intéressant » sur une news la rend visible partout (et compte comme un avis) ; une news déjà marquée
-        Intéressant reste visible même si elle figure ici.
+        Les {plural(data.length, "news")} {scope} que l&apos;IA a masquées, rangées par motif. « Intéressant » sur une news la rend visible partout (et compte comme un avis) ; elle quitte alors cette liste au prochain chargement.
       </p>
+      {cap}
       {groups.map((g) => (
         <section key={g.k} className="flex flex-col">
           <TierTitle note={String(g.list.length)}>{HIDDEN[g.k]}</TierTitle>
@@ -565,23 +602,26 @@ export async function JournalView({ supabase, scope, base }: ViewProps) {
     } else runs.push({ start: ms, end: ms, n: 1, x: c.x_only ? 1 : 0 });
   }
   runs.reverse();
+  const journalCap = data.length;
   const max = Math.max(...runs.map((r) => r.n));
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
         Les passages de notation {scope}, du plus récent au plus ancien : {plural(runs.length, "passage")}, {plural(data.length, "news")}. Chaque news ne garde que sa dernière notation : une news
-        renotée plus tard quitte son premier passage, qui paraît donc plus petit qu&apos;il n&apos;a été. La durée va de la première à la dernière news notée du passage.
+        renotée plus tard quitte son premier passage, qui paraît plus petit qu&apos;il n&apos;a été, voire disparaît ; un passage sans notation ne laisse pas de trace. Un passage regroupe des notations espacées de
+        moins de 20 minutes ; sa durée va de la première à la dernière news notée qui lui restent.
       </p>
+      <Capped n={journalCap} max={20000} />
       <div className="w-full overflow-x-auto" tabIndex={0} role="region" aria-label="Journal des passages, défilable">
-        <table className="w-full min-w-[420px] border-collapse text-sm">
+        <table className="w-full border-collapse text-sm">
           <caption className="sr-only">Passages de notation {scope}</caption>
           <thead>
             <tr className="text-left text-xs text-subtle">
               <th scope="col" className="py-1.5 pr-3 font-medium">Début</th>
               <th scope="col" className="py-1.5 pr-3 text-right font-medium">News</th>
-              <th scope="col" className="py-1.5 pr-3 text-right font-medium">dont posts X seuls</th>
+              <th scope="col" className="py-1.5 pr-3 text-right font-medium">dont posts X</th>
               <th scope="col" className="py-1.5 pr-3 text-right font-medium">Durée</th>
-              <th scope="col" className="w-1/3 py-1.5 font-medium">
+              <th scope="col" className="hidden w-1/3 py-1.5 font-medium sm:table-cell">
                 <span className="sr-only">Volume</span>
               </th>
             </tr>
@@ -594,8 +634,8 @@ export async function JournalView({ supabase, scope, base }: ViewProps) {
                 </th>
                 <td className="py-2 pr-3 text-right tabular-nums text-fg">{r.n}</td>
                 <td className="py-2 pr-3 text-right tabular-nums text-muted">{r.x}</td>
-                <td className="py-2 pr-3 text-right tabular-nums text-muted">{r.end - r.start < 60_000 ? "moins d'1 min" : `${Math.round((r.end - r.start) / 60_000)} min`}</td>
-                <td className="py-2">
+                <td className="py-2 pr-3 text-right tabular-nums text-muted">{r.n < 2 ? "–" : r.end - r.start < 60_000 ? "moins d'1 min" : `${Math.round((r.end - r.start) / 60_000)} min`}</td>
+                <td className="hidden py-2 sm:table-cell">
                   <span className="block h-2 rounded-full bg-accent/70" style={{ width: `${Math.max(2, (r.n / max) * 100)}%` }} aria-hidden="true" />
                 </td>
               </tr>
@@ -616,7 +656,7 @@ export async function RattachesView({ supabase, scope, base }: ViewProps) {
         .from("clusters")
         .select("id, title_fr, x_count, x_views, x_only, category")
         .gt("x_count", 0)
-        .is("ai_hidden", null)
+        .or("ai_hidden.is.null,verdict.eq.1")
         .gte("first_at", sinceOf(base))
         .order("id")
         .range(from, to),
@@ -625,16 +665,18 @@ export async function RattachesView({ supabase, scope, base }: ViewProps) {
   if (error) return <Failed />;
   if (!data.length) return <Empty>Aucun post X {scope}.</Empty>;
   const linked = data.filter((c) => !c.x_only);
-  const alone = data.filter((c) => c.x_only).sort((a, b) => (b.x_views ?? 0) - (a.x_views ?? 0));
+  // Vues inconnues après les vues mesurées, même un zéro
+  const alone = data.filter((c) => c.x_only).sort((a, b) => (b.x_views ?? -1) - (a.x_views ?? -1) || b.id - a.id);
   const nLinked = linked.reduce((s, c) => s + c.x_count, 0);
   const nAlone = alone.reduce((s, c) => s + c.x_count, 0);
   const share = nLinked / Math.max(1, nLinked + nAlone);
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
-        Les posts X {scope} (hors posts masqués) : {nLinked} rattachés à une news de presse ({Math.round(share * 100)} %), {nAlone} restés seuls, visibles dans l&apos;onglet Tweets du Fil. En dessous, les posts
+        Les posts X des news apparues sur la période ({scope}, hors news masquées) : {nLinked} rattachés à une news de presse ({Math.round(share * 100)} %), {nAlone} restés seuls, visibles dans l&apos;onglet Tweets du Fil. En dessous, les posts
         seuls les plus vus : si l&apos;un d&apos;eux parle d&apos;une news existante, c&apos;est un rattachement manqué.
       </p>
+      <Capped n={data.length} max={20000} />
       <div className="flex h-3 overflow-hidden rounded-full" aria-hidden="true">
         <span className="h-full bg-accent" style={{ width: `${share * 100}%` }} />
         <span className="h-full bg-line-strong" style={{ width: `${(1 - share) * 100}%` }} />
@@ -649,7 +691,7 @@ export async function RattachesView({ supabase, scope, base }: ViewProps) {
                   <Dot slug={c.category} />
                   <span className="line-clamp-2">{postText(c.title_fr) ?? "Sans texte"}</span>
                 </span>
-                <span className="shrink-0 pl-4 text-xs text-subtle sm:pl-0">{c.x_views ? `${fmtViews(c.x_views)} vues` : "vues inconnues"}</span>
+                <span className="shrink-0 pl-4 text-xs text-subtle sm:pl-0">{c.x_views == null ? "vues inconnues" : `${fmtViews(c.x_views)} vue${c.x_views > 1 ? "s" : ""}`}</span>
               </li>
             ))}
           </ul>
