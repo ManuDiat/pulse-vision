@@ -23,9 +23,9 @@ create table if not exists public.interactions (
   mode text check (length(mode) <= 80),
   category text
 );
--- Une carte vue compte une fois par visite et par page
+-- Une carte vue compte une fois par visite, page et présentation (tri, période, thème…)
 create unique index if not exists interactions_impression_once
-  on public.interactions (session, page, cluster_id) where kind = 'impression';
+  on public.interactions (session, page, coalesce(mode, ''), cluster_id) where kind = 'impression';
 create index if not exists interactions_cluster on public.interactions (cluster_id);
 create index if not exists interactions_at on public.interactions (at);
 alter table public.interactions enable row level security;
@@ -59,14 +59,14 @@ $$;
 revoke execute on function public.interactions_log(jsonb) from public, anon, authenticated;
 grant execute on function public.interactions_log(jsonb) to service_role;
 
--- Tranche de place dans la page : 1 à 3, 4 à 10, 11 à 30, au-delà (ou inconnue)
+-- Tranche de place dans la page : 1 à 3, 4 à 10, 11 à 30, au-delà, et à part la place inconnue (votes)
 create or replace function public._rank_bucket(p_rank int)
 returns int
 language sql
 immutable
 set search_path = ''
 as $$
-  select case when p_rank is null then 4 when p_rank < 3 then 1 when p_rank < 10 then 2 when p_rank < 30 then 3 else 4 end
+  select case when p_rank is null then 5 when p_rank < 3 then 1 when p_rank < 10 then 2 when p_rank < 30 then 3 else 4 end
 $$;
 
 -- Affinité par thème sur 90 jours, observations pondérées par une demi-vie de 30 jours.
@@ -83,57 +83,61 @@ stable
 security invoker
 set search_path = ''
 as $$
-  with w as (
-    select i.cluster_id, i.kind, i.rank, i.category,
-           power(0.5, extract(epoch from now() - i.at) / (30 * 86400.0)) as wt
+  with obs as (
+    -- Une présentation : la carte vue, ou une ouverture faite avant la seconde de vue (elle prouve l'exposition)
+    select i.cluster_id, i.kind, i.rank, i.category, i.at
     from public.interactions i
     where i.at > now() - interval '90 days'
+      and i.kind in ('impression', 'open_source', 'open_long_fr', 'date_cle')
   ),
   votes as (
-    select c.id as cluster_id, c.category, c.verdict,
-           power(0.5, extract(epoch from now() - c.verdict_at) / (30 * 86400.0)) as wt
+    select c.id as cluster_id, c.category, c.verdict, c.verdict_at as at
     from public.clusters c
     where (c.verdict = 1 or (c.verdict = -1 and c.verdict_reason = 'gout')) and c.verdict_at > now() - interval '90 days'
   ),
+  -- Par news, la première présentation : rang, thème et date viennent de la même observation
   exposed as (
-    select cluster_id, min(rank) as rank, max(wt) as wt, max(category) as category
+    select distinct on (cluster_id) cluster_id, rank, category, at
     from (
-      select cluster_id, rank, wt, category from w where kind = 'impression'
+      select cluster_id, rank, category, at from obs
       union all
-      select cluster_id, null, wt, category from votes
+      select cluster_id, null, category, at from votes
     ) x
-    group by cluster_id
+    order by cluster_id, at
   ),
   hits as (
-    select cluster_id from w where kind in ('open_source', 'open_long_fr', 'date_cle')
+    select cluster_id from obs where kind <> 'impression'
     union
     select cluster_id from votes where verdict = 1
   ),
   x as (
-    select e.cluster_id, e.category, e.wt, public._rank_bucket(e.rank) as b,
+    select e.cluster_id, e.category, public._rank_bucket(e.rank) as b,
+           power(0.5, extract(epoch from now() - e.at) / (30 * 86400.0)) as wt,
            (h.cluster_id is not null and not exists (select 1 from votes v where v.cluster_id = e.cluster_id and v.verdict = -1)) as hit
     from exposed e left join hits h on h.cluster_id = e.cluster_id
   ),
   -- Taux habituel par place, lissé vers 10 % tant qu'il y a peu de vues
   base as (
-    select b, (sum(wt) filter (where hit) + 1) / (sum(wt) + 10) as rate from x group by b
+    select b, (coalesce(sum(wt) filter (where hit), 0) + 1) / (sum(wt) + 10) as rate from x group by b
   ),
   per as (
-    select x.category, sum(x.wt) as seen, coalesce(sum(x.wt) filter (where x.hit), 0) as opened, sum(x.wt * base.rate) as expected
+    select x.category, sum(x.wt) as seen, coalesce(sum(x.wt) filter (where x.hit), 0) as opened,
+           coalesce(sum(x.wt * base.rate), 0) as expected
     from x join base on base.b = x.b
     where x.category is not null
     group by x.category
   )
   select category, round(seen, 1), round(opened, 1), round(expected, 1),
-         greatest(-5, least(10, round(8 * log(2, ((opened + 5) / (expected + 5))::numeric))))::int
+         coalesce(greatest(-5, least(10, round(8 * log(2, ((opened + 5) / (expected + 5))::numeric)))), 0)::int
   from per
   order by seen desc
 $$;
 revoke execute on function public.taste_affinity() from public, anon, authenticated;
 grant execute on function public.taste_affinity() to service_role;
 
--- Suivi sur 14 jours, par jour (heure de Dubaï) : visites, cartes vues, news ouvertes, et la part des visites
--- où il a ouvert au moins une des 10 premières cartes (l'indicateur à surveiller).
+-- Suivi sur 14 jours, par jour (heure de Dubaï). Une visite = une session sur une page dans une présentation
+-- (tri, période…). « En tête » : une ouverture d'une news montrée parmi les 10 premières de cette visite,
+-- avant l'ouverture. top10_visits / visits est l'indicateur à surveiller.
 create or replace function public.taste_stats()
 returns table (day date, visits int, seen int, opened int, top10_visits int)
 language sql
@@ -142,14 +146,16 @@ security invoker
 set search_path = ''
 as $$
   with i as (
-    select *, (at at time zone 'Asia/Dubai')::date as d from public.interactions where at > now() - interval '14 days'
+    select *, (at at time zone 'Asia/Dubai')::date as d, coalesce(mode, '') as m
+    from public.interactions where at > now() - interval '14 days'
   ),
   v as (
-    select d, session, page,
-           bool_or(kind in ('open_source', 'open_long_fr', 'date_cle') and exists (
-             select 1 from i i2 where i2.session = i.session and i2.page = i.page and i2.cluster_id = i.cluster_id
-               and i2.kind = 'impression' and i2.rank < 10)) as top_hit
-    from i group by d, session, page
+    select a.d, a.session, a.page, a.m,
+           bool_or(a.kind in ('open_source', 'open_long_fr', 'date_cle') and (
+             a.rank < 10 or exists (
+               select 1 from i i2 where i2.session = a.session and i2.page = a.page and i2.m = a.m
+                 and i2.cluster_id = a.cluster_id and i2.kind = 'impression' and i2.rank < 10 and i2.at <= a.at))) as top_hit
+    from i a group by a.d, a.session, a.page, a.m
   )
   select i.d,
          (select count(*) from v where v.d = i.d)::int,

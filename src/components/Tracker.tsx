@@ -41,14 +41,24 @@ export function Tracker() {
     const mode = ["tri", "periode", "vue", "cat", "sujet", "theme"].map((k) => (search.get(k) ? `${k}=${search.get(k)}` : "")).filter(Boolean).join("&").slice(0, 80) || null;
     let queue: Ev[] = [];
     const seen = new Set<string>();
-    const flush = () => {
+    // Envoi normal par fetch (le lot revient dans la file si l'envoi échoue : les identifiants évitent les doublons) ;
+    // sendBeacon seulement quand la page part en arrière-plan
+    const flush = (leaving = false) => {
       if (!queue.length) return;
-      const body = JSON.stringify(queue.splice(0, 200));
+      const batch = queue.splice(0, 200);
+      const body = JSON.stringify(batch);
+      const retry = () => {
+        if (queue.length < 400) queue.unshift(...batch);
+      };
       try {
-        if (!navigator.sendBeacon?.("/api/interactions", new Blob([body], { type: "application/json" })))
-          fetch("/api/interactions", { method: "POST", body, keepalive: true, headers: { "content-type": "application/json" } }).catch(() => {});
+        if (leaving && navigator.sendBeacon?.("/api/interactions", new Blob([body], { type: "application/json" }))) return;
+        fetch("/api/interactions", { method: "POST", body, keepalive: leaving, headers: { "content-type": "application/json" } })
+          .then((res) => {
+            if (!res.ok && res.status >= 500) retry();
+          })
+          .catch(retry);
       } catch {
-        /* rien : la navigation passe avant le suivi */
+        retry();
       }
     };
     const cards = () => [...document.querySelectorAll<HTMLElement>("main [data-cid]")].filter((el) => !el.parentElement?.closest("[data-cid]"));
@@ -70,12 +80,12 @@ export function Tracker() {
       (entries) => {
         for (const e of entries) {
           const el = e.target as HTMLElement;
-          if (e.isIntersecting) {
+          if (e.isIntersecting && e.intersectionRatio >= 0.5 && document.visibilityState === "visible") {
             if (!timers.has(el) && !seen.has(el.dataset.cid ?? ""))
               timers.set(el, window.setTimeout(() => {
                 timers.delete(el);
                 const cid = el.dataset.cid ?? "";
-                if (seen.has(cid)) return;
+                if (seen.has(cid) || document.visibilityState !== "visible") return;
                 seen.add(cid);
                 push(el, "impression");
               }, 1000));
@@ -98,12 +108,15 @@ export function Tracker() {
 
     // Actions : clic (et clic molette) sur un lien ou un bouton d'une carte
     const onClick = (ev: MouseEvent) => {
-      if (ev.type === "auxclick" && ev.button !== 1) return;
+      const aux = ev.type === "auxclick";
+      if (aux && ev.button !== 1) return;
       const t = ev.target as HTMLElement | null;
       const card = t?.closest<HTMLElement>("[data-cid]");
       if (!t || !card) return;
       const marked = t.closest<HTMLElement>("[data-ev]");
       if (marked && card.contains(marked)) {
+        // Clic molette : seulement sur un lien (la date clé), jamais sur un bouton
+        if (aux && marked.tagName !== "A") return;
         // Un bouton qui se referme ne compte pas
         if (marked.getAttribute("aria-expanded") === "true") return;
         push(card, marked.dataset.ev!);
@@ -125,17 +138,30 @@ export function Tracker() {
       const card = t.closest<HTMLElement>("[data-cid]");
       if (card && t.closest("[data-ev-lang]")) push(card, "lang_toggle");
     };
+    // Page masquée : on envoie, et une carte ne peut pas être « vue » pendant ce temps
     const onHide = () => {
-      if (document.visibilityState === "hidden") flush();
+      if (document.visibilityState === "visible") {
+        // Retour sur la page : on réévalue les cartes à l'écran
+        for (const el of document.querySelectorAll("main [data-cid]")) {
+          io.unobserve(el);
+          io.observe(el);
+        }
+        return;
+      }
+      flush(true);
+      for (const [el, t] of timers) {
+        window.clearTimeout(t);
+        timers.delete(el);
+      }
     };
     document.addEventListener("click", onClick, true);
     document.addEventListener("auxclick", onClick, true);
     document.addEventListener("toggle", onToggle, true);
     document.addEventListener("change", onChange, true);
     document.addEventListener("visibilitychange", onHide);
-    const tick = window.setInterval(flush, 15_000);
+    const tick = window.setInterval(() => flush(), 15_000);
     return () => {
-      flush();
+      flush(true);
       io.disconnect();
       mo.disconnect();
       for (const t of timers.values()) window.clearTimeout(t);
