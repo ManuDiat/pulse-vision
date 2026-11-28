@@ -25,6 +25,7 @@ export const FAMILIES = [
   { key: "objets", name: "Téléphone et objets" },
   { key: "mots", name: "Mots et lecture" },
   { key: "sources", name: "Les sources" },
+  { key: "marche", name: "Entreprises, produits et modèles" },
   { key: "controle", name: "Contrôle de l'algo" },
 ] as const;
 export type Family = (typeof FAMILIES)[number]["key"];
@@ -37,6 +38,7 @@ const FAMILY_OF: Record<string, Family> = {
   "index-pouce": "objets", "bandeau-contexte": "objets", "sous-pression": "objets", widget: "objets", stories: "objets", "une-main": "objets", defilant: "objets", notification: "objets", etagere: "objets", eprouvettes: "objets", meteo: "objets", bourse: "objets", feux: "objets", skyline: "objets", periodique: "objets",
   chiffres: "mots", concordance: "mots", expressions: "mots", citations: "mots", lexique: "mots", marge: "mots", incipits: "mots", sigles: "mots", bristol: "mots", orphelines: "controle", consequence: "comparer", index: "mots",
   duels: "sources", ticket: "sources", binomes: "sources", "tableau-sources": "sources", premiers: "sources", suiveurs: "sources", "sans-elle": "sources", "carte-source": "sources", endormies: "sources", exclusivites: "sources", horaires: "sources", "mur-sources": "sources", "source-sujet": "sources",
+  "jours-semaine": "temps", couvertures: "temps", trombinoscope: "marche", dirigeants: "marche", "fiche-entreprise": "marche", "calendrier-sorties": "marche", "fiche-produit": "marche", benchmarks: "marche", "ouvert-ferme": "marche", "course-modeles": "marche", "statut-lancements": "marche", concurrents: "marche",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
@@ -157,6 +159,18 @@ export const VIEWS: ViewDef[] = [
   { slug: "horaires", name: "Horaires des sources", question: "À quelle heure publie chaque rédaction ?", from: "4", ready: true },
   { slug: "mur-sources", name: "Mur des sources", question: "Quelles sources ont apporté le plus ?", from: "4", ready: true },
   { slug: "source-sujet", name: "Source par sujet", question: "Quelle rédaction couvre mes sujets suivis ?", from: "4", ready: true },
+  { slug: "jours-semaine", name: "Jours de la semaine", question: "Quel jour de la semaine l'actu est-elle la plus chargée ?", from: "4", ready: true },
+  { slug: "couvertures", name: "Couvertures de la semaine", question: "Quelle a été l'affaire de chaque semaine ?", from: "4", ready: true },
+  { slug: "trombinoscope", name: "Trombinoscope", question: "Qui fait parler de lui en ce moment ?", from: "4", ready: true },
+  { slug: "dirigeants", name: "Dirigeants dans les affaires", question: "Dans quels dossiers apparaît chaque dirigeant ?", from: "4", ready: true },
+  { slug: "fiche-entreprise", name: "Fiche entreprise", question: "Que se passe-t-il chez cette entreprise ?", from: "4", ready: true },
+  { slug: "calendrier-sorties", name: "Calendrier des sorties", question: "Quels modèles sont sortis, et quel jour ?", from: "4", ready: true },
+  { slug: "fiche-produit", name: "Fiche produit", question: "Quoi de neuf sur ce produit : fonctions, prix, incidents ?", from: "4", ready: true },
+  { slug: "benchmarks", name: "Benchmarks cités", question: "Quels tests de référence sont cités, et avec quels modèles ?", from: "4", ready: true },
+  { slug: "ouvert-ferme", name: "Ouvert ou fermé", question: "Les sorties récentes ont-elles des poids ouverts ?", from: "4", ready: true },
+  { slug: "course-modeles", name: "Course aux modèles", question: "Quel labo sort le plus de modèles en ce moment ?", from: "4", ready: true },
+  { slug: "statut-lancements", name: "Statut des lancements", question: "Ce qui est annoncé est-il vraiment disponible ?", from: "4", ready: true },
+  { slug: "concurrents", name: "Concurrents d'un marché", question: "Que font les concurrents d'un même marché ?", from: "4", ready: true },
   { slug: "depuis", name: "Depuis mon passage", question: "Qu'ai-je manqué sur les affaires que je connais ?", from: "2", ready: false, needs: "l'heure de chaque lecture" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "accelerations", name: "Accélérations", question: "Quelle affaire prend ou perd de la vitesse ?", from: "2", ready: false, needs: "l'heure de chaque reprise" },
