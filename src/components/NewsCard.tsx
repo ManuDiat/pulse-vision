@@ -11,12 +11,12 @@ type Mention = {
   points?: number;
   comments?: number;
   first_seen_at?: string;
-  sources: { name: string; reliability: number; kind: string } | null;
+  sources: { name: string; reliability: number; kind: string; lang?: string | null } | null;
 };
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
+  "id, title, title_fr, summary_fr, title_en, summary_en, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind, lang)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
 
 type XStats = { views: number | null; likes: number; reposts: number; quotes: number; posted_at?: string | null };
 export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[]; x_posts?: XStats[] };
@@ -26,6 +26,9 @@ export type Cluster = {
   title: string;
   title_fr: string | null;
   summary_fr: string | null;
+  /** Traduction anglaise d'une news venue d'une source en langue étrangère (affichée par défaut) */
+  title_en?: string | null;
+  summary_en?: string | null;
   why_fr: string | null;
   /** Version longue en français (300 à 500 mots), pour les news qui ont du poids */
   long_fr?: string | null;
@@ -121,7 +124,10 @@ export function describe(c: Cluster) {
   const press = articles.filter((a) => pressReliability(a) >= 0 && a.title?.trim());
   const bestPress = press.reduce<Article | undefined>((best, a) => (!best || pressReliability(a) > pressReliability(best) ? a : best), undefined);
   const main = (!c.x_only && bestPress) || articles[0];
-  const title = main && bestPress && main === bestPress ? main.title : c.title;
+  const original = main && bestPress && main === bestPress ? main.title : c.title;
+  // Source en langue étrangère : on montre la traduction (anglais, sinon français), jamais le texte d'origine
+  const foreignLang = main?.mentions.find((m) => m.sources?.lang)?.sources?.lang ?? null;
+  const title = foreignLang ? (c.title_en ?? c.title_fr ?? original) : original;
   const bySource = new Map<string, SourceLink>();
   for (const a of articles) {
     for (const m of a.mentions) {
@@ -138,7 +144,9 @@ export function describe(c: Cluster) {
   const firstAt = c.published_at ?? c.first_seen_at;
   const relayed = new Date(c.latest_at).getTime() - new Date(firstAt).getTime() > RELAY_MIN_MS;
   const hot = c.source_count >= 2 && c.popularity >= HOT_POPULARITY && Date.now() - new Date(firstAt).getTime() < HOT_HOURS * 3600_000;
-  const excerpt = cleanExcerpt(main?.excerpt, title) ?? cleanExcerpt(articles.find((a) => cleanExcerpt(a.excerpt, a.title))?.excerpt, title);
+  const excerpt = foreignLang
+    ? (c.summary_en ?? null)
+    : (cleanExcerpt(main?.excerpt, title) ?? cleanExcerpt(articles.find((a) => cleanExcerpt(a.excerpt, a.title))?.excerpt, title));
   const xPosts = xPostsOf(articles);
   const xCount = Math.max(c.x_count ?? 0, xPosts.length);
   const xViews = Math.max(c.x_views ?? 0, xPosts.reduce((t, p) => t + (p.views ?? 0), 0));
@@ -147,7 +155,9 @@ export function describe(c: Cluster) {
     title,
     href: safeHref(main?.url),
     excerpt,
-    originalIsFrench: isFrench(title),
+    originalIsFrench: !foreignLang && isFrench(title),
+    /** Langue d'origine d'une source étrangère (ja, zh, ko, de…), sinon null */
+    foreignLang,
     sources: [...sources].sort((x, y) => y.reliability - x.reliability),
     mainSource,
     others,
@@ -476,6 +486,7 @@ export function NewsCard({ c, categoryName, isNew, topics }: { c: Cluster; categ
         titleFr={c.title_fr}
         summaryFr={c.summary_fr}
         originalIsFrench={d.originalIsFrench}
+        translatedFrom={d.foreignLang}
         why={c.why_fr}
         longFr={c.long_fr}
         whyMode="fr"

@@ -53,6 +53,7 @@ function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolea
       titleFr={c.title_fr}
       summaryFr={firstSentence(c.summary_fr, 220)}
       originalIsFrench={d.originalIsFrench}
+      translatedFrom={d.foreignLang}
       why={c.why_fr} longFr={c.long_fr}
       whyMode={full ? "always" : "fr"}
       size="sm"
@@ -281,6 +282,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
                 titleFr={lead.title_fr}
                 summaryFr={lead.summary_fr}
                 originalIsFrench={leadInfo.originalIsFrench}
+                translatedFrom={leadInfo.foreignLang}
                 why={lead.why_fr} longFr={lead.long_fr}
                 whyMode="always"
                 size="lg"

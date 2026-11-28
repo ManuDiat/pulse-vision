@@ -24,11 +24,20 @@ type Result = {
   kind?: string | null;
   hide?: string | null;
   same_event_as?: number | null;
+  /** News étrangère (translate dans le lot) : traduction anglaise, affichée par défaut sur le site */
+  title_en?: string | null;
+  summary_en?: string | null;
 };
 const KINDS = new Set(["annonce", "etude", "outil", "depot", "opinion", "tutoriel", "autre"]);
 const HIDES = new Set(["promo", "spam", "vide"]);
 
-function validate(raw: unknown, allowed: Set<number>, candidates: Map<number, Set<number>>, light: Set<number>): Result[] {
+function validate(
+  raw: unknown,
+  allowed: Set<number>,
+  candidates: Map<number, Set<number>>,
+  light: Set<number>,
+  foreign: Set<number>,
+): Result[] {
   if (!Array.isArray(raw)) throw new Error("ai-results.json doit contenir un tableau JSON.");
   const errors: string[] = [];
   raw.forEach((r, i) => {
@@ -42,10 +51,18 @@ function validate(raw: unknown, allowed: Set<number>, candidates: Map<number, Se
     if (o.relevance !== undefined && o.relevance !== null && (typeof o.relevance !== "number" || o.relevance < 0 || o.relevance > 100))
       errors.push(`${where} : relevance invalide`);
     if (typeof o.title_fr !== "string" || !o.title_fr.trim() || o.title_fr.length > 300) errors.push(`${where} : title_fr invalide`);
-    // Post X seul (light) : résumé facultatif
-    const optional = light.has(o.id as number) && (o.summary_fr === undefined || o.summary_fr === null);
+    // Post X seul (light) : résumé facultatif, sauf s'il est étranger (le site montre alors sa traduction)
+    const isForeign = foreign.has(o.id as number);
+    const optional = light.has(o.id as number) && !isForeign && (o.summary_fr === undefined || o.summary_fr === null);
     if (!optional && (typeof o.summary_fr !== "string" || !o.summary_fr.trim() || o.summary_fr.length > 2000))
       errors.push(`${where} : summary_fr invalide`);
+    if (isForeign) {
+      if (typeof o.title_en !== "string" || !o.title_en.trim() || o.title_en.length > 300) errors.push(`${where} : title_en invalide (news à traduire)`);
+      if (typeof o.summary_en !== "string" || !o.summary_en.trim() || o.summary_en.length > 2000)
+        errors.push(`${where} : summary_en invalide (news à traduire)`);
+    } else if ((o.title_en ?? null) !== null || (o.summary_en ?? null) !== null) {
+      errors.push(`${where} : title_en et summary_en seulement pour une news à traduire`);
+    }
     if (o.why_fr !== undefined && o.why_fr !== null && (typeof o.why_fr !== "string" || o.why_fr.length > 400))
       errors.push(`${where} : why_fr invalide`);
     if (o.category !== null && typeof o.category !== "string") errors.push(`${where} : category invalide`);
@@ -64,7 +81,7 @@ async function main() {
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
   const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as {
     batch_id: string;
-    items: { id: number; light?: boolean; candidates?: { id: number }[] }[];
+    items: { id: number; light?: boolean; translate?: string; candidates?: { id: number }[] }[];
   };
   const candidates = new Map(pending.items.map((i) => [i.id, new Set((i.candidates ?? []).map((c) => c.id))]));
   const light = new Set(pending.items.filter((i) => i.light).map((i) => i.id));
@@ -78,10 +95,26 @@ async function main() {
     if (typeof r?.id === "number" && seen.has(r.id)) throw new Error(`id ${r.id} présent deux fois dans les résultats.`);
     if (typeof r?.id === "number") seen.add(r.id);
   }
-  const results = validate(raw, new Set(pending.items.map((i) => i.id)), candidates, light);
+  const foreign = new Set(pending.items.filter((i) => i.translate).map((i) => i.id));
+  const results = validate(raw, new Set(pending.items.map((i) => i.id)), candidates, light, foreign);
+
+  // Traductions anglaises d'abord : elles ne sont acceptées que tant que la news n'est pas notée
+  const en = results.filter((r) => foreign.has(r.id)).map((r) => ({ id: r.id, title_en: r.title_en, summary_en: r.summary_en }));
+  if (en.length) {
+    const tr = must(
+      await publicDb().rpc("scoring_apply_en", { p_token: token, p_batch: pending.batch_id, p_items: en }),
+      "enregistrement des traductions anglaises",
+    ) as { translated: number; rejected: { item: string; error: string }[] };
+    console.log(`${tr.translated} news traduites en anglais.`);
+    if (tr.rejected.length) {
+      console.log("Traductions refusées par la base :");
+      for (const r of tr.rejected) console.log(`- ${r.error} (${r.item})`);
+    }
+  }
+  const forScoring = results.map(({ title_en: _t, summary_en: _s, ...rest }) => rest);
 
   const res = must(
-    await publicDb().rpc("scoring_apply", { p_token: token, p_batch: pending.batch_id, p_results: results }),
+    await publicDb().rpc("scoring_apply", { p_token: token, p_batch: pending.batch_id, p_results: forScoring }),
     "enregistrement des notes",
   ) as { scored: number; merged?: number; merge_refused?: [number, number][]; rejected: { item: string; error: string }[]; remaining_in_batch: number };
 

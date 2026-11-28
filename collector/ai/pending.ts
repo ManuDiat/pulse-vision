@@ -13,7 +13,21 @@ const MAX_CANDIDATES = 8;
 
 type Recent = [id: number, title: string, titleFr: string | null, firstAt: string, sourceCount: number, summaryFr?: string | null];
 type Article = { title?: string | null; excerpt?: string | null; content?: string | null };
-type Item = { id: number; title: string; published_at?: string | null; source_count?: number; articles?: Article[]; candidates?: unknown[] };
+type Item = {
+  id: number;
+  title: string;
+  published_at?: string | null;
+  source_count?: number;
+  light?: boolean;
+  articles?: Article[];
+  candidates?: unknown[];
+  /** Langue d'origine d'une news étrangère (ja, zh, ko, de…) : la notation doit aussi la traduire en anglais */
+  translate?: string;
+};
+
+/** News étrangère : texte lu raccourci (le japonais ou le chinois coûte bien plus de jetons à lire). */
+const FOREIGN_LEAD = 1200;
+const FOREIGN_OTHER = 300;
 
 /** Texte d'une news à noter : titres de ses articles et début du premier extrait (pas encore de résumé). */
 function itemDoc(item: Item): Doc {
@@ -34,6 +48,27 @@ async function main() {
     await publicDb().rpc("scoring_pending", { p_token: token, p_limit: limit }),
     "réservation du lot",
   ) as { batch_id: string; backlog: number; items: Item[] };
+
+  // Sources en langues étrangères : traduction anglaise demandée, texte lu raccourci
+  if (data.items.length) {
+    const langs = must(
+      await publicDb().rpc("scoring_langs", { p_token: token, p_batch: data.batch_id }),
+      "langues du lot",
+    ) as Record<string, string>;
+    for (const item of data.items) {
+      const lang = langs[String(item.id)];
+      if (!lang) continue;
+      item.translate = lang;
+      let first = true;
+      for (const a of item.articles ?? []) {
+        if (a.content) {
+          a.content = a.content.slice(0, first ? FOREIGN_LEAD : FOREIGN_OTHER);
+          first = false;
+        }
+        if (a.excerpt) a.excerpt = a.excerpt.slice(0, 500);
+      }
+    }
+  }
 
   // Regroupement par sens : on propose à l'IA les news proches, et la base les retient pour
   // n'accepter une fusion que vers l'une d'elles
@@ -72,7 +107,10 @@ async function main() {
       2,
     ),
   );
-  console.log(`Lot ${data.batch_id} : ${data.items.length} news à noter (${data.backlog} en attente au total) → ${out}`);
+  const foreign = data.items.filter((i) => i.translate).length;
+  console.log(
+    `Lot ${data.batch_id} : ${data.items.length} news à noter${foreign ? `, dont ${foreign} à traduire en anglais` : ""} (${data.backlog} en attente au total) → ${out}`,
+  );
 }
 
 main().catch((e) => {
