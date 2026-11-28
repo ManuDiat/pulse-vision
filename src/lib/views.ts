@@ -7,8 +7,8 @@ export type ViewDef = {
   slug: string;
   name: string;
   question: string;
-  /** Galerie d'origine : 1 (première planche), 2 (Codex, deuxième planche), C (idée de Claude), 3 (troisième planche) */
-  from: "1" | "2" | "3" | "C";
+  /** Galerie d'origine : 1 (première planche), 2 (Codex, deuxième planche), C (idée de Claude), 3 (troisième planche), 4 (quatrième planche) */
+  from: "1" | "2" | "3" | "4" | "C";
   ready: boolean;
   /** Donnée qui manque encore, pour les vues pas prêtes */
   needs?: string;
@@ -28,7 +28,7 @@ const FAMILY_OF: Record<string, Family> = {
   matrice: "comparer", radar: "comparer", rang: "comparer", dispersion: "comparer", "poids-premier": "comparer", composition: "comparer", podium: "comparer", labos: "comparer", "face-a-face": "comparer", banc: "comparer",
   silence: "temps", durees: "temps", intervalles: "temps", anneaux: "temps", horloge: "temps", nuit: "temps", "demi-vie": "temps", heures: "temps", "loupe-semaine": "temps", metro: "temps", calendrier: "temps", riviere: "temps", sismographes: "temps", classement: "temps", depuis: "temps", accelerations: "temps", agenda: "temps",
   filtres: "trier", etages: "trier", quotas: "trier", seuil: "trier",
-  archipel: "liens", ricochets: "liens", acteurs: "liens", terrains: "liens",
+  archipel: "liens", ricochets: "liens", "graphe-acteurs": "liens", cotoie: "liens", chemin: "liens", "dossiers-lies": "liens", passerelles: "liens", appartenances: "liens", voisinages: "liens", toile: "liens", skyline: "liens", periodique: "liens", "memoire-acteur": "liens", "avant-coureurs": "liens", relais: "liens", acteurs: "liens", terrains: "liens",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
@@ -81,6 +81,20 @@ export const VIEWS: ViewDef[] = [
   { slug: "terminal", name: "Terminal", question: "Tout voir d'un coup, en lignes serrées et triables ?", from: "3", ready: true },
   { slug: "index", name: "Index de A à Z", question: "Où sont toutes les news sur ce nom ?", from: "3", ready: true },
   { slug: "entonnoir", name: "Entonnoir", question: "Sur tout ce qui a été collecté, que reste-t-il ?", from: "3", ready: true },
+  // Lot 5 : liens et acteurs (galeries 3 et 4)
+  { slug: "graphe-acteurs", name: "Graphe des acteurs", question: "Qui est au cœur des affaires du moment ?", from: "3", ready: true },
+  { slug: "cotoie", name: "Qui côtoie qui", question: "Quels acteurs apparaissent souvent ensemble ?", from: "3", ready: true },
+  { slug: "chemin", name: "Chemin entre deux acteurs", question: "Par quelles news passe-t-on d'un acteur à l'autre ?", from: "4", ready: true },
+  { slug: "dossiers-lies", name: "Dossiers liés", question: "Quelles affaires partagent les mêmes acteurs ?", from: "4", ready: true },
+  { slug: "passerelles", name: "Dossiers passerelles", question: "Quelle affaire relie deux de mes sujets ?", from: "3", ready: true },
+  { slug: "appartenances", name: "Table des appartenances", question: "Quelles news réunissent exactement les mêmes acteurs et le même thème ?", from: "3", ready: true },
+  { slug: "voisinages", name: "Carte des voisinages", question: "Quelles news se ressemblent malgré des dossiers différents ?", from: "3", ready: true },
+  { slug: "toile", name: "Toile d'un mot", question: "Tout ce qui tourne autour d'un mot peu courant ?", from: "3", ready: true },
+  { slug: "skyline", name: "Skyline des acteurs", question: "Quel acteur domine la ville en ce moment ?", from: "3", ready: true },
+  { slug: "periodique", name: "Tableau périodique des acteurs", question: "Qui sont les éléments du moment ?", from: "3", ready: true },
+  { slug: "memoire-acteur", name: "Mémoire d'un acteur", question: "Qu'a fait cet acteur, jour après jour ?", from: "4", ready: true },
+  { slug: "avant-coureurs", name: "Avant-coureurs", question: "Quelles news discrètes annonçaient une affaire majeure ?", from: "4", ready: true },
+  { slug: "relais", name: "Relais entre thèmes", question: "Qu'est-ce qui suit une annonce, dans quel thème ?", from: "3", ready: true },
   { slug: "depuis", name: "Depuis mon passage", question: "Qu'ai-je manqué sur les affaires que je connais ?", from: "2", ready: false, needs: "l'heure de chaque lecture" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "accelerations", name: "Accélérations", question: "Quelle affaire prend ou perd de la vitesse ?", from: "2", ready: false, needs: "l'heure de chaque reprise" },

@@ -19,6 +19,7 @@ import {
 } from "@/components/Views";
 import { ClassementView, CompositionView, DispersionView, EntonnoirView, EtagesView, FiltresView, IndexView, LabosView, PalmaresView, PodiumView, PoidsPremierView, QuotasView, RangView, SeuilView, TerminalView } from "@/components/ViewsCompare";
 import { ArchipelView, CalendrierView, DiptyqueView, EchosView, MetroView, MosaiqueView, RadarView, RiviereView, SemaineView, SismographesView, SujetView } from "@/components/ViewsAtlas";
+import { AppartenancesView, AvantCoureursView, CheminView, CotoieView, DossiersLiesView, GrapheActeursView, MemoireActeurView, PasserellesView, PeriodiqueView, RelaisView, SkylineView, ToileView, VoisinagesView } from "@/components/ViewsLinks";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +46,19 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   heures: HeuresView,
   "loupe-semaine": SemaineView,
   sujet: SujetView,
+  "graphe-acteurs": GrapheActeursView,
+  cotoie: CotoieView,
+  chemin: CheminView,
+  "dossiers-lies": DossiersLiesView,
+  passerelles: PasserellesView,
+  appartenances: AppartenancesView,
+  voisinages: VoisinagesView,
+  toile: ToileView,
+  skyline: SkylineView,
+  periodique: PeriodiqueView,
+  "memoire-acteur": MemoireActeurView,
+  "avant-coureurs": AvantCoureursView,
+  relais: RelaisView,
   archipel: ArchipelView,
   metro: MetroView,
   calendrier: CalendrierView,
@@ -71,7 +85,7 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   entonnoir: EntonnoirView,
 };
 const DEFAULT_PERIOD: ViewPeriod = "24h";
-const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", "3": "Galerie 3", C: "Idée de Claude" };
+const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", "3": "Galerie 3", "4": "Galerie 4", C: "Idée de Claude" };
 
 type Params = Record<string, string | string[] | undefined>;
 const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? "s" : ""}`;
@@ -111,6 +125,9 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
     f: short(one(p.f), /^[a-z,-]{1,80}$/),
     ordre: short(one(p.ordre), /^[a-z,]{1,16}$/),
     tri: short(one(p.tri), /^[a-z]{1,10}$/),
+    a: short(one(p.a), /^[a-z0-9-]{1,32}$/),
+    b: short(one(p.b), /^[a-z0-9-]{1,32}$/),
+    mot: short(one(p.mot), /^[\p{Ll}\p{N}][\p{Ll}\p{N}-]{1,39}$/u),
   };
   const base = { periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug };
   const scope = `${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${theme ? ` en ${theme.name}` : ""}`;
