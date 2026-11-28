@@ -10,7 +10,8 @@
     "weekly": "tsx ai/weekly.ts",
     "xlink": "tsx ai/xlink.ts",
     "regroup": "tsx ai/regroup.ts",
-    "magnitude": "tsx ai/magnitude.ts"
+    "magnitude": "tsx ai/magnitude.ts",
+    "dossiers": "tsx ai/dossiers.ts"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
