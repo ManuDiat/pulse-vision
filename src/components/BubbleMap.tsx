@@ -81,10 +81,10 @@ const HALO = { paintOrder: "stroke", stroke: "#0c0e12", strokeWidth: 4, strokeLi
 export function BubbleMap({ bubbles, width = 980, height = 520, label }: { bubbles: Bubble[]; width?: number; height?: number; label: string }) {
   const W = width;
   const H = height;
-  // Rayon : de 18 (mineure seule) à ~92 (majeure très reprise avec plusieurs épisodes)
+  // Rayon : de ~18 (mineure seule) à ~100 (majeure très reprise avec plusieurs épisodes), écart marqué
   const scale = Math.min(1, Math.sqrt((W * H) / (980 * 520)));
   const objs = bubbles.map((b) => {
-    const r = (18 + 9 * b.weight + 3 * Math.min(b.items.length - 1, 6)) * scale;
+    const r = (16 + 1.6 * b.weight ** 2 + 3 * Math.min(b.items.length - 1, 6)) * scale;
     const sat = b.items.length > 1 ? 9 * scale + 12 : 4;
     return { b, r, f: r + sat };
   });
