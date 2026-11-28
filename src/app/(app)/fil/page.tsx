@@ -5,7 +5,7 @@ import { CLUSTER_SELECT, NewsCard, type Cluster } from "@/components/NewsCard";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { FilterSelect } from "@/components/FilterSelect";
-import { IconChevron, IconEmpty, IconError, IconFollow, IconHot, IconNext, IconPrev } from "@/components/Icons";
+import { IconChevron, IconClock, IconEmpty, IconError, IconFollow, IconHot, IconNext, IconPrev } from "@/components/Icons";
 import { getTopics, topicMap } from "@/lib/topics";
 import { getSeries } from "@/lib/trends";
 import { Sparkline } from "@/components/Trends";
@@ -75,6 +75,13 @@ const SIGNAL_MIN_RELIABILITY = 4;
 // Pour toi : pertinence ≥ 58, soit au moins « dans ses thèmes » et « un fait nouveau clair » (fit 2, value 2)
 const TIER_LIMITS = { une: 4, pourToi: 6, pourToiMinRelevance: 58, notables: 20, brief: 60 };
 const BRIEF_SHOWN = 12;
+/** Fin estimée du prochain tri : la notation part chaque heure à la minute 59 (UTC) et dure une dizaine de minutes */
+function nextScoring(now = Date.now()): Date {
+  const d = new Date(now);
+  d.setUTCMinutes(59, 0, 0);
+  if (d.getTime() <= now) d.setUTCHours(d.getUTCHours() + 1);
+  return new Date(d.getTime() + 10 * 60_000);
+}
 
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
   key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
@@ -205,16 +212,21 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     return { rows: (data ?? []) as unknown as Cluster[], error };
   };
 
+  // Importantes : une news pas encore notée n'a ni note, ni traduction, ni regroupement avec l'affaire qu'elle
+  // suit (souvent un sujet déjà vu) ; elle attend le prochain tri, et on dit combien attendent
+  let pending = 0;
   const loadTiers = async (): Promise<{ tiers: Tiers | null; error: { message: string } | null }> => {
     if (sort !== "importance") return { tiers: null, error: null };
-    const { data, error } = await fetchPaged<LightRow>((from, to) =>
-      filtered(supabase.from("clusters").select(`${LIGHT_SELECT}${topicJoin}` as typeof LIGHT_SELECT))
+    const { data, error } = await fetchPaged<LightRow & { scored_at: string | null }>((from, to) =>
+      filtered(supabase.from("clusters").select(`${LIGHT_SELECT}, scored_at${topicJoin}` as typeof LIGHT_SELECT))
         .order("first_at", { ascending: false })
         .order("id", { ascending: false })
         .range(from, to),
     );
     if (error) return { tiers: null, error };
-    const ranked = await rankRows(supabase, data, PERIODS[period]);
+    const scored = data.filter((c) => c.scored_at);
+    pending = data.length - scored.length;
+    const ranked = await rankRows(supabase, scored, PERIODS[period]);
     if (ranked.error) return { tiers: null, error: ranked.error };
     return buildTiers(supabase, ranked.rows, TIER_LIMITS);
   };
@@ -416,7 +428,15 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
             </div>
           </section>
         )}
-        {list.length === 0 && !error && (
+        {tiers && pending > 0 && (
+          <p className="m-0 mb-2 text-sm text-subtle">
+            <IconClock size={14} className="mr-1.5 inline align-[-2px]" />
+            {pending === 1 ? "1 news arrivée attend" : `${pending} news arrivées attendent`} le prochain tri, vers {formatTime(nextScoring())} : note, traduction et regroupement avec les sujets déjà vus.
+{" "}
+            <FilLink href={href(p, { tri: "recent" })} className={link}>Les voir tout de suite</FilLink>
+          </p>
+        )}
+        {list.length === 0 && !error && !(tiers && pending > 0) && (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
             <IconEmpty size={24} className="text-subtle" />
             <p className="m-0">
@@ -472,9 +492,13 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
             )}
             {tiers.brief.length > 0 && (
               <section aria-label="En bref" className="mt-10 first:mt-2">
-                <TierTitle note={`${tiers.briefTotal} autres news, les plus récentes d'abord`}>En bref</TierTitle>
+                <TierTitle note={`${tiers.briefTotal} autres news, les plus récentes d'abord ; clique pour déplier`}>En bref</TierTitle>
                 <div className="rounded-xl border border-line bg-card px-4">
-                  {tiers.brief.slice(0, BRIEF_SHOWN).map((c) => <BriefRow key={c.id} c={c} />)}
+                  {tiers.brief.slice(0, BRIEF_SHOWN).map((c) => (
+                    <BriefRow key={c.id} c={c}>
+                      <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
+                    </BriefRow>
+                  ))}
                 </div>
                 {tiers.brief.length > BRIEF_SHOWN && (
                   <details className="group mt-2">
@@ -484,7 +508,11 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
                       <span className="hidden group-open:inline">Replier</span>
                     </summary>
                     <div className="mt-2 rounded-xl border border-line bg-card px-4">
-                      {tiers.brief.slice(BRIEF_SHOWN).map((c) => <BriefRow key={c.id} c={c} />)}
+                      {tiers.brief.slice(BRIEF_SHOWN).map((c) => (
+                    <BriefRow key={c.id} c={c}>
+                      <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
+                    </BriefRow>
+                  ))}
                     </div>
                   </details>
                 )}
