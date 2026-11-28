@@ -11,15 +11,32 @@ type Mention = {
   points?: number;
   comments?: number;
   first_seen_at?: string;
-  sources: { name: string; reliability: number; kind: string } | null;
+  sources: { name: string; reliability: number; kind: string; url?: string } | null;
 };
+
+/**
+ * Le média d'un article, comme la base le compte (mention_publisher, migration 0034) : un relais Google News
+ * prend le nom et le site du vrai média, pour qu'un même article ne compte jamais pour deux rédactions.
+ */
+function outletOf(a: Article, s: NonNullable<Mention["sources"]>): { key: string; name: string } {
+  if (s.kind === "rss" && a.origin_host) return { key: `site:${a.origin_host}`, name: a.origin_name || s.name };
+  if (s.kind === "rss" && s.url) {
+    try {
+      const host = new URL(s.url).hostname.toLowerCase().replace(/^www\./, "");
+      if (host !== "news.google.com") return { key: `site:${host}`, name: s.name };
+    } catch {
+      /* lien de flux illisible : on garde le nom */
+    }
+  }
+  return { key: `src:${s.name}`, name: s.name };
+}
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
+  "id, title, title_fr, summary_fr, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, origin_host, origin_name, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind, url)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
 
 type XStats = { views: number | null; likes: number; reposts: number; quotes: number; posted_at?: string | null };
-export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; mentions: Mention[]; x_posts?: XStats[] };
+export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; origin_host?: string | null; origin_name?: string | null; mentions: Mention[]; x_posts?: XStats[] };
 
 export type Cluster = {
   id: number;
@@ -125,12 +142,17 @@ export function describe(c: Cluster) {
   const bySource = new Map<string, SourceLink>();
   for (const a of articles) {
     for (const m of a.mentions) {
-      if (!m.sources || bySource.has(m.sources.name)) continue;
-      bySource.set(m.sources.name, { name: m.sources.name, url: a.url, reliability: m.sources.reliability, discussion: m.discussion_url });
+      if (!m.sources) continue;
+      const o = outletOf(a, m.sources);
+      const prev = bySource.get(o.key);
+      // Même média par deux chemins (flux direct et Google News) : on garde le plus fiable
+      if (prev && prev.reliability >= m.sources.reliability) continue;
+      bySource.set(o.key, { name: o.name, url: a.url, reliability: m.sources.reliability, discussion: m.discussion_url ?? prev?.discussion ?? null });
     }
   }
   const sources = [...bySource.values()];
-  const mainSource = main?.mentions.find((m) => m.sources)?.sources?.name ?? sources[0]?.name ?? null;
+  const mainMention = main?.mentions.find((m) => m.sources)?.sources;
+  const mainSource = (main && mainMention ? bySource.get(outletOf(main, mainMention).key)?.name : null) ?? sources[0]?.name ?? null;
   const others = sources.length - (mainSource ? 1 : 0);
 
   const kinds = articles.flatMap((a) => a.mentions.map((m) => m.sources?.kind));
@@ -269,7 +291,8 @@ function timelineOf(c: Cluster, d: Info): TimelineEvent[] {
       const published = isDiscussion ? null : a.published_at;
       const at = published ?? m.first_seen_at ?? c.first_seen_at;
       // Un fil de discussion par lien (plusieurs fils d'un même site restent distincts) ; un article par source
-      const key = isDiscussion ? `d-${m.discussion_url ?? s.name}` : `s-${s.name}`;
+      const o = outletOf(a, s);
+      const key = isDiscussion ? `d-${m.discussion_url ?? s.name}` : `s-${o.key}`;
       const prev = bySource.get(key);
       if (prev && new Date(prev.at) <= new Date(at)) continue;
       const stats = [m.points ? plural(m.points, "point", "points") : null, m.comments ? plural(m.comments, "commentaire", "commentaires") : null].filter(Boolean).join(" · ");
@@ -278,7 +301,7 @@ function timelineOf(c: Cluster, d: Info): TimelineEvent[] {
         at,
         seen: !isDiscussion && !published,
         kind: isDiscussion ? "discussion" : "article",
-        label: isDiscussion ? `Discussion sur ${s.name}` : s.name,
+        label: isDiscussion ? `Discussion sur ${s.name}` : o.name,
         url: safeHref(isDiscussion ? m.discussion_url : a.url),
         reliability: isDiscussion ? 0 : s.reliability,
         detail: stats || null,
