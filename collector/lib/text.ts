@@ -84,6 +84,11 @@ const AI_PATTERN = new RegExp(
     "fine-?tun", "inference", "inférence", "\\bgpu", "nvidia", "robot", "humano[iï]d", "autonomous",
     "autonome", "self-driving", "waymo", "tesla optimus", "\\bxai\\b", "\\bgrok\\b", "deepseek", "qwen",
     "perplexity", "cursor", "\\bmcp\\b", "embedding", "multimodal", "\\bagi\\b", "superintelligence",
+    // Sources étrangères (le « AI » collé à un idéogramme est déjà pris par \bai\b)
+    "人工知能", "機械学習", "ロボット", "ヒューマノイド", "人工智能", "大模型", "机器人", "機器人", "智能体", "具身",
+    "인공지능", "로봇", "생성형", "에이전트", "휴머노이드", "\\bki\\b", "künstliche intelligenz", "roboter", "sprachmodell",
+    "inteligencia artificial", "intelig[eê]ncia artificial", "intelligenza artificiale", "robô", "нейросет", "искусственн",
+    "(^|[^а-яё])ии([^а-яё]|$)", "בינה מלאכותית", "trí tuệ nhân tạo",
   ].join("|"),
   "i",
 );
