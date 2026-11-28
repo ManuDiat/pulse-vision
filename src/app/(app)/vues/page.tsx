@@ -25,6 +25,7 @@ import { BandeauContexteView, BourseView, DefilantView, EprouvettesView, Etagere
 import { CarteJourView, CarteMentaleView, IntegrationsView, KiosqueView } from "@/components/ViewsShow";
 import { ContradictionsView, DansCeuxCiView, OngletsView, ProximiteView, SoustractionView } from "@/components/ViewsSearch";
 import { FenetreView, IndexMiniView, KanbanView, PlateauView, VoletsView } from "@/components/ViewsFormats";
+import { HuggingFaceView, LanguesView, PapiersView, VoixView } from "@/components/ViewsMore";
 import { EnChiffresView, FacettesView, FilContinuView, LectureLongueView, ParDateView, PhrasesView } from "@/components/ViewsNav";
 import { AvisDossierView, EnvahissantsView, ExAequoView, FraicheurView } from "@/components/ViewsTri";
 import { CoteACoteView, DoublonsView, JournalView, LanceursView, MasquesView, RattachesView, ThermometreView, TweetNewsView, VoixOfficiellesView } from "@/components/ViewsX";
@@ -175,6 +176,10 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   "index-miniature": IndexMiniView,
   plateau: PlateauView,
   kanban: KanbanView,
+  voix: VoixView,
+  "hugging-face": HuggingFaceView,
+  papiers: PapiersView,
+  langues: LanguesView,
   consequence: ConsequenceView,
   archipel: ArchipelView,
   metro: MetroView,
