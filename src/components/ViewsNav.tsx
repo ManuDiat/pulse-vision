@@ -10,6 +10,7 @@ import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
 import { viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { fold, sameWord, wordsOf } from "@/lib/words";
 
 const DAY = 24 * 3600_000;
 const TZ = "Asia/Dubai";
@@ -74,24 +75,6 @@ const NewsLine = ({
     </Link>
   </li>
 );
-/** Texte sans accents ni casse, pour comparer des mots */
-const fold = (s: string) =>
-  s.toLocaleLowerCase("fr").normalize("NFD").replace(/\p{M}/gu, "");
-const wordsOf = (s: string) =>
-  fold(s)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
-/** Un mot cherché retrouve le même mot au singulier ou au pluriel ; un préfixe seulement s'il est long (mode ≠ modération) */
-const sameWord = (x: string, w: string) => {
-  const s = w.replace(/[sx]$/, "");
-  return (
-    x === w ||
-    x === s ||
-    x === `${s}s` ||
-    x === `${s}x` ||
-    (s.length >= 6 && x.startsWith(s))
-  );
-};
 /** Formulaire de recherche en GET : garde la vue, la période et le thème */
 const SearchForm = ({
   slug,
