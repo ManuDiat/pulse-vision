@@ -495,11 +495,9 @@ async function main() {
   console.table(report);
   console.log(`Statut : ${status}, ${failures} source(s) en erreur sur ${sources.length}.`);
   if (status === "error") process.exit(1);
-  // Le compte X connecté a été freiné ou refusé : job en rouge pour que ça se voie tout de suite
-  if (xPaused) {
-    console.error(`Compte X en pause : ${JSON.stringify(xAccountsReport())}`);
-    process.exit(1);
-  }
+  // Le compte X connecté a été freiné ou refusé : les comptes restants sont reportés au passage suivant,
+  // le job reste en succès, avec une alerte visible dans GitHub et le statut « partial » dans le journal
+  if (xPaused) console.log(`::warning title=Compte X en pause::${JSON.stringify(xAccountsReport())} ; comptes restants reportés au passage suivant`);
 }
 
 main().catch((e) => {
