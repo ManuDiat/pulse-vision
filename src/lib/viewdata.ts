@@ -18,15 +18,15 @@ export function viewHref(base: ViewBase, v: string, extra: Record<string, string
   return `/vues?${qs.toString()}`;
 }
 
-export type ViewRow = Ranked & { kind: string | null; x_views: number | null };
+export type ViewRow = Ranked & { kind: string | null; x_views: number | null; x_count: number | null };
 export type ViewData = { rows: ViewRow[]; dossiers: Map<number, string>; error: { message: string } | null };
 
 export async function loadViewData(supabase: SupabaseClient, hours: number, theme: string | null): Promise<ViewData> {
   const since = new Date(Date.now() - hours * 3600_000).toISOString();
-  const { data, error } = await fetchPaged<LightRow & { kind: string | null; scored_at: string | null; x_views: number | null }>((from, to) => {
+  const { data, error } = await fetchPaged<LightRow & { kind: string | null; scored_at: string | null; x_views: number | null; x_count: number | null }>((from, to) => {
     let q = supabase
       .from("clusters")
-      .select(`${LIGHT_SELECT}, kind, scored_at, x_views`)
+      .select(`${LIGHT_SELECT}, kind, scored_at, x_views, x_count`)
       .gte("first_at", since)
       .gt("source_count", 0)
       .eq("x_only", false)
@@ -41,7 +41,7 @@ export async function loadViewData(supabase: SupabaseClient, hours: number, them
   const ranked = await rankRows(supabase, usable, hours);
   if (ranked.error) return { rows: [], dossiers: new Map(), error: ranked.error };
   const extra = new Map(usable.map((c) => [c.id, c]));
-  const rows = ranked.rows.map((r) => ({ ...r, kind: extra.get(r.id)?.kind ?? null, x_views: extra.get(r.id)?.x_views ?? null }));
+  const rows = ranked.rows.map((r) => ({ ...r, kind: extra.get(r.id)?.kind ?? null, x_views: extra.get(r.id)?.x_views ?? null, x_count: extra.get(r.id)?.x_count ?? null }));
   const dossiers = new Map<number, string>();
   const ids = [...new Set(rows.map((r) => r.dossier_id).filter((d): d is number => d != null))];
   for (const part of chunks(ids)) {

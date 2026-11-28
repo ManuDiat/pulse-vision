@@ -17,6 +17,7 @@ import {
   QuartiersView,
   type ViewProps,
 } from "@/components/Views";
+import { ArchipelView, CalendrierView, DiptyqueView, EchosView, MetroView, MosaiqueView, RadarView, RiviereView, SemaineView, SismographesView, SujetView } from "@/components/ViewsAtlas";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +42,17 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   nuit: NuitView,
   "demi-vie": DemiVieView,
   heures: HeuresView,
+  "loupe-semaine": SemaineView,
+  sujet: SujetView,
+  archipel: ArchipelView,
+  metro: MetroView,
+  calendrier: CalendrierView,
+  riviere: RiviereView,
+  mosaique: MosaiqueView,
+  sismographes: SismographesView,
+  diptyque: DiptyqueView,
+  radar: RadarView,
+  echos: EchosView,
 };
 const DEFAULT_PERIOD: ViewPeriod = "24h";
 const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", "3": "Galerie 3", C: "Idée de Claude" };
@@ -69,7 +81,16 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const { rows, dossiers, error } = await loadViewData(supabase, hours, theme?.slug ?? null);
   // Seuls des paramètres validés arrivent aux vues : identifiants entiers, choix dans une liste fermée
   const id = (v: string | undefined) => (v && /^\d{1,12}$/.test(v) ? v : undefined);
-  const params = { news: id(one(p.news)), dossier: id(one(p.dossier)), min: one(p.min), tiroir: one(p.tiroir) };
+  const jour = one(p.jour);
+  const sujet = one(p.sujet);
+  const params = {
+    news: id(one(p.news)),
+    dossier: id(one(p.dossier)),
+    min: one(p.min),
+    tiroir: one(p.tiroir),
+    jour: jour && /^\d$/.test(jour) ? jour : undefined,
+    sujet: sujet && /^[a-z0-9-]{1,48}$/.test(sujet) ? sujet : undefined,
+  };
   const base = { periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug };
   const scope = `${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${theme ? ` en ${theme.name}` : ""}`;
   const href = (change: { periode?: string; theme?: string }) => viewHref({ ...base, ...change }, view.slug, params);

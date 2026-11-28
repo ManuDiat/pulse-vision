@@ -1,0 +1,720 @@
+/**
+ * Vues du lot 3 : la fin de la galerie 1 (semaine rejouable, sujet suivi, archipel, métro, calendrier,
+ * rivière, mosaïque, sismographes, diptyque, radar, échos). Composants serveur ; seule « Échos croisés »
+ * lit en plus d'où viennent les reprises. Heures de Dubaï.
+ */
+import Link from "next/link";
+import { BubbleLegend, BubbleMap, colorOf } from "@/components/BubbleMap";
+import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
+import { ACTORS, at, dayLabel, dayOf, dossiersOf, dur, t, title } from "@/components/ViewsTime";
+import type { ViewProps } from "@/components/Views";
+import { RANK, toBubbles } from "@/lib/bubbles";
+import { byPriority, chunks } from "@/lib/tiers";
+import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+
+const H = 3600_000;
+const frame = "overflow-hidden rounded-xl border border-line bg-[radial-gradient(ellipse_at_50%_45%,#161a21_0%,#0c0e12_70%)]";
+const rowLink = "flex min-h-11 items-baseline justify-between gap-3 py-2 text-body hover:text-fg";
+const chip = (on: boolean) =>
+  `inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors motion-reduce:transition-none ${
+    on ? "border-accent/50 bg-accent-soft font-semibold text-accent-fg" : "border-line-strong text-muted hover:text-fg"
+  }`;
+const Empty = ({ children }: { children: React.ReactNode }) => (
+  <p className="m-0 rounded-xl border border-dashed border-line-strong px-6 py-10 text-center text-muted">{children}</p>
+);
+const loupe = (base: ViewBase, id: number) => viewHref(base, "loupe", { news: id });
+const byImportance = (a: ViewRow, b: ViewRow) => RANK[b.m] - RANK[a.m] || byPriority(a, b);
+const plural = (n: number, w: string) => `${n} ${w}${n > 1 && !w.endsWith("s") ? "s" : ""}`;
+
+/** Durée de la période regardée, en heures */
+const periodHours = (base: ViewBase) => (base.periode && Object.hasOwn(VIEW_PERIODS, base.periode) ? VIEW_PERIODS[base.periode as keyof typeof VIEW_PERIODS][1] : 24);
+/** Tranches de temps pour les courbes : 2 h sur 24 h, 6 h sur 3 jours, 12 h sur 7 jours */
+function bins(base: ViewBase) {
+  const hours = periodHours(base);
+  const step = (hours <= 24 ? 2 : hours <= 72 ? 6 : 12) * H;
+  const end = Math.ceil(Date.now() / step) * step;
+  const n = Math.round((hours * H) / step);
+  return { step, start: end - n * step, n };
+}
+const binLabel = (ms: number, step: number) =>
+  step < 24 * H ? new Date(ms).toLocaleString("fr-FR", { timeZone: "Asia/Dubai", weekday: step >= 6 * H ? "short" : undefined, hour: "2-digit", minute: "2-digit" }) : dayLabel(dayOf(ms));
+
+/** Thèmes présents, dans l'ordre des réglages */
+const catsIn = (rows: ViewRow[], cats: ViewProps["cats"]) => cats.filter((c) => rows.some((r) => r.category === c.slug));
+
+// 1. Semaine rejouable : quand chaque affaire a démarré, et laquelle a enflé le plus vite
+export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) {
+  const days = [...new Set(rows.map((r) => dayOf(t(r))))].sort();
+  if (!days.length) return <Empty>Aucune news {scope}.</Empty>;
+  // ?jour= : on rejoue jusqu'à la fin de ce jour (index dans la liste des jours)
+  const idx = params.jour != null && Number(params.jour) < days.length ? Number(params.jour) : days.length - 1;
+  const until = days[idx];
+  const shown = rows.filter((r) => dayOf(t(r)) <= until);
+  const ds = dossiersOf(shown, dossiers)
+    .map((d) => ({ ...d, weight: d.items.reduce((s, i) => s + i.weight, 0), fast: d.items.filter((i) => t(i) - d.first < 24 * H).length }))
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 14);
+  const start = Date.parse(`${days[0]}T00:00:00+04:00`);
+  const end = Date.parse(`${days[days.length - 1]}T00:00:00+04:00`) + 24 * H;
+  const x = (ms: number) => `${((ms - start) / (end - start)) * 100}%`;
+  const fastest = [...ds].sort((a, b) => b.fast - a.fast)[0];
+  return (
+    <div className="flex flex-col gap-5">
+      <nav aria-label="Rejouer jusqu'au" className="flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-sm text-muted">Rejouer jusqu&apos;au</span>
+        {days.map((d, i) => (
+          <Link key={d} href={viewHref(base, "loupe-semaine", { jour: i === days.length - 1 ? undefined : i })} aria-current={i === idx ? "true" : undefined} className={chip(i === idx)}>
+            {dayLabel(d)}
+          </Link>
+        ))}
+      </nav>
+      {fastest && fastest.fast > 1 && (
+        <p className="m-0 text-base text-body">
+          A enflé le plus vite : <Link href={viewHref(base, "loupe", { dossier: fastest.id })} className="font-semibold text-fg hover:text-accent">{fastest.name}</Link>, {plural(fastest.fast, "news")} dans ses premières 24 heures.
+        </p>
+      )}
+      {!ds.length ? (
+        <Empty>Aucun dossier jusqu&apos;à ce jour.</Empty>
+      ) : (
+        <div className={`${frame} p-4`}>
+          <div className="relative mb-2 ml-0 h-5 text-xs text-subtle md:ml-[34%]" aria-hidden="true">
+            {days.map((d) => (
+              <span key={d} className="absolute -translate-x-1/2" style={{ left: x(Date.parse(`${d}T12:00:00+04:00`)) }}>
+                {dayLabel(d)}
+              </span>
+            ))}
+          </div>
+          <ul className="m-0 flex list-none flex-col gap-3 p-0">
+            {ds.map((d) => (
+              <li key={d.id} className="grid gap-1 md:grid-cols-[34%_1fr] md:items-center">
+                <Link href={viewHref(base, "loupe", { dossier: d.id })} className="truncate pr-3 text-sm text-body hover:text-fg">
+                  {d.name}
+                  <span className="sr-only"> : {plural(d.items.length, "news")}, depuis {at(d.items[0].first_at)}</span>
+                </Link>
+                <span className="relative h-5" aria-hidden="true">
+                  <span className="absolute top-1/2 h-px bg-line-strong" style={{ left: x(d.first), width: `calc(${x(d.last)} - ${x(d.first)})` }} />
+                  {d.items.map((i) => (
+                    <span
+                      key={i.id}
+                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full"
+                      style={{ left: x(t(i)), width: 6 + RANK[i.m] * 4, height: 6 + RANK[i.m] * 4, background: colorOf(d.category), opacity: i.m === "mineure" ? 0.55 : 0.95 }}
+                    />
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="m-0 text-xs text-subtle">Les 14 affaires les plus lourdes {scope}. Chaque point est un épisode ; plus il est gros, plus il compte.</p>
+    </div>
+  );
+}
+
+// 2. Carte d'un sujet suivi : tes sujets (Réglages) ou une grande entreprise
+export async function SujetView({ supabase, rows, dossiers, cats, scope, params, base }: ViewProps) {
+  const { data: topics } = await supabase.from("topics").select("id, slug, name").order("name");
+  const mine = ((topics ?? []) as { id: number; slug: string; name: string }[]).map((tp) => ({ key: `s-${tp.slug}`, name: tp.name, topic: tp.id }));
+  const actors = ACTORS.map(([name]) => ({ key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), name, topic: null as number | null }));
+  const choices = [...mine, ...actors];
+  const pick = choices.find((c) => c.key === params.sujet) ?? choices[0];
+  let list: ViewRow[];
+  if (pick.topic != null) {
+    const ids = new Set<number>();
+    for (const part of chunks(rows.map((r) => r.id))) {
+      const { data } = await supabase.from("cluster_topics").select("cluster_id").eq("topic_id", pick.topic).in("cluster_id", part);
+      for (const r of (data ?? []) as { cluster_id: number }[]) ids.add(r.cluster_id);
+    }
+    list = rows.filter((r) => ids.has(r.id));
+  } else {
+    const test = ACTORS.find(([n]) => n === pick.name)![1];
+    list = rows.filter((r) => test(r.title_fr ?? ""));
+  }
+  const bubbles = toBubbles(list, dossiers, null, 14, (id) => loupe(base, id));
+  const top = [...list].sort(byImportance).slice(0, 12);
+  return (
+    <div className="flex flex-col gap-5">
+      <nav aria-label="Sujet" className="flex flex-wrap gap-1.5">
+        {choices.map((c) => (
+          <Link key={c.key} href={viewHref(base, "sujet", { sujet: c === choices[0] ? undefined : c.key })} aria-current={c === pick ? "true" : undefined} className={chip(c === pick)}>
+            {c.name}
+          </Link>
+        ))}
+      </nav>
+      {!mine.length && (
+        <p className="m-0 text-sm text-muted">
+          Tu ne suis encore aucun sujet : en attendant, voici les grandes entreprises. <Link href="/reglages" className="text-accent underline decoration-accent/40 underline-offset-4">Suivre un sujet dans Réglages</Link>
+        </p>
+      )}
+      {!list.length ? (
+        <Empty>
+          Rien sur {pick.name} {scope}.
+        </Empty>
+      ) : (
+        <>
+          <p className="m-0 text-base text-body">
+            {plural(list.length, "news")} sur {pick.name} {scope}, dont {plural(list.filter((r) => r.m === "majeure").length, "majeure")} et {plural(new Set(list.map((r) => r.dossier_id).filter((d) => d != null)).size, "affaire")} suivie{new Set(list.map((r) => r.dossier_id).filter((d) => d != null)).size > 1 ? "s" : ""}.
+          </p>
+          <div className={frame}>
+            <div className="hidden sm:block">
+              <BubbleMap bubbles={bubbles} width={900} height={480} label={`Affaires autour de ${pick.name} ${scope}`} />
+            </div>
+            <div className="sm:hidden">
+              <BubbleMap bubbles={bubbles.slice(0, 7)} width={400} height={520} label={`Affaires autour de ${pick.name} ${scope}`} />
+            </div>
+          </div>
+          <BubbleLegend categories={catsIn(list, cats)} />
+          <section className="flex flex-col">
+            <TierTitle note="les plus importantes">{pick.name}</TierTitle>
+            <ul className="m-0 flex list-none flex-col p-0">
+              {top.map((r) => (
+                <li key={r.id} className="border-b border-line last:border-b-0">
+                  <Link href={loupe(base, r.id)} className={rowLink}>
+                    <span>{title(r)}</span>
+                    <MagnitudeBadge m={r.m} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+      {pick.topic == null && <p className="m-0 text-xs text-subtle">Repérage par le nom dans le titre (OpenAI : aussi ChatGPT, GPT, Codex ; Anthropic : aussi Claude…).</p>}
+    </div>
+  );
+}
+
+// 3. Archipel : les affaires reliées par les mêmes acteurs
+export function ArchipelView({ rows, dossiers, scope, base }: ViewProps) {
+  const ds = dossiersOf(rows, dossiers);
+  const isles = ACTORS.map(([name, test]) => ({ name, list: ds.filter((d) => d.items.some((i) => test(i.title_fr ?? ""))) })).filter((i) => i.list.length >= 2);
+  const count = new Map<number, string[]>();
+  for (const isle of isles) for (const d of isle.list) count.set(d.id, [...(count.get(d.id) ?? []), isle.name]);
+  const bridges = ds.filter((d) => (count.get(d.id)?.length ?? 0) >= 2);
+  if (!isles.length) return <Empty>Pas assez d&apos;affaires reliées {scope}. Essaie sur 7 jours.</Empty>;
+  return (
+    <div className="flex flex-col gap-6">
+      <p className="m-0 text-sm text-muted">Chaque île regroupe les affaires {scope} qui citent le même acteur. Les ponts sont les affaires qui touchent plusieurs îles à la fois.</p>
+      {bridges.length > 0 && (
+        <section className="flex flex-col">
+          <TierTitle note="affaires qui relient plusieurs acteurs">Ponts</TierTitle>
+          <ul className="m-0 flex list-none flex-col p-0">
+            {bridges.slice(0, 10).map((d) => (
+              <li key={d.id} className="border-b border-line last:border-b-0">
+                <Link href={viewHref(base, "loupe", { dossier: d.id })} className={rowLink}>
+                  <span>{d.name}</span>
+                  <span className="shrink-0 text-xs text-accent">{count.get(d.id)!.join(" · ")}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <ul className="m-0 grid list-none gap-4 p-0 md:grid-cols-2">
+        {isles
+          .sort((a, b) => b.list.length - a.list.length)
+          .map((isle) => (
+            <li key={isle.name} className="flex flex-col gap-2 rounded-[28px] border border-line bg-card px-5 py-4">
+              <h2 className="m-0 font-serif text-lg font-semibold text-fg">
+                {isle.name} <span className="font-sans text-sm font-normal text-subtle">{plural(isle.list.length, "affaire")}</span>
+              </h2>
+              <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+                {isle.list.map((d) => (
+                  <li key={d.id}>
+                    <Link
+                      href={viewHref(base, "loupe", { dossier: d.id })}
+                      className={`inline-flex min-h-9 items-center rounded-full border px-3 text-sm hover:text-fg ${(count.get(d.id)?.length ?? 0) >= 2 ? "border-accent/60 text-fg" : "border-line-strong text-body"}`}
+                      style={{ boxShadow: `inset 3px 0 0 ${colorOf(d.category)}` }}
+                    >
+                      {d.name}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+      </ul>
+    </div>
+  );
+}
+
+// 4. Métro des affaires : chaque affaire est une ligne, chaque épisode une station
+export function MetroView({ rows, dossiers, scope, base }: ViewProps) {
+  const ds = dossiersOf(rows, dossiers)
+    .filter((d) => d.items.length >= 2)
+    .sort((a, b) => b.items.length - a.items.length || b.last - a.last)
+    .slice(0, 8);
+  if (!ds.length) return <Empty>Aucune affaire de plusieurs épisodes {scope}.</Empty>;
+  return (
+    <div className="flex flex-col gap-6">
+      <p className="m-0 text-sm text-muted">Les 8 affaires {scope} qui ont le plus d&apos;épisodes. Les grosses stations sont les majeures ; le terminus est le dernier épisode.</p>
+      <div className="grid gap-6 md:grid-cols-2">
+        {ds.map((d) => (
+          <section key={d.id} className="flex flex-col gap-2">
+            <h2 className="m-0 flex items-center gap-2 text-sm font-semibold" style={{ color: colorOf(d.category) }}>
+              <span className="inline-block h-1 w-6 rounded-full" style={{ background: colorOf(d.category) }} aria-hidden="true" />
+              <Link href={viewHref(base, "loupe", { dossier: d.id })} className="hover:underline">
+                {d.name}
+              </Link>
+            </h2>
+            <ol className="m-0 flex list-none flex-col p-0">
+              {d.items.map((i, k) => (
+                <li key={i.id} className="relative grid grid-cols-[28px_1fr] gap-2">
+                  <span className="relative flex justify-center" aria-hidden="true">
+                    {k < d.items.length - 1 && <span className="absolute top-3 bottom-0 w-1 rounded-full" style={{ background: colorOf(d.category), opacity: 0.6 }} />}
+                    {k > 0 && <span className="absolute top-0 h-3 w-1 rounded-full" style={{ background: colorOf(d.category), opacity: 0.6 }} />}
+                    <span
+                      className="relative mt-1.5 rounded-full border-2 bg-bg"
+                      style={{ width: i.m === "majeure" ? 16 : 12, height: i.m === "majeure" ? 16 : 12, borderColor: colorOf(d.category), background: k === d.items.length - 1 ? colorOf(d.category) : undefined }}
+                    />
+                  </span>
+                  <Link href={loupe(base, i.id)} className="flex flex-col pb-3 text-sm text-body hover:text-fg">
+                    <span className="text-xs tabular-nums text-subtle">
+                      {at(i.first_at)}
+                      {k > 0 ? ` · ${dur(t(i) - t(d.items[k - 1]))} après` : " · départ"}
+                    </span>
+                    <span>{title(i)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// 5. Calendrier thermique : jours × thèmes, la couleur dit le poids des news
+export function CalendrierView({ rows, cats, scope, base }: ViewProps) {
+  const days = [...new Set(rows.map((r) => dayOf(t(r))))].sort();
+  const themes = catsIn(rows, cats);
+  if (!days.length) return <Empty>Aucune news {scope}.</Empty>;
+  const cell = (day: string, cat: string) => rows.filter((r) => r.category === cat && dayOf(t(r)) === day);
+  const weightOf = (l: ViewRow[]) => l.reduce((s, r) => s + r.weight, 0);
+  const max = Math.max(...days.flatMap((d) => themes.map((c) => weightOf(cell(d, c.slug)))), 1);
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <p className="m-0 text-sm text-muted">Une case par jour et par thème {scope} (dates de Dubaï). Plus la case est vive, plus les news du jour pèsent (ampleur et reprises). Le chiffre : nombre de news.</p>
+      <div className="relative w-full overflow-x-auto">
+        <table className="w-full min-w-[520px] border-separate border-spacing-1 text-sm">
+          <thead>
+            <tr>
+              <th scope="col" className="sr-only">
+                Thème
+              </th>
+              {days.map((d) => (
+                <th key={d} scope="col" className="px-1 text-center text-xs font-normal text-subtle">
+                  {dayLabel(d)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {themes.map((c) => (
+              <tr key={c.slug}>
+                <th scope="row" className="pr-2 text-left text-xs font-normal whitespace-nowrap text-body">
+                  {c.name}
+                </th>
+                {days.map((d) => {
+                  const l = cell(d, c.slug);
+                  const v = weightOf(l) / max;
+                  const top = [...l].sort(byImportance)[0];
+                  return (
+                    <td key={d} className="h-11 rounded-md p-0 text-center tabular-nums" style={{ background: l.length ? `color-mix(in srgb, ${colorOf(c.slug)} ${Math.round(12 + v * 78)}%, #101216)` : "#161a21" }}>
+                      {top ? (
+                        <Link href={loupe(base, top.id)} className="flex h-11 items-center justify-center text-fg" title={title(top)}>
+                          {l.length}
+                          <span className="sr-only"> news ; la plus importante : {title(top)}</span>
+                        </Link>
+                      ) : (
+                        <span className="text-subtle">
+                          <span aria-hidden="true">·</span>
+                          <span className="sr-only">aucune news</span>
+                        </span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <section className="flex flex-col">
+        <TierTitle note="la plus importante de chaque jour">Jour par jour</TierTitle>
+        <ul className="m-0 flex list-none flex-col p-0">
+          {[...days].reverse().map((d) => {
+            const top = rows.filter((r) => dayOf(t(r)) === d).sort(byImportance)[0];
+            return (
+              <li key={d} className="border-b border-line last:border-b-0">
+                <Link href={loupe(base, top.id)} className={rowLink}>
+                  <span>
+                    <span className="mr-2 text-xs text-subtle">{dayLabel(d)}</span>
+                    {title(top)}
+                  </span>
+                  <MagnitudeBadge m={top.m} />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+/** Poids de chaque thème par tranche de temps */
+function series(rows: ViewRow[], themes: { slug: string }[], base: ViewBase) {
+  const { step, start, n } = bins(base);
+  const data = themes.map((c) => {
+    const v = Array.from({ length: n }, () => 0);
+    for (const r of rows) {
+      if (r.category !== c.slug) continue;
+      const k = Math.floor((t(r) - start) / step);
+      if (k >= 0 && k < n) v[k] += r.weight;
+    }
+    return { slug: c.slug, v };
+  });
+  return { step, start, n, data };
+}
+
+// 6. Rivière des thèmes : la part de chaque thème au fil du temps
+export function RiviereView({ rows, cats, scope, base }: ViewProps) {
+  const themes = catsIn(rows, cats);
+  if (!themes.length) return <Empty>Aucune news {scope}.</Empty>;
+  const { step, start, n, data } = series(rows, themes, base);
+  const W = 900;
+  const Hh = 340;
+  const totals = Array.from({ length: n }, (_, k) => data.reduce((s, d) => s + d.v[k], 0));
+  const max = Math.max(...totals, 1);
+  const xs = (k: number) => (n === 1 ? W / 2 : (k / (n - 1)) * W);
+  // Courbes empilées autour du milieu (flux) : chaque thème est une bande
+  const lower = Array.from({ length: n }, (_, k) => Hh / 2 - (totals[k] / max) * (Hh / 2 - 10));
+  const bands = data.map((d) => {
+    const top = lower.map((y) => y);
+    const bottom = lower.map((y, k) => y + (d.v[k] / max) * (Hh - 20));
+    for (let k = 0; k < n; k++) lower[k] = bottom[k];
+    const path = `M${top.map((y, k) => `${xs(k)},${y}`).join("L")}L${bottom
+      .map((y, k) => [xs(k), y] as const)
+      .reverse()
+      .map(([x, y]) => `${x},${y}`)
+      .join("L")}Z`;
+    return { slug: d.slug, path, sum: d.v.reduce((a, b) => a + b, 0), last: d.v.slice(-Math.max(1, Math.round(n / 3))).reduce((a, b) => a + b, 0) };
+  });
+  const lead = [...bands].sort((a, b) => b.sum - a.sum)[0];
+  const rising = [...bands].sort((a, b) => b.last / (b.sum || 1) - a.last / (a.sum || 1))[0];
+  const name = (slug: string) => cats.find((c) => c.slug === slug)?.name ?? slug;
+  const ticks = [0, Math.floor(n / 2), n - 1].filter((v, i, a) => a.indexOf(v) === i);
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="m-0 text-base text-body">
+        A pris le dessus {scope} : <strong className="text-fg">{name(lead.slug)}</strong>.
+        {rising.slug !== lead.slug && (
+          <>
+            {" "}
+            Monte en fin de période : <strong className="text-fg">{name(rising.slug)}</strong>.
+          </>
+        )}
+      </p>
+      <div className={frame}>
+        <svg viewBox={`0 0 ${W} ${Hh + 28}`} className="block h-auto w-full font-sans" aria-hidden="true">
+          {bands.map((b) => (
+            <path key={b.slug} d={b.path} fill={colorOf(b.slug)} fillOpacity={0.8} stroke="#0c0e12" strokeWidth={1} />
+          ))}
+          {ticks.map((k) => (
+            <text key={k} x={Math.min(W - 40, Math.max(40, xs(k)))} y={Hh + 20} textAnchor="middle" fontSize={14} fill="#8e97a8">
+              {binLabel(start + k * step, step)}
+            </text>
+          ))}
+        </svg>
+      </div>
+      <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-sm text-body">
+        {[...bands]
+          .sort((a, b) => b.sum - a.sum)
+          .map((b) => (
+            <li key={b.slug} className="inline-flex items-center gap-1.5">
+              <span className="inline-block size-2.5 rounded-full" style={{ background: colorOf(b.slug) }} aria-hidden="true" />
+              {name(b.slug)} <span className="text-subtle">{Math.round((b.sum / (bands.reduce((s, x) => s + x.sum, 0) || 1)) * 100)} %</span>
+            </li>
+          ))}
+      </ul>
+      <p className="m-0 text-xs text-subtle">Épaisseur d&apos;une bande : poids des news du thème (ampleur et reprises), par tranche de {step / H} heures.</p>
+    </div>
+  );
+}
+
+// 7. Mosaïque : la place de chaque thème, et dedans celle de chaque affaire
+export function MosaiqueView({ rows, dossiers, cats, scope, base }: ViewProps) {
+  const themes = catsIn(rows, cats)
+    .map((c) => {
+      const zr = rows.filter((r) => r.category === c.slug);
+      const groups = toBubbles(zr, dossiers, null, 7, (id) => loupe(base, id));
+      const total = zr.reduce((s, r) => s + r.weight, 0);
+      const shown = groups.reduce((s, g) => s + g.weight * Math.max(1, g.items.length ** 0.5), 0);
+      return { c, zr, groups, total, shown };
+    })
+    .sort((a, b) => b.total - a.total);
+  if (!themes.length) return <Empty>Aucune news {scope}.</Empty>;
+  const sum = themes.reduce((s, x) => s + x.total, 0);
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="m-0 text-sm text-muted">La surface de chaque thème suit le poids de ses news {scope} ; dedans, ses 7 plus grosses affaires. Toucher une case ouvre la loupe.</p>
+      <div className={`${frame} flex flex-col gap-2 p-1 md:h-[520px] md:flex-row md:gap-1`}>
+        {themes.map(({ c, groups, total, shown }) => (
+          <section key={c.slug} className="flex min-h-0 min-w-0 flex-col gap-1 md:[flex:var(--f)]" style={{ "--f": `${Math.max(total / sum, 0.07)} 1 0` } as React.CSSProperties} aria-label={`${c.name}, ${Math.round((total / sum) * 100)} %`}>
+            <h2 className="m-0 truncate px-1 text-xs font-semibold" style={{ color: colorOf(c.slug) }}>
+              {c.name} <span className="font-normal text-subtle">{Math.round((total / sum) * 100)} %</span>
+            </h2>
+            <ul className="m-0 flex min-h-0 flex-1 list-none flex-wrap gap-1 p-0 md:flex-col md:flex-nowrap">
+              {groups.map((g) => (
+                <li
+                  key={g.key}
+                  className="min-h-14 min-w-0 grow basis-[var(--b)] md:min-h-0 md:[flex:var(--f)]"
+                  style={{ "--b": `${Math.max(30, ((g.weight * Math.max(1, g.items.length ** 0.5)) / (shown || 1)) * 100)}%`, "--f": `${(g.weight * Math.max(1, g.items.length ** 0.5)) / (shown || 1)} 1 0` } as React.CSSProperties}
+                >
+                  <Link
+                    href={g.href}
+                    className="flex h-full overflow-hidden rounded-md p-2 text-xs/4 text-fg hover:brightness-125"
+                    style={{ background: `color-mix(in srgb, ${colorOf(c.slug)} ${g.magnitude === "majeure" ? 70 : g.magnitude === "notable" ? 45 : 25}%, #101216)` }}
+                  >
+                    <span className="line-clamp-4 break-words">{g.name}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// 8. Sismographes : quand chaque thème a tremblé
+export function SismographesView({ rows, cats, scope, base }: ViewProps) {
+  const themes = catsIn(rows, cats);
+  if (!themes.length) return <Empty>Aucune news {scope}.</Empty>;
+  const { step, start, n, data } = series(rows, themes, base);
+  const max = Math.max(...data.flatMap((d) => d.v), 1);
+  const W = 600;
+  const Hh = 56;
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="m-0 text-sm text-muted">Un tracé par thème {scope}, par tranche de {step / H} heures : chaque pic est un moment où le thème a pesé lourd. La même échelle pour tous les thèmes.</p>
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        {data.map((d) => {
+          const c = themes.find((x) => x.slug === d.slug)!;
+          const peak = d.v.indexOf(Math.max(...d.v));
+          const quake = rows
+            .filter((r) => r.category === d.slug && Math.floor((t(r) - start) / step) === peak)
+            .sort(byImportance)[0];
+          const pts = d.v.map((v, k) => `${(k / Math.max(1, n - 1)) * W},${Hh - (v / max) * (Hh - 4)}`).join(" ");
+          return (
+            <li key={d.slug} className="grid gap-1 md:grid-cols-[180px_1fr_minmax(0,34%)] md:items-center md:gap-4">
+              <span className="text-sm font-semibold" style={{ color: colorOf(d.slug) }}>
+                {c.name}
+              </span>
+              <svg viewBox={`0 0 ${W} ${Hh}`} preserveAspectRatio="none" className="block h-14 w-full rounded-md bg-[#11141a]" aria-hidden="true">
+                <line x1={0} x2={W} y1={Hh - 0.5} y2={Hh - 0.5} stroke="#343c49" />
+                <polyline points={pts} fill="none" stroke={colorOf(d.slug)} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+              </svg>
+              {quake ? (
+                <Link href={loupe(base, quake.id)} className="truncate text-xs text-muted hover:text-fg">
+                  Pic {binLabel(start + peak * step, step)} : {title(quake)}
+                </Link>
+              ) : (
+                <span className="text-xs text-subtle">Calme</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+// 9. Diptyque : ce qui compte pour le monde, ce qui compte pour toi
+export function DiptyqueView({ rows, scope, base }: ViewProps) {
+  if (!rows.length) return <Empty>Aucune news {scope}.</Empty>;
+  const world = [...rows].sort((a, b) => b.heft - a.heft || b.editors - a.editors).slice(0, 10);
+  const me = [...rows].sort((a, b) => (b.relevance ?? 0) - (a.relevance ?? 0) || b.heft - a.heft).slice(0, 10);
+  const both = new Set(world.filter((r) => me.some((m) => m.id === r.id)).map((r) => r.id));
+  const col = (head: string, note: string, list: ViewRow[], extra: (r: ViewRow) => string) => (
+    <section className="flex min-w-0 flex-col">
+      <TierTitle note={note}>{head}</TierTitle>
+      <ol className="m-0 flex list-none flex-col p-0">
+        {list.map((r, i) => (
+          <li key={r.id} className="border-b border-line last:border-b-0">
+            <Link href={loupe(base, r.id)} className={`${rowLink} ${both.has(r.id) ? "text-fg" : ""}`}>
+              <span className="flex gap-2">
+                <span className="w-5 shrink-0 text-right text-xs tabular-nums text-subtle">{i + 1}</span>
+                <span>
+                  {title(r)}
+                  {both.has(r.id) && <span className="ml-2 rounded-full border border-accent/50 px-1.5 text-[11px] text-accent">des deux côtés</span>}
+                </span>
+              </span>
+              <span className="shrink-0 text-xs tabular-nums text-subtle">{extra(r)}</span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="m-0 text-base text-body">
+        {both.size === 0 ? "Aucune news en commun entre les deux listes" : `${plural(both.size, "news")} en commun sur 10`} {scope}.
+      </p>
+      <div className="grid gap-8 md:grid-cols-2">
+        {col("Pour le monde", "ampleur et reprises", world, (r) => `${r.editors} réd.`)}
+        {col("Pour toi", "pertinence", me, (r) => `${r.relevance ?? "—"}`)}
+      </div>
+    </div>
+  );
+}
+
+// 10. Radar personnel : chaque thème, sa part du volume et sa part de ce qui est pour toi
+export function RadarView({ rows, cats, scope, base }: ViewProps) {
+  const themes = cats;
+  if (!rows.length || themes.length < 3) return <Empty>Aucune news {scope}.</Empty>;
+  const forMe = (r: ViewRow) => (r.relevance ?? 0) >= 58 || r.verdict === 1;
+  const mine = rows.filter(forMe);
+  const stats = themes.map((c) => {
+    const all = rows.filter((r) => r.category === c.slug);
+    const m = all.filter(forMe);
+    return { c, all, m, volume: all.length / rows.length, share: mine.length ? m.length / mine.length : 0, best: [...m].sort(byPriority)[0] };
+  });
+  const S = 420;
+  const cx = S / 2;
+  const R = 150;
+  const max = Math.max(...stats.flatMap((s) => [s.volume, s.share]), 0.2);
+  const pt = (k: number, v: number) => {
+    const a = (k / themes.length) * 2 * Math.PI - Math.PI / 2;
+    return [cx + (v / max) * R * Math.cos(a), cx + (v / max) * R * Math.sin(a)] as const;
+  };
+  const poly = (key: "volume" | "share") => stats.map((s, k) => pt(k, s[key]).join(",")).join(" ");
+  return (
+    <div className="flex flex-col gap-6 md:flex-row md:items-start">
+      <div className={`${frame} mx-auto w-full max-w-md shrink-0`}>
+        <svg viewBox={`0 0 ${S} ${S}`} className="block h-auto w-full font-sans" aria-hidden="true">
+          {[0.33, 0.66, 1].map((f) => (
+            <polygon key={f} points={themes.map((_, k) => pt(k, f * max).join(",")).join(" ")} fill="none" stroke="#2a313c" />
+          ))}
+          {themes.map((c, k) => {
+            const [x, y] = pt(k, max * 1.18);
+            return (
+              <text key={c.slug} x={x} y={y + 4} textAnchor="middle" fontSize={12} fill={colorOf(c.slug)}>
+                {c.name.split(/[ ,]/)[0]}
+              </text>
+            );
+          })}
+          <polygon points={poly("volume")} fill="#8e97a8" fillOpacity={0.15} stroke="#8e97a8" strokeDasharray="4 3" />
+          <polygon points={poly("share")} fill="#f0bc70" fillOpacity={0.22} stroke="#f0bc70" strokeWidth={2} />
+        </svg>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <p className="m-0 text-sm text-muted">
+          En pointillé gris, la part de chaque thème dans toutes les news {scope}. En ambre, sa part dans celles qui sont pour toi (pertinence 58 et plus, ou « Intéressant »). Un thème où l&apos;ambre dépasse le gris est un thème où l&apos;actu te parle.
+        </p>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-xs text-subtle">
+              <th scope="col" className="py-1 text-left font-normal">
+                Thème
+              </th>
+              <th scope="col" className="py-1 text-right font-normal">
+                News
+              </th>
+              <th scope="col" className="py-1 text-right font-normal">
+                Pour toi
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {stats.map((s) => (
+              <tr key={s.c.slug} className="border-t border-line">
+                <th scope="row" className="py-2 text-left font-normal">
+                  {s.best ? (
+                    <Link href={loupe(base, s.best.id)} className="hover:text-fg" style={{ color: colorOf(s.c.slug) }}>
+                      {s.c.name}
+                    </Link>
+                  ) : (
+                    <span style={{ color: colorOf(s.c.slug) }}>{s.c.name}</span>
+                  )}
+                </th>
+                <td className="py-2 text-right tabular-nums text-body">{s.all.length}</td>
+                <td className="py-2 text-right tabular-nums text-fg">{s.m.length}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="m-0 text-xs text-subtle">Le nom d&apos;un thème ouvre sa news la plus intéressante pour toi.</p>
+      </div>
+    </div>
+  );
+}
+
+// 11. Échos croisés : les news reprises par des mondes différents
+const WORLDS = [
+  { key: "presse", label: "Presse" },
+  { key: "x", label: "X" },
+  { key: "discussion", label: "Discussions" },
+  { key: "recherche", label: "Recherche et code" },
+] as const;
+type World = (typeof WORLDS)[number]["key"];
+const worldOf = (kind: string | null): World | null =>
+  kind === "rss" ? "presse" : kind === "x" ? "x" : kind === "hn" || kind === "reddit" ? "discussion" : kind === "arxiv" || kind === "hf_papers" || kind === "hf_models" || kind === "github" ? "recherche" : null;
+
+export async function EchosView({ supabase, rows, scope, base }: ViewProps) {
+  const pool = [...rows].sort((a, b) => b.heft - a.heft).slice(0, 300);
+  const worlds = new Map<number, Set<World>>();
+  for (const r of pool) {
+    const s = new Set<World>();
+    if (r.editors > 0) s.add("presse");
+    if ((r.x_count ?? 0) > 0) s.add("x");
+    worlds.set(r.id, s);
+  }
+  let failed = false;
+  for (const part of chunks(pool.map((r) => r.id))) {
+    const { data, error } = await supabase.from("articles").select("cluster_id, mentions(discussion_url, sources(kind))").in("cluster_id", part);
+    if (error) failed = true;
+    for (const a of (data ?? []) as unknown as { cluster_id: number; mentions: { discussion_url: string | null; sources: { kind: string } | null }[] }[]) {
+      for (const m of a.mentions ?? []) {
+        const w = worldOf(m.sources?.kind ?? null);
+        if (w) worlds.get(a.cluster_id)?.add(w);
+        if (m.discussion_url) worlds.get(a.cluster_id)?.add("discussion");
+      }
+    }
+  }
+  const list = pool
+    .map((r) => ({ r, w: worlds.get(r.id)! }))
+    .filter((x) => x.w.size >= 2)
+    .sort((a, b) => b.w.size - a.w.size || b.r.heft - a.r.heft)
+    .slice(0, 30);
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="m-0 text-sm text-muted">Les news {scope} reprises dans au moins deux mondes : presse, X, discussions (Hacker News, Reddit), recherche et code (arXiv, Hugging Face, GitHub). Plus elles traversent de mondes, plus elles sont haut.</p>
+      {failed && <p className="m-0 text-sm text-rose-200">Une partie des reprises n&apos;a pas pu être lue : certains mondes peuvent manquer.</p>}
+      {!list.length ? (
+        <Empty>Aucune news reprise dans deux mondes {scope}.</Empty>
+      ) : (
+        <ul className="m-0 flex list-none flex-col p-0">
+          {list.map(({ r, w }) => (
+            <li key={r.id} className="border-b border-line last:border-b-0">
+              <Link href={loupe(base, r.id)} className="grid grid-cols-[1fr_auto] items-baseline gap-3 py-2.5 text-body hover:text-fg">
+                <span>{title(r)}</span>
+                <span className="flex gap-1" aria-label={`Reprise par : ${WORLDS.filter((x) => w.has(x.key)).map((x) => x.label).join(", ")}`}>
+                  {WORLDS.map((x) => (
+                    <span key={x.key} className={`rounded px-1.5 text-[11px] ${w.has(x.key) ? "bg-accent-soft text-accent-fg" : "text-subtle opacity-40"}`} aria-hidden="true">
+                      {x.label === "Recherche et code" ? "Rech." : x.label === "Discussions" ? "Disc." : x.label}
+                    </span>
+                  ))}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
