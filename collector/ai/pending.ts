@@ -3,40 +3,28 @@
 // Usage : npm run pending -- [fichier_sortie] [limite]
 import { writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
-import { normalizeTitle, titleTokens } from "../lib/text";
+import { makeIdf, nearest, textWords, titleWords, type Doc } from "./similar";
 
 const out = process.argv[2] ?? "ai-pending.json";
 const limit = Number(process.argv[3] ?? 60);
 
-/** Au plus 8 news proches par news à noter, parmi celles déjà notées des 4 derniers jours. */
+/** Au plus 8 news proches par news à noter (la base n'en garde pas plus). */
 const MAX_CANDIDATES = 8;
-/** Part des mots du titre le plus court qu'il faut retrouver dans l'autre, et au moins 2 mots communs. */
-const MIN_OVERLAP = 0.34;
-const MIN_SHARED = 2;
 
-type Recent = [id: number, title: string, titleFr: string | null, firstAt: string, sourceCount: number];
-type Item = { id: number; title: string; candidates?: unknown[] };
+type Recent = [id: number, title: string, titleFr: string | null, firstAt: string, sourceCount: number, summaryFr?: string | null];
+type Article = { title?: string | null; excerpt?: string | null; content?: string | null };
+type Item = { id: number; title: string; published_at?: string | null; source_count?: number; articles?: Article[]; candidates?: unknown[] };
 
-// Posts X : le titre commence par « @compte : » ; le nom du compte ne dit rien de l'événement
-const words = (t: string | null) => titleTokens(normalizeTitle((t ?? "").replace(/^@\w+\s*:\s*/, "")));
-
-function overlap(a: Set<string>, b: Set<string>): number {
-  if (a.size === 0 || b.size === 0) return 0;
-  let shared = 0;
-  for (const w of a) if (b.has(w)) shared++;
-  return shared < MIN_SHARED ? 0 : shared / Math.min(a.size, b.size);
+/** Texte d'une news à noter : titres de ses articles et début du premier extrait (pas encore de résumé). */
+function itemDoc(item: Item): Doc {
+  const arts = item.articles ?? [];
+  const lead = arts.map((a) => a.excerpt || a.content).find(Boolean)?.slice(0, 400);
+  return { id: item.id, titles: [titleWords(item.title)], text: textWords(item.title, ...arts.map((a) => a.title), lead) };
 }
 
-/** Candidates au regroupement : titres proches, en anglais ou via le titre français déjà traduit. */
-function candidatesFor(item: Item, recent: { r: Recent; en: Set<string>; fr: Set<string> }[]) {
-  const mine = words(item.title);
-  return recent
-    .filter((x) => x.r[0] !== item.id)
-    .map((x) => ({ x, sim: Math.max(overlap(mine, x.en), overlap(mine, x.fr)) }))
-    .filter((c) => c.sim >= MIN_OVERLAP)
-    .sort((a, b) => b.sim - a.sim)
-    .slice(0, MAX_CANDIDATES)
-    .map(({ x }) => ({ id: x.r[0], title: x.r[2] ?? x.r[1], first_at: x.r[3], source_count: x.r[4] }));
+/** Texte d'une news déjà notée : titre d'origine, titre français et résumé. */
+function recentDoc(r: Recent): Doc {
+  return { id: r[0], titles: [titleWords(r[1]), titleWords(r[2])], text: textWords(r[1], r[2], r[5]) };
 }
 
 async function main() {
@@ -51,11 +39,20 @@ async function main() {
   // n'accepter une fusion que vers l'une d'elles
   if (data.items.length) {
     const rows = must(await publicDb().rpc("scoring_recent", { p_token: token }), "lecture des news récentes") as Recent[];
-    const recent = rows.map((r) => ({ r, en: words(r[1]), fr: words(r[2]) }));
+    const recent = rows.map((r) => ({ r, doc: recentDoc(r) }));
+    const batch = data.items.map((item) => ({ item, doc: itemDoc(item) }));
+    const pool = [...recent.map((x) => x.doc), ...batch.map((x) => x.doc)];
+    const info = new Map<number, { id: number; title: string; first_at: string | null | undefined; source_count: number | undefined }>();
+    for (const { r } of recent) info.set(r[0], { id: r[0], title: r[2] ?? r[1], first_at: r[3], source_count: r[4] });
+    for (const { item } of batch) info.set(item.id, { id: item.id, title: item.title, first_at: item.published_at, source_count: item.source_count });
+    const idf = makeIdf(pool.map((d) => d.text));
+    const inBatch = new Set(data.items.map((i) => i.id));
     const cands: Record<string, number[]> = {};
-    for (const item of data.items) {
-      item.candidates = candidatesFor(item, recent);
-      cands[String(item.id)] = (item.candidates as { id: number }[]).map((c) => c.id);
+    for (const { item, doc } of batch) {
+      // Dans le même lot, une news ne peut viser qu'une news plus ancienne (id plus petit) : pas de cycle
+      const near = nearest(doc, pool, idf, MAX_CANDIDATES, (d) => !inBatch.has(d.id) || d.id < item.id);
+      item.candidates = near.map((d) => info.get(d.id)!);
+      cands[String(item.id)] = near.map((d) => d.id);
     }
     must(
       await publicDb().rpc("scoring_set_candidates", { p_token: token, p_batch: data.batch_id, p_cands: cands }),
