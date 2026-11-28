@@ -114,7 +114,7 @@ export function describe(c: Cluster) {
   // Une news faite d'un post X puis d'articles : l'article de presse sert de lien et de titre d'origine
   const isPress = (a: Article) => a.mentions.some((m) => m.sources && m.sources.kind !== "x");
   const main = (!c.x_only && articles.find(isPress)) || articles[0];
-  const title = main && main !== articles[0] && /^@\w+\s*:/.test(c.title) ? main.title : c.title;
+  const title = main && main !== articles[0] ? main.title : c.title;
   const bySource = new Map<string, SourceLink>();
   for (const a of articles) {
     for (const m of a.mentions) {

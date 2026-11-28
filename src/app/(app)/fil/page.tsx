@@ -87,21 +87,21 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const since = new Date(Date.now() - PERIODS[period] * 3600_000).toISOString();
   // Filtres communs à toutes les requêtes du fil
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const filtered = <Q extends { gte: any; gt: any; eq: any; or: any; in: any }>(q: Q, forTab: Tab = tab): Q => {
+  const filtered = <Q extends { gte: any; gt: any; eq: any; or: any; in: any }>(q: Q, forTab: Tab = tab, forCount = false): Q => {
     let r = q.gte("first_at", since).gt("source_count", 0);
     if (p.sujet) r = r.eq("ft.topic_id", topic?.id ?? -1);
     if (p.cat) r = r.eq("category", p.cat);
     r = r.eq("x_only", forTab === "tweets");
-    const kinds = forTab === "tweets" ? NATURES[nature].kinds : null;
+    const kinds = forTab === "tweets" && !forCount ? NATURES[nature].kinds : null;
     if (kinds) r = r.in("kind", kinds);
     if (hideDisliked) r = r.or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
     if (hideSeen) r = r.gt("first_seen_at", prevIso);
     return r;
   };
   const topicJoin = p.sujet ? ", ft:cluster_topics!inner(topic_id)" : "";
-  /** Nombre de sujets d'un onglet, avec les mêmes filtres que la liste */
+  /** Nombre de sujets d'un onglet, avec les filtres communs aux deux onglets (thème, période…), sans la nature */
   const countTab = async (t: Tab) => {
-    const { count } = await filtered(supabase.from("clusters").select(`id${topicJoin}`, { count: "exact", head: true }), t);
+    const { count } = await filtered(supabase.from("clusters").select(`id${topicJoin}`, { count: "exact", head: true }), t, true);
     return count ?? null;
   };
   /** Signaux X du bandeau : seulement en tête de la première page des News */
@@ -119,7 +119,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     if (p.sujet) q = q.eq("ft.topic_id", topic?.id ?? -1);
     if (p.cat) q = q.eq("category", p.cat);
     if (hideSeen) q = q.gt("first_seen_at", prevIso);
-    const { data } = await q.order("relevance", { ascending: false }).order("x_views", { ascending: false }).limit(30);
+    const { data } = await q.order("relevance", { ascending: false }).order("x_views", { ascending: false }).limit(100);
     // Compte officiel ou fiable, ou post très vu
     return ((data ?? []) as unknown as Cluster[])
       .filter((c) => (c.x_views ?? 0) >= SIGNAL_MIN_VIEWS || c.articles.some((a) => a.mentions.some((m) => (m.sources?.reliability ?? 0) >= SIGNAL_MIN_RELIABILITY)))
@@ -308,7 +308,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
                 <IconHot size={15} />
                 Signaux X, pas encore d&apos;article
               </h2>
-              <p className="m-0 text-[13px] text-subtle">Annonces repérées sur X ces {SIGNAL_HOURS} dernières heures. Elles rejoignent la news dès qu&apos;un article paraît.</p>
+              <p className="m-0 text-[13px] text-subtle">Annonces repérées sur X ces {SIGNAL_HOURS} dernières heures. Elles quittent le bandeau dès qu&apos;elles sont rattachées à un article.</p>
             </div>
             <div className="[&>article:last-child]:border-b-0">
               {signals.map((c) => (

@@ -27,17 +27,19 @@ export function matchPosts(xs: XRow[], newsRows: NewsRow[]) {
   const N = news.length + 1;
   const idf = (w: string) => Math.log(N / (1 + (df.get(w) ?? 0)));
   const weight = (s: Set<string>) => [...s].reduce((t, w) => t + idf(w), 0);
+  const weighted = news.map((n) => ({ ...n, weight: weight(n.w) }));
 
   const items: { id: number; post: string; title_fr: string; candidates: { id: number; title: string; title_fr: string; source_count: number }[] }[] = [];
   for (const x of xs) {
     const mine = new Set([...words(x[1]), ...words(x[2])]);
+    const myWeight = weight(mine);
     const at = Date.parse(x[3]);
     const checked = x[4] ? Date.parse(x[4]) : -Infinity;
-    const found = news
+    const found = weighted
       .filter((n) => n.scored > checked && n.at >= at - BEFORE_MS && n.at <= at + AFTER_MS)
       .map((n) => {
         const shared = [...mine].filter((w) => n.w.has(w));
-        const score = shared.length < 2 ? 0 : weight(new Set(shared)) / Math.min(weight(mine), weight(n.w));
+        const score = shared.length < 2 ? 0 : weight(new Set(shared)) / Math.min(myWeight, n.weight);
         return { n, score };
       })
       .filter((c) => c.score >= MIN_SCORE)

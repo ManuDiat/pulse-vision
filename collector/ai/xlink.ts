@@ -9,6 +9,7 @@ import { matchPosts, type NewsRow, type XRow } from "./xlink-match";
 
 async function prepare(out: string, token: string) {
   const data = must(await publicDb().rpc("xlink_recent", { p_token: token }), "lecture des posts et des news") as {
+    as_of: string;
     x: XRow[];
     news: NewsRow[];
   };
@@ -17,7 +18,7 @@ async function prepare(out: string, token: string) {
   for (const x of data.x) cands[String(x[0])] = [];
   for (const it of items) cands[String(it.id)] = it.candidates.map((c) => c.id);
   // Les posts sans news proche sont marqués examinés tout de suite : rien à demander à l'IA
-  if (Object.keys(cands).length) must(await publicDb().rpc("xlink_set_candidates", { p_token: token, p_cands: cands }), "enregistrement des candidates");
+  if (Object.keys(cands).length) must(await publicDb().rpc("xlink_set_candidates", { p_token: token, p_cands: cands, p_as_of: data.as_of }), "enregistrement des candidates");
   writeFileSync(
     out,
     JSON.stringify(
@@ -45,10 +46,12 @@ async function apply(resultsFile: string, pendingFile: string, token: string) {
     const o = (r ?? {}) as { id?: unknown; same_event_as?: unknown };
     if (!Number.isInteger(o.id) || !allowed.has(o.id as number)) return errors.push(`entrée ${i} : id ${String(o.id)} absent de la liste`);
     if (String(o.id) in pairs) return errors.push(`entrée ${i} : id ${String(o.id)} en double`);
+    if (!("same_event_as" in o)) return errors.push(`entrée ${i} : same_event_as manquant (mettre null s'il n'y a pas de correspondance)`);
     const same = o.same_event_as ?? null;
     if (same !== null && !allowed.get(o.id as number)!.has(same as number)) return errors.push(`entrée ${i} : same_event_as doit être l'id d'une de ses candidates`);
     pairs[String(o.id)] = same as number | null;
   });
+  for (const id of allowed.keys()) if (!(String(id) in pairs)) errors.push(`post ${id} : décision manquante`);
   if (errors.length) throw new Error("Décisions refusées :\n" + errors.join("\n"));
   const res = must(await publicDb().rpc("xlink_apply", { p_token: token, p_pairs: pairs }), "enregistrement des rattachements") as {
     merged: number;
