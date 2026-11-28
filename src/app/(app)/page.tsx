@@ -10,11 +10,11 @@ import { formatWeek, getTrends } from "@/lib/trends";
 import { getBrief, paragraphs } from "@/lib/briefs";
 import { TrendsSection } from "@/components/Trends";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
-import { BubbleLegend, BubbleMap, colorOf, type Bubble } from "@/components/BubbleMap";
+import { BubbleLegend, BubbleMap, colorOf } from "@/components/BubbleMap";
+import { toBubbles } from "@/lib/bubbles";
 import { BriefRow, MagnitudeBadge, TierTitle } from "@/components/Magnitude";
 import { Suites } from "@/components/Suites";
 import { LIGHT_SELECT, buildTiers, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
-import type { Magnitude } from "@/lib/magnitude";
 
 export const dynamic = "force-dynamic";
 
@@ -30,10 +30,9 @@ const DEFAULT_PERIOD: Period = "24h";
 const TIER_LIMITS = { une: 4, pourToi: 5, pourToiMinRelevance: 58, notables: 8, brief: 40 };
 const BRIEF_SHOWN = 10;
 /** Ronds de la carte : plus sur une semaine */
-const BUBBLES_MAX = { short: 12, week: 18 };
+const BUBBLES_MAX = { short: 9, week: 12 };
 /** Pépites X : posts X sans article de presse, choisis d'abord selon tes goûts */
 const GEMS_COUNT = 5;
-const RANK: Record<Magnitude, number> = { majeure: 2, notable: 1, mineure: 0 };
 
 /** Première phrase d'un texte, raccourcie, pour les brèves. */
 function firstSentence(text: string | null, max = 180): string | null {
@@ -67,42 +66,6 @@ function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolea
 
 type Params = { periode?: string | string[]; theme?: string | string[] };
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
-
-/** Un rond par dossier présent dans la période, sinon par news seule */
-function toBubbles(rows: Ranked[], dossierNames: Map<number, string>, shown: Set<number>, max: number): Bubble[] {
-  const groups = new Map<string, Ranked[]>();
-  for (const r of rows) {
-    const key = r.dossier_id != null ? `d${r.dossier_id}` : `n${r.id}`;
-    const g = groups.get(key);
-    if (g) g.push(r);
-    else groups.set(key, [r]);
-  }
-  const all = [...groups.entries()].map(([key, items]) => {
-    const sorted = [...items].sort((a, b) => RANK[b.m] - RANK[a.m] || b.weight - a.weight || b.forMe - a.forMe);
-    const top = sorted[0];
-    return {
-      key,
-      name: (key.startsWith("d") && dossierNames.get(top.dossier_id!)) || sorted.find((i) => i.title_fr?.trim())?.title_fr || "Sans titre",
-      category: top.category,
-      magnitude: top.m,
-      weight: top.weight,
-      // Vers un épisode affiché dans la liste, sinon vers « En bref »
-      href: (() => {
-        const target = sorted.find((i) => shown.has(i.id));
-        return target ? `#n-${target.id}` : "#bref";
-      })(),
-      editors: Math.max(...sorted.map((i) => i.editors)),
-      items: sorted.map((i) => ({ id: i.id, title: i.title_fr ?? "", weight: i.weight, editors: i.editors })),
-      forMe: top.forMe,
-    };
-  });
-  // D'abord les affaires qui comptent ; s'il en manque, les news les plus proches des goûts
-  const order = (a: (typeof all)[number], b: (typeof all)[number]) =>
-    RANK[b.magnitude] - RANK[a.magnitude] || b.weight + b.items.length * 0.3 - (a.weight + a.items.length * 0.3) || b.forMe - a.forMe;
-  const strong = all.filter((b) => b.magnitude !== "mineure").sort(order);
-  const filler = all.filter((b) => b.magnitude === "mineure").sort((a, b) => b.forMe - a.forMe);
-  return [...strong, ...filler.slice(0, Math.max(0, 6 - strong.length))].slice(0, max);
-}
 
 export default async function Briefing({ searchParams }: { searchParams: Promise<Params> }) {
   const p = await searchParams;
@@ -292,10 +255,10 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
             </div>
             <div className="overflow-hidden rounded-xl border border-line bg-[radial-gradient(ellipse_at_50%_45%,#161a21_0%,#0c0e12_70%)]">
               <div className="hidden sm:block">
-                <BubbleMap bubbles={bubbles} label={`Carte des affaires ${scopeLabel}`} />
+                <BubbleMap bubbles={bubbles} width={720} height={440} label={`Carte des affaires ${scopeLabel}`} />
               </div>
               <div className="sm:hidden">
-                <BubbleMap bubbles={bubbles.slice(0, 7)} width={520} height={820} textScale={1.35} label={`Carte des affaires ${scopeLabel}`} />
+                <BubbleMap bubbles={bubbles.slice(0, 7)} width={400} height={520} label={`Carte des affaires ${scopeLabel}`} />
               </div>
             </div>
             <BubbleLegend categories={theme ? [theme] : cats} />

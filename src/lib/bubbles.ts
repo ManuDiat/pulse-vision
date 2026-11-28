@@ -1,0 +1,49 @@
+/** Regroupe des news classées en ronds pour la carte : un rond par dossier, sinon par news seule. */
+import type { Bubble } from "@/components/BubbleMap";
+import type { Magnitude } from "@/lib/magnitude";
+import type { Ranked } from "@/lib/tiers";
+
+export const RANK: Record<Magnitude, number> = { majeure: 2, notable: 1, mineure: 0 };
+
+/** Un rond par dossier présent dans la période, sinon par news seule */
+export function toBubbles(
+  rows: Ranked[],
+  dossierNames: Map<number, string>,
+  shown: Set<number> | null,
+  max: number,
+  hrefOf?: (id: number) => string,
+): Bubble[] {
+  const groups = new Map<string, Ranked[]>();
+  for (const r of rows) {
+    const key = r.dossier_id != null ? `d${r.dossier_id}` : `n${r.id}`;
+    const g = groups.get(key);
+    if (g) g.push(r);
+    else groups.set(key, [r]);
+  }
+  const all = [...groups.entries()].map(([key, items]) => {
+    const sorted = [...items].sort((a, b) => RANK[b.m] - RANK[a.m] || b.weight - a.weight || b.forMe - a.forMe);
+    const top = sorted[0];
+    return {
+      key,
+      name: (key.startsWith("d") && dossierNames.get(top.dossier_id!)) || sorted.find((i) => i.title_fr?.trim())?.title_fr || "Sans titre",
+      category: top.category,
+      magnitude: top.m,
+      weight: top.weight,
+      // Vers un épisode affiché dans la liste, sinon vers « En bref »
+      href: (() => {
+        if (hrefOf) return hrefOf(top.id);
+        const target = sorted.find((i) => shown?.has(i.id));
+        return target ? `#n-${target.id}` : "#bref";
+      })(),
+      editors: Math.max(...sorted.map((i) => i.editors)),
+      items: sorted.map((i) => ({ id: i.id, title: i.title_fr ?? "", weight: i.weight, editors: i.editors })),
+      forMe: top.forMe,
+    };
+  });
+  // D'abord les affaires qui comptent ; s'il en manque, les news les plus proches des goûts
+  const order = (a: (typeof all)[number], b: (typeof all)[number]) =>
+    RANK[b.magnitude] - RANK[a.magnitude] || b.weight + b.items.length * 0.3 - (a.weight + a.items.length * 0.3) || b.forMe - a.forMe;
+  const strong = all.filter((b) => b.magnitude !== "mineure").sort(order);
+  const filler = all.filter((b) => b.magnitude === "mineure").sort((a, b) => b.forMe - a.forMe);
+  return [...strong, ...filler.slice(0, Math.max(0, 6 - strong.length))].slice(0, max);
+}
