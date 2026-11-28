@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LIGHT_SELECT, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 
-export const VIEW_PERIODS = { "24h": ["24 h", 24], "72h": ["3 jours", 72], "7j": ["7 jours", 168] } as const;
+export const VIEW_PERIODS = { "1h": ["1 h", 1], "4h": ["4 h", 4], "6h": ["6 h", 6], "12h": ["12 h", 12], "24h": ["24 h", 24], "72h": ["3 jours", 72], "7j": ["7 jours", 168] } as const;
 export type ViewPeriod = keyof typeof VIEW_PERIODS;
 
 /** Filtres communs à toutes les vues (déjà validés) */

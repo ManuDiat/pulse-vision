@@ -19,7 +19,7 @@ export type ViewProps = {
   cats: Cat[];
   scope: string;
   /** Paramètres d'URL déjà validés par la page */
-  params: { news?: string; dossier?: string; min?: string; tiroir?: string; jour?: string; sujet?: string };
+  params: { news?: string; dossier?: string; min?: string; tiroir?: string; jour?: string; sujet?: string; f?: string; ordre?: string; tri?: string };
   /** Période et thème courants, à garder dans les liens */
   base: ViewBase;
 };
@@ -84,7 +84,7 @@ export function QuartiersView({ rows, dossiers, cats, scope, base }: ViewProps) 
             </span>
           </div>
           <BubbleMap bubbles={toBubbles(zr, dossiers, null, 7, loupeOf(base))} width={460} height={360} label={`Affaires en ${c.name}`} />
-          <Link href={`/fil?${new URLSearchParams({ cat: c.slug, periode: base.periode === undefined ? "24h" : "72h" })}`} className={`w-fit text-sm ${link}`}>
+          <Link href={`/fil?${new URLSearchParams({ cat: c.slug, periode: base.periode ?? "24h" })}`} className={`w-fit text-sm ${link}`}>
             Le thème dans le fil
           </Link>
         </section>
