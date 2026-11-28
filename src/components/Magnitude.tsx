@@ -57,7 +57,7 @@ export function BriefRow({ c, children }: { c: Cluster; children?: ReactNode }) 
   );
   if (children)
     return (
-      <details className="group/brief border-b border-line last:border-b-0">
+      <details data-cid={c.id} className="group/brief border-b border-line last:border-b-0">
         <summary className="flex cursor-pointer list-none items-baseline gap-3 py-2.5 [&::-webkit-details-marker]:hidden">
           {label}
           <IconChevron size={14} className="shrink-0 self-center text-subtle transition group-open/brief:rotate-180" />
@@ -66,11 +66,11 @@ export function BriefRow({ c, children }: { c: Cluster; children?: ReactNode }) 
       </details>
     );
   return href ? (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="group flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">
+    <a href={href} data-cid={c.id} target="_blank" rel="noopener noreferrer" className="group flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">
       {label}
       <span className="sr-only">(nouvel onglet)</span>
     </a>
   ) : (
-    <div className="flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">{label}</div>
+    <div data-cid={c.id} className="flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">{label}</div>
   );
 }
