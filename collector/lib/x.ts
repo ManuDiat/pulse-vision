@@ -313,6 +313,10 @@ const HOME_MAX_PAGES = 25;
 
 type Home = { followed: Set<string>; posts: Map<string, XPost[]> };
 let home: Promise<Home | null> | null = null;
+let homeLoaded: Home | null = null;
+
+/** Comptes vus comme suivis dans le fil Abonnements déjà lu à ce passage (lus sans requête en plus), sinon null */
+export const xFollowedNow = (): Set<string> | null => homeLoaded?.followed ?? null;
 
 /** Comptes suivis par le compte connecté, puis son fil Abonnements (chronologique) sur 24 h */
 async function loadHome(acc: Account): Promise<Home | null> {
@@ -367,7 +371,8 @@ async function loadHome(acc: Account): Promise<Home | null> {
     if (!cursor || !tweets.length || oldest < since) break;
   }
   console.log(`X : fil Abonnements lu, ${followed.size} comptes suivis, ${seen.size} posts originaux sur 24 h`);
-  return { followed, posts };
+  homeLoaded = { followed, posts };
+  return homeLoaded;
 }
 
 /**
