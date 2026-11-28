@@ -45,43 +45,57 @@ const weekOf = (ms: number) => {
 };
 const weekLabel = (w: string) => `sem. du ${new Date(`${w}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
 
+// Espaces insécables et fines ramenées à une espace simple avant toute lecture de nombre
+const norm = (s: string) => s.replace(/[   ]/g, " ");
 // Montants : nombre (avec milliers séparés), multiplicateur et devise, jamais repris au milieu d'un autre nombre
-const AMOUNT = /(?<![\p{L}\p{N},.])(\d{1,3}(?:[   .]\d{3})+(?:,\d+)?|\d+(?:[,.]\d+)?)\s*(milliards?|mds?|millions?|M|Md)?\s*(?:d['’]\s*|de\s+)?(\$|dollars?|€|euros?)(?![\p{L}])/iu;
-function amountOf(s: string) {
-  const m = AMOUNT.exec(s);
-  if (!m) return null;
-  const body = m[1];
-  const n = /^\d{1,3}(?:[   .]\d{3})+(?:,\d+)?$/.test(body) ? Number(body.replace(/[   .]/g, "").replace(",", ".")) : Number(body.replace(",", "."));
-  const mult = /^milliard|^md/i.test(m[2] ?? "") ? 1e9 : /^million|^m$/i.test(m[2] ?? "") ? 1e6 : 1;
-  const cur = /\$|dollar/i.test(m[3]) ? "$" : "€";
-  return Number.isFinite(n) ? { text: m[0].trim(), value: n * mult, cur } : null;
+const AMOUNT = /(?<![\p{L}\p{N},.])(\d{1,3}(?:[ .]\d{3})+(?:,\d+)?|\d+(?:[,.]\d+)?)\s*(milliards?|mds?|millions?|M|Md)?\s*(?:d['’]\s*|de\s+)?(\$|dollars?(?:\s+(?:canadiens|australiens|singapouriens|de Hong Kong|taïwanais|néo-zélandais))?|€|euros?)(?![\p{L}])/giu;
+type Amount = { text: string; value: number; cur: string; index: number };
+function amountsOf(raw: string): Amount[] {
+  const s = norm(raw);
+  const out: Amount[] = [];
+  for (const m of s.matchAll(AMOUNT)) {
+    const body = m[1];
+    const n = /^\d{1,3}(?:[ .]\d{3})+(?:,\d+)?$/.test(body) ? Number(body.replace(/[ .]/g, "").replace(",", ".")) : Number(body.replace(",", "."));
+    const mult = /^milliard|^md/i.test(m[2] ?? "") ? 1e9 : /^million|^m$/i.test(m[2] ?? "") ? 1e6 : 1;
+    // Dollars non américains : gardés à part, hors des cumuls en $
+    const cur = /\s/.test(m[3]) ? "autre" : /\$|dollar/i.test(m[3]) ? "$" : "€";
+    if (Number.isFinite(n)) out.push({ text: m[0].trim(), value: n * mult, cur, index: m.index ?? 0 });
+  }
+  return out;
 }
+/** Le montant levé : le premier montant qui ne suit pas « valorisée à » ou « valorisation de » */
+const raisedOf = (s: string) => amountsOf(s).find((a) => !/valoris[\p{L}]*\s+(?:à|de|d['’])?\s*(?:plus de\s+|près de\s+)?$/iu.test(norm(s).slice(Math.max(0, a.index - 40), a.index))) ?? null;
 const short = (v: number, cur: string) => (v >= 1e9 ? `${fmt(v / 1e9)} Md${cur}` : v >= 1e6 ? `${fmt(v / 1e6)} M${cur}` : `${fmt(v)} ${cur}`);
 
 // 93. Levées de la semaine : montant, investisseur principal et thème
-const RAISE = word("lève|lèvent|levée|levées|tour de table|financement de|série A|série B|série C|série D|seed|amorçage|valorisée|valorisation");
+const RAISE = word("lève|lèvent|levée|levées|tour de table|boucle un tour|tour de financement|financement de|série A|série B|série C|série D|seed|amorçage");
+// Faux amis : « lève le voile », « levée des restrictions », valorisation sans montant
+const NOT_RAISE = /lèv(?:e|ent) le voile|levée (?:des|de la|de l['’]|du) (?:restrictions?|sanctions?|interdiction|embargo|suspension|doute|voile|secret|immunité)/giu;
+const VALUATION = word("valorisée|valorisé|valorisation");
 const LEAD_RE = /(?:mené|menée|menés|menées|conduit|conduite|piloté|pilotée)\s+par\s+((?:a16z|[\p{Lu}\d])[\p{L}\d&'’.-]*(?:\s+[\p{Lu}][\p{L}\d&'’.-]*){0,3})|auprès d['’]\s*([\p{Lu}][\p{L}\d&'’.-]*(?:\s+[\p{Lu}][\p{L}\d&'’.-]*){0,3})|auprès de\s+([\p{Lu}][\p{L}\d&'’.-]*(?:\s+[\p{Lu}][\p{L}\d&'’.-]*){0,3})/u;
 export function LeveesView({ rows, cats, scope, base }: ViewProps) {
   const list = rows
     .filter((r) => {
       const s = r.title_fr ?? "";
-      return RAISE.test(s.replace(/lèvent? le voile/giu, "")) || (amountOf(s) !== null && LEAD_RE.test(s));
+      const a = amountsOf(s).length > 0;
+      return RAISE.test(s.replace(NOT_RAISE, "")) || (a && VALUATION.test(s)) || (a && LEAD_RE.test(s));
     })
     .map((r) => {
       const s = r.title_fr ?? "";
-      const a = amountOf(s);
+      const a = raisedOf(s);
       const lead = LEAD_RE.exec(s);
       return { r, a, lead: lead ? (lead[1] ?? lead[2] ?? lead[3]).trim() : null };
     })
-    .sort((x, y) => (y.a?.cur === "$" ? 1 : 0) - (x.a?.cur === "$" ? 1 : 0) || (y.a?.value ?? -1) - (x.a?.value ?? -1) || byImportance(x.r, y.r));
+    .sort((x, y) => (y.a?.value ?? -1) - (x.a?.value ?? -1) || byImportance(x.r, y.r));
   if (!list.length) return <Empty>Aucune levée de fonds repérée dans les titres {scope}.</Empty>;
   const withAmount = list.filter((x) => x.a);
   const sum = (cur: string) => withAmount.filter((x) => x.a!.cur === cur).reduce((s, x) => s + x.a!.value, 0);
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les levées de fonds et valorisations repérées dans les titres {scope} : {plural(list.length, "news")}, dont {withAmount.length} avec un montant. Total des montants cités : {sum("$") ? short(sum("$"), "$") : "0 $"} et {sum("€") ? short(sum("€"), "€") : "0 €"}, sans
-        conversion et sans dédoublonner une même levée reprise par plusieurs news. L&apos;investisseur est celui que nomme le titre (« mené par… »), quand il le fait.
+        Les levées de fonds et valorisations repérées dans les titres {scope} : {plural(list.length, "news")}, dont {withAmount.length} avec un montant. Total des montants levés repérés : {sum("$") ? short(sum("$"), "$") : "0 $"} et {sum("€") ? short(sum("€"), "€") : "0 €"} (les
+        valorisations ne sont pas comptées comme levées ; les autres dollars sont laissés hors total), sans conversion et sans dédoublonner une même levée reprise par plusieurs news. Le classement suit le
+        montant sans conversion. L&apos;investisseur est celui que nomme le titre (« mené par… », « auprès de… »), quand il le fait.
       </p>
       <div className="w-full overflow-x-auto" tabIndex={0} role="region" aria-label="Levées de fonds, défilable">
         <table className="w-full min-w-[560px] border-collapse text-sm">
@@ -102,8 +116,8 @@ export function LeveesView({ rows, cats, scope, base }: ViewProps) {
                     {title(r)}
                   </Link>
                 </td>
-                <td className="py-2 pr-3 text-right tabular-nums text-fg">{a ? short(a.value, a.cur) : <span className="text-subtle">–</span>}</td>
-                <td className="py-2 pr-3 text-muted">{lead ?? <span className="text-subtle">non cité</span>}</td>
+                <td className="py-2 pr-3 text-right tabular-nums text-fg">{a ? (a.cur === "autre" ? a.text : short(a.value, a.cur)) : <span className="text-subtle">–</span>}</td>
+                <td className="py-2 pr-3 text-muted">{lead ?? <span className="text-subtle">non repéré</span>}</td>
                 <td className="py-2 text-muted">
                   <span className="inline-flex items-baseline gap-1.5">
                     <Dot slug={r.category} />
@@ -121,35 +135,43 @@ export function LeveesView({ rows, cats, scope, base }: ViewProps) {
 }
 
 // 96. Emplois : embauches et suppressions de postes liées à l'IA, avec les nombres cités
-const CUTS = word("supprime|suppriment|supprimer|supprimera|suppression|suppressions|licencie|licencient|licencier|licenciera|licenciement|licenciements|plan social|coupe|réduit ses effectifs|réduction des effectifs|départs");
-const HIRES = word("recrute|recrutent|recruter|recrutera|recrutement|embauche|embauchent|embaucher|embauchera|embauches|crée|créer|création");
-const JOBS = /(?<![\p{L}\p{N},.])(\d{1,3}(?:[   .]\d{3})+|\d+)\s*(?:000\s*)?(?:postes|emplois|salariés|employés|personnes|ingénieurs|chercheurs)(?![\p{L}])/iu;
+const CUTS = word("supprime|suppriment|supprimer|supprimera|supprimé|supprimés|suppression|suppressions|licencie|licencient|licencier|licenciera|licencié|licenciés|licenciement|licenciements|plan social|coupe|réduit ses effectifs|réduction des effectifs|départs");
+const HIRES = word("recrute|recrutent|recruter|recrutera|recrutement|embauche|embauchent|embaucher|embauchera|embauches|crée|créer|création|créera");
+const JOB_WORD = "postes?|emplois?|salariés|employés|personnes|ingénieurs|chercheurs";
+const JOBS = new RegExp(`(?<![\\p{L}\\p{N},.])(\\d{1,3}(?:[ .]\\d{3})+|\\d+)\\s*(?:${JOB_WORD})(?![\\p{L}])`, "iu");
+const NEGATED = /\b(?:ne|n['’])\s*\S+\s+(?:aucun|pas|plus)\b|\bsans (?:suppression|licenciement)/iu;
 export function EmploisView({ rows, scope, base }: ViewProps) {
-  const jobsOf = (s: string) => {
-    const m = JOBS.exec(s);
-    return m ? Number(m[1].replace(/[   .]/g, "")) : null;
+  const jobsOf = (raw: string) => {
+    const m = JOBS.exec(norm(raw));
+    return m ? Number(m[1].replace(/[ .]/g, "")) : null;
   };
-  const isJobs = (s: string) => /(?<![\p{L}])(?:postes?|emplois?|salariés|employés|effectifs|licenci|embauch|recrut)/iu.test(s);
-  const cuts = rows.filter((r) => isJobs(r.title_fr ?? "") && CUTS.test(r.title_fr ?? "")).sort(byImportance);
+  const isJobs = (s: string) => /(?<![\p{L}])(?:postes?|emplois?|salariés|employés|effectifs|ingénieurs|licenci\p{L}*|embauch\p{L}*|recrut\p{L}*)(?![\p{L}])/iu.test(s);
+  const s0 = (r: ViewRow) => r.title_fr ?? "";
+  const pool = rows.filter((r) => isJobs(s0(r)) && !NEGATED.test(s0(r)));
+  const cuts = pool.filter((r) => CUTS.test(s0(r))).sort(byImportance);
   const cutIds = new Set(cuts.map((r) => r.id));
-  const hires = rows.filter((r) => !cutIds.has(r.id) && isJobs(r.title_fr ?? "") && HIRES.test(r.title_fr ?? "")).sort(byImportance);
+  const hires = pool.filter((r) => !cutIds.has(r.id) && HIRES.test(s0(r))).sort(byImportance);
+  // Titre qui annonce à la fois des créations et des suppressions : listé, mais son nombre reste hors cumul
+  const mixed = new Set(cuts.filter((r) => HIRES.test(s0(r))).map((r) => r.id));
   if (!cuts.length && !hires.length) return <Empty>Aucune annonce d&apos;embauches ou de suppressions de postes repérée dans les titres {scope}.</Empty>;
-  const total = (list: ViewRow[]) => list.reduce((s, r) => s + (jobsOf(r.title_fr ?? "") ?? 0), 0);
+  const counted = (r: ViewRow) => (mixed.has(r.id) ? null : jobsOf(s0(r)));
+  const total = (list: ViewRow[]) => list.reduce((s, r) => s + (counted(r) ?? 0), 0);
+  const numbered = (list: ViewRow[]) => list.filter((r) => counted(r) !== null).length;
   const groups = [
-    { name: "Suppressions de postes", list: cuts, n: total(cuts) },
-    { name: "Embauches et créations", list: hires, n: total(hires) },
+    { name: "Suppressions de postes", list: cuts, n: total(cuts), k: numbered(cuts) },
+    { name: "Embauches et créations", list: hires, n: total(hires), k: numbered(hires) },
   ];
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les annonces d&apos;emplois repérées dans les titres {scope}, avec le cumul des nombres cités. Une même annonce reprise par plusieurs news peut être comptée plusieurs fois, et le lien avec l&apos;IA est celui qu&apos;établit le titre.
+        Les annonces d&apos;emplois repérées dans les titres {scope}, avec le cumul des nombres cités. Une même annonce reprise par plusieurs news peut être comptée plusieurs fois, et le lien avec l&apos;IA est celui qu&apos;établit le titre. Un titre qui annonce à la fois des créations et des suppressions est rangé dans les suppressions, sans nombre cumulé ; les titres à la forme négative sont écartés.
       </p>
       <dl className="m-0 grid grid-cols-2 gap-3">
         {groups.map((g) => (
           <div key={g.name} className="flex flex-col gap-0.5 rounded-xl border border-line p-3">
             <dt className="text-xs text-subtle">{g.name}</dt>
             <dd className="m-0 font-serif text-2xl font-semibold tabular-nums text-fg">{g.n ? g.n.toLocaleString("fr-FR") : "–"}</dd>
-            <dd className="m-0 text-xs text-muted">postes cités, dans {plural(g.list.length, "news")}</dd>
+            <dd className="m-0 text-xs text-muted">{g.k ? `postes cités dans ${plural(g.k, "titre")} chiffré${g.k > 1 ? "s" : ""}` : "aucun titre chiffré"}, sur {plural(g.list.length, "news")}</dd>
           </div>
         ))}
       </dl>
@@ -159,7 +181,7 @@ export function EmploisView({ rows, scope, base }: ViewProps) {
           {g.list.length ? (
             <ul className="m-0 flex list-none flex-col p-0">
               {g.list.slice(0, 15).map((r) => {
-                const n = jobsOf(r.title_fr ?? "");
+                const n = counted(r);
                 return <NewsLine key={r.id} r={r} base={base} note={n ? `${n.toLocaleString("fr-FR")} postes` : undefined} />;
               })}
             </ul>
@@ -175,22 +197,26 @@ export function EmploisView({ rows, scope, base }: ViewProps) {
 
 /** Tout l'historique collecté (première apparition, thème, dossier), sans les news masquées ni les posts X seuls */
 type Lite = { id: number; first_at: string; category: string | null; dossier_id: number | null };
-async function history(supabase: ViewProps["supabase"], theme?: string) {
-  return fetchPaged<Lite>((from, to) => {
-    let q = supabase.from("clusters").select("id, first_at, category, dossier_id").eq("x_only", false).is("ai_hidden", null).not("first_at", "is", null);
-    if (theme) q = q.eq("category", theme);
-    return q.order("id").range(from, to);
-  }, 60000);
+const HISTORY_MAX = 60000;
+async function history(supabase: ViewProps["supabase"]) {
+  return fetchPaged<Lite>(
+    (from, to) => supabase.from("clusters").select("id, first_at, category, dossier_id").eq("x_only", false).is("ai_hidden", null).not("first_at", "is", null).order("id").range(from, to),
+    HISTORY_MAX,
+  );
 }
+const Capped = ({ n }: { n: number }) =>
+  n >= HISTORY_MAX ? <p className="m-0 text-xs text-accent">Historique lu jusqu&apos;à {HISTORY_MAX.toLocaleString("fr-FR")} news : les plus récentes peuvent manquer.</p> : null;
 const historyNote = (n: number, first: number) =>
-  `${plural(n, "news")} depuis le ${new Date(first).toLocaleDateString("fr-FR", { timeZone: TZ, day: "numeric", month: "long", year: "numeric" })}, début de la collecte ; cette vue ne dépend pas de la période choisie.`;
+  `${plural(n, "news")} depuis le ${new Date(first).toLocaleDateString("fr-FR", { timeZone: TZ, day: "numeric", month: "long", year: "numeric" })}, date de la plus ancienne news observée ; cette vue ne dépend pas de la période choisie.`;
 
 // 99. Plancher mensuel : pour chaque thème, la semaine la moins fournie de chaque mois
 export async function PlancherView({ supabase, cats, base }: ViewProps) {
-  const { data, error } = await history(supabase, base.theme);
+  const { data: all, error } = await history(supabase);
   if (error) return <Empty>L&apos;historique n&apos;a pas pu être lu. Réessaie dans un instant.</Empty>;
-  if (!data.length) return <Empty>Aucune news dans l&apos;historique.</Empty>;
-  const first = Math.min(...data.map((c) => Date.parse(c.first_at)));
+  if (!all.length) return <Empty>Aucune news dans l&apos;historique.</Empty>;
+  // Le début de la collecte se lit sur toutes les news, même quand un thème est choisi
+  const first = all.reduce((m, c) => Math.min(m, Date.parse(c.first_at)), Infinity);
+  const data = base.theme ? all.filter((c) => c.category === base.theme) : all;
   const thisWeek = weekOf(Date.now());
   const firstWeek = weekOf(first);
   // Semaines complètes seulement : ni la première (collecte commencée en cours de semaine) ni la semaine en cours
@@ -209,13 +235,20 @@ export async function PlancherView({ supabase, cats, base }: ViewProps) {
     const end = new Date(Date.parse(`${firstWeek}T12:00:00Z`) + 13 * DAY).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
     return <Empty>Il faut au moins une semaine complète de collecte (du lundi au dimanche) : la première se termine le {end}.</Empty>;
   }
-  const months = [...new Set(weeks.map((w) => w.slice(0, 7)))];
+  const byMonth = new Map<string, string[]>();
+  for (const w of weeks) {
+    const l = byMonth.get(w.slice(0, 7));
+    if (l) l.push(w);
+    else byMonth.set(w.slice(0, 7), [w]);
+  }
+  const months = [...byMonth.keys()];
   const themes = (base.theme ? cats.filter((c) => c.slug === base.theme) : cats).map((c) => c.slug);
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Pour chaque thème, la semaine complète la moins fournie de chaque mois (semaine rangée dans le mois de son lundi), et son nombre de news : le niveau en dessous duquel le thème ne descend pas. {historyNote(data.length, first)}
+        Pour chaque thème, la semaine complète la moins fournie de chaque mois (semaine rangée dans le mois de son lundi), et son nombre de news : le plus bas observé jusqu&apos;ici, pas une garantie pour la suite. {historyNote(all.length, first)}
       </p>
+      <Capped n={all.length} />
       <div className="w-full overflow-x-auto" tabIndex={0} role="region" aria-label="Plancher mensuel par thème, défilable">
         <table className="w-full border-collapse text-sm" style={{ minWidth: `${12 + months.length * 9}rem` }}>
           <thead>
@@ -238,13 +271,13 @@ export async function PlancherView({ supabase, cats, base }: ViewProps) {
                   </span>
                 </th>
                 {months.map((m) => {
-                  const ws = weeks.filter((w) => w.startsWith(m));
+                  const ws = byMonth.get(m) ?? [];
                   const vals = ws.map((w) => ({ w, n: counts.get(slug)?.get(w) ?? 0 }));
                   const low = vals.reduce((a, b) => (b.n < a.n ? b : a), vals[0]);
                   return (
                     <td key={m} className="py-2 pr-3 tabular-nums">
                       <span className="text-fg">{low.n}</span> <span className="text-xs text-subtle">{weekLabel(low.w)}</span>
-                      {ws.length < 4 && <span className="block text-[10px] text-subtle">sur {plural(ws.length, "semaine")}</span>}
+                      <span className="block text-[10px] text-subtle">sur {plural(ws.length, "semaine")}</span>
                     </td>
                   );
                 })}
@@ -264,6 +297,7 @@ export async function PersistantsView({ supabase }: ViewProps) {
   if (!topics.length) return <Empty>Tu ne suis encore aucun sujet : crée-en dans Réglages.</Empty>;
   const { data: hist, error: e2 } = await history(supabase);
   if (e2) return <Empty>L&apos;historique n&apos;a pas pu être lu. Réessaie dans un instant.</Empty>;
+  if (!hist.length) return <Empty>Aucune news dans l&apos;historique.</Empty>;
   const monthOfCluster = new Map(hist.map((c) => [c.id, monthOf(Date.parse(c.first_at))]));
   const counts = new Map<number, Map<string, number>>();
   for (const part of chunks(topics.map((tp) => tp.id), 100)) {
@@ -280,8 +314,14 @@ export async function PersistantsView({ supabase }: ViewProps) {
       counts.set(row.topic_id, g);
     }
   }
-  const months = [...new Set(hist.map((c) => monthOf(Date.parse(c.first_at))))].sort();
-  if (!months.length) return <Empty>Aucune news dans l&apos;historique.</Empty>;
+  // Tous les mois calendaires, du premier mois collecté au mois en cours (un mois vide compte aussi)
+  const firstMonth = monthOf(hist.reduce((m, c) => Math.min(m, Date.parse(c.first_at)), Infinity));
+  const months: string[] = [];
+  for (let m = firstMonth, now = monthOf(Date.now()); m <= now; ) {
+    months.push(m);
+    const [y, mo] = m.split("-").map(Number);
+    m = mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, "0")}`;
+  }
   const list = topics
     .map((tp) => ({ ...tp, present: months.filter((m) => counts.get(tp.id)?.get(m)).length }))
     .sort((a, b) => b.present - a.present || a.name.localeCompare(b.name, "fr"));
@@ -289,25 +329,26 @@ export async function PersistantsView({ supabase }: ViewProps) {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Une colonne par mois depuis le début de la collecte, une ligne par sujet suivi ; la case compte les news rattachées au sujet ce mois-là. En haut, les sujets présents le plus de mois. Le mois en cours est incomplet. Cette vue ne dépend pas de la période choisie.
+        Une colonne par mois depuis le début de la collecte, une ligne par sujet suivi ; la case compte les news rattachées au sujet ce mois-là. En haut, les sujets qui ont au moins une news le plus de mois. Le premier mois (début de la collecte) et le mois en cours sont incomplets. Cette vue ne dépend pas de la période choisie.
       </p>
+      <Capped n={hist.length} />
       <div className="w-full overflow-x-auto" tabIndex={0} role="region" aria-label="Sujets suivis par mois, défilable">
         <table className="w-full border-collapse text-sm" style={{ minWidth: `${12 + months.length * 7}rem` }}>
           <thead>
             <tr className="text-left text-xs text-subtle">
-              <th scope="col" className="py-1.5 pr-3 font-medium">Sujet</th>
+              <th scope="col" className="sticky left-0 bg-bg py-1.5 pr-3 font-medium">Sujet</th>
               {months.map((m) => (
                 <th key={m} scope="col" className="py-1.5 pr-2 text-center font-medium">
                   {monthLabel(m)}
                 </th>
               ))}
-              <th scope="col" className="py-1.5 text-right font-medium">Mois présents</th>
+              <th scope="col" className="py-1.5 text-right font-medium">Mois avec news</th>
             </tr>
           </thead>
           <tbody>
             {list.map((tp) => (
               <tr key={tp.id} className="border-t border-line">
-                <th scope="row" className="py-1.5 pr-3 text-left font-normal">
+                <th scope="row" className="sticky left-0 bg-bg py-1.5 pr-3 text-left font-normal">
                   <Link href={`/fil?sujet=${encodeURIComponent(tp.slug)}`} className="text-body hover:text-fg">
                     {tp.name}
                   </Link>
@@ -341,26 +382,33 @@ export function SansVedetteView({ rows, dossiers, cats, scope, base }: ViewProps
       const items = rows.filter((r) => r.category === c.slug);
       const byDossier = new Map<number, number>();
       for (const r of items) if (r.dossier_id != null) byDossier.set(r.dossier_id, (byDossier.get(r.dossier_id) ?? 0) + 1);
-      const star = [...byDossier.entries()].sort((a, b) => b[1] - a[1])[0];
+      const star = [...byDossier.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
       return { c, items, star: star && star[1] >= 2 ? { id: star[0], n: star[1] } : null };
     })
     .filter((x) => x.items.length);
   if (!themes.length) return <Empty>Aucune news classée {scope}.</Empty>;
-  const days = [...new Set(rows.map((r) => dayOf(t(r))))].sort();
+  // Tous les jours de la période, y compris ceux sans news
+  const seen = rows.map((r) => dayOf(t(r))).sort();
+  const days: string[] = [];
+  for (let ms = Date.parse(`${seen[0]}T12:00:00Z`); dayOf(ms) <= seen[seen.length - 1]; ms += DAY) days.push(dayOf(ms));
   return (
     <div className="flex flex-col gap-8">
       <p className="m-0 text-sm text-muted">
-        Pour chaque thème {scope}, le nombre de news par jour : la barre entière avec toutes les news, la partie pleine sans le plus gros dossier du thème. Si la partie pleine reste basse, le thème ne vit que par son dossier vedette.
+        Pour chaque thème {scope}, le nombre de news par jour : la barre entière avec toutes les news, la partie pleine sans le plus gros dossier du thème. La part du dossier vedette dans le thème est donnée à côté de son nom ; chaque thème a sa propre échelle.
       </p>
       {themes.map(({ c, items, star }) => {
-        const per = days.map((d) => {
-          const all = items.filter((r) => dayOf(t(r)) === d);
-          return { d, all: all.length, without: all.filter((r) => !star || r.dossier_id !== star.id).length };
-        });
+        const allBy = new Map<string, number>();
+        const withoutBy = new Map<string, number>();
+        for (const r of items) {
+          const d = dayOf(t(r));
+          allBy.set(d, (allBy.get(d) ?? 0) + 1);
+          if (!star || r.dossier_id !== star.id) withoutBy.set(d, (withoutBy.get(d) ?? 0) + 1);
+        }
+        const per = days.map((d) => ({ d, all: allBy.get(d) ?? 0, without: withoutBy.get(d) ?? 0 }));
         const max = Math.max(1, ...per.map((x) => x.all));
         return (
           <section key={c.slug} className="flex flex-col gap-2">
-            <TierTitle note={star ? `vedette : ${dossiers.get(star.id) ?? "dossier sans nom"} (${star.n} news sur ${items.length})` : `${items.length} news, aucun dossier vedette`}>
+            <TierTitle note={star ? `vedette : ${dossiers.get(star.id) ?? "dossier sans nom"} (${star.n} news sur ${items.length}, ${Math.round((star.n / items.length) * 100)} %)` : `${items.length} news, aucun dossier vedette`}>
               <span style={{ color: colorOf(c.slug) }}>{c.name}</span>
             </TierTitle>
             <ul className="m-0 flex list-none items-end gap-1 p-0" style={{ height: 96 }}>
@@ -405,7 +453,9 @@ export async function CohortesView({ supabase }: ViewProps) {
   const cohorts = new Map<string, { first: number; last: number }[]>();
   for (const s of span.values()) {
     const w = weekOf(s.first);
-    cohorts.set(w, [...(cohorts.get(w) ?? []), s]);
+    const l = cohorts.get(w);
+    if (l) l.push(s);
+    else cohorts.set(w, [s]);
   }
   const list = [...cohorts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   const maxAge = Math.max(...list.map(([w]) => Math.floor((now - Date.parse(`${w}T00:00:00+04:00`)) / (7 * DAY))));
@@ -413,14 +463,15 @@ export async function CohortesView({ supabase }: ViewProps) {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Les dossiers regroupés par semaine de naissance (leur première news), et la part encore active à chaque âge : un dossier est actif à l&apos;âge N s&apos;il a reçu une news N semaines ou plus après sa naissance. {plural(span.size, "dossier")} sur l&apos;historique ;
-        les cases grises sont des âges pas encore atteints. Cette vue ne dépend pas de la période choisie.
+        Les dossiers regroupés par semaine de naissance (leur première news), et la part encore active à chaque âge : pour chaque âge N, la part des dossiers dont la dernière news est arrivée au moins N semaines après la première, parmi ceux qui ont déjà N semaines (leur nombre suit le pourcentage). Un dossier
+        peut compter sans avoir eu de news chaque semaine. {plural(span.size, "dossier")} sur l&apos;historique ; les cases grises sont des âges que personne dans la cohorte n&apos;a encore atteints. Cette vue ne dépend pas de la période choisie.
       </p>
+      <Capped n={data.length} />
       <div className="w-full overflow-x-auto" tabIndex={0} role="region" aria-label="Cohortes de dossiers, défilable">
         <table className="w-full border-collapse text-sm" style={{ minWidth: `${12 + ages.length * 5}rem` }}>
           <thead>
             <tr className="text-left text-xs text-subtle">
-              <th scope="col" className="py-1.5 pr-3 font-medium">Nés la</th>
+              <th scope="col" className="sticky left-0 bg-bg py-1.5 pr-3 font-medium">Naissance</th>
               <th scope="col" className="py-1.5 pr-3 text-right font-medium">Dossiers</th>
               {ages.map((a) => (
                 <th key={a} scope="col" className="py-1.5 pr-1 text-center font-medium">
@@ -434,18 +485,26 @@ export async function CohortesView({ supabase }: ViewProps) {
               const born = Date.parse(`${w}T00:00:00+04:00`);
               return (
                 <tr key={w} className="border-t border-line">
-                  <th scope="row" className="py-1.5 pr-3 text-left font-normal text-body">
+                  <th scope="row" className="sticky left-0 bg-bg py-1.5 pr-3 text-left font-normal text-body">
                     {weekLabel(w)}
                   </th>
                   <td className="py-1.5 pr-3 text-right tabular-nums text-muted">{ds.length}</td>
                   {ages.map((a) => {
-                    if (born + a * 7 * DAY > now) return <td key={a} className="p-1"><span className="block rounded bg-line/30 py-1" aria-label="pas encore atteint">&nbsp;</span></td>;
-                    const alive = ds.filter((s) => s.last - s.first >= a * 7 * DAY).length;
-                    const share = alive / ds.length;
+                    // Seuls les dossiers qui ont déjà cet âge entrent dans le calcul
+                    const old = born + a * 7 * DAY > now ? [] : ds.filter((s) => s.first + a * 7 * DAY <= now);
+                    if (!old.length)
+                      return (
+                        <td key={a} className="p-1">
+                          <span className="block rounded bg-line/30 py-1" aria-hidden="true">&nbsp;</span>
+                          <span className="sr-only">âge pas encore atteint</span>
+                        </td>
+                      );
+                    const alive = old.filter((s) => s.last - s.first >= a * 7 * DAY).length;
+                    const share = alive / old.length;
                     return (
                       <td key={a} className="p-1 text-center">
                         <span className="block rounded py-1 tabular-nums text-fg" style={{ background: `rgb(240 188 112 / ${0.06 + share * 0.45})` }}>
-                          {Math.round(share * 100)} %
+                          {Math.round(share * 100)} %<span className="block text-[10px] text-muted">sur {old.length}</span>
                         </span>
                       </td>
                     );
@@ -464,7 +523,7 @@ export async function CohortesView({ supabase }: ViewProps) {
 const BANDS = [
   { name: "Matin en Asie", note: "0 h à 8 h UTC (4 h à 12 h à Dubaï)", from: 0, to: 8 },
   { name: "Journée en Europe", note: "8 h à 16 h UTC (12 h à 20 h à Dubaï)", from: 8, to: 16 },
-  { name: "Journée aux Amériques", note: "16 h à 24 h UTC (20 h à 4 h à Dubaï)", from: 16, to: 24 },
+  { name: "Journée aux Amériques", note: "16 h à 24 h UTC (20 h à 4 h du matin suivant à Dubaï)", from: 16, to: 24 },
 ];
 export function FuseauxView({ rows, scope, base }: ViewProps) {
   const big = rows.filter((r) => r.m !== "mineure").sort(byImportance);
@@ -476,7 +535,7 @@ export function FuseauxView({ rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les news majeures et notables {scope}, rangées selon l&apos;heure où elles sont apparues : pendant le matin asiatique, la journée européenne ou la journée américaine. L&apos;heure dit quand la news est sortie, pas d&apos;où elle vient.
+        Les news majeures et notables {scope}, rangées selon l&apos;heure de leur première apparition (publication, sinon repérage) : pendant le matin asiatique, la journée européenne ou la journée américaine. L&apos;heure dit quand la news est apparue, pas d&apos;où elle vient.
       </p>
       <div className="flex h-3 overflow-hidden rounded-full" aria-hidden="true">
         {groups.map((g, i) => (
@@ -507,7 +566,7 @@ export function FuseauxView({ rows, scope, base }: ViewProps) {
 
 // 118. Chine et États-Unis : une balance par thème
 const CHINA = word("Chine|chinois|chinoise|chinoises|Pékin|Beijing|Shanghai|Shenzhen|Hong Kong|DeepSeek|Qwen|Alibaba|Baidu|Tencent|ByteDance|Huawei|Moonshot|Kimi|Zhipu|MiniMax|Xi Jinping");
-const USA = word("États-Unis|Etats-Unis|américain|américaine|américains|américaines|Washington|Maison-Blanche|Maison Blanche|Trump|Congrès|Pentagone|Californie|Silicon Valley");
+const USA = word("États-Unis|Etats-Unis|USA|américain|américaine|américains|américaines|Washington|Maison-Blanche|Maison Blanche|Trump|Congrès américain|Sénat américain|Pentagone|Californie|Silicon Valley|OpenAI|Anthropic|Google|DeepMind|Meta|Microsoft|Nvidia|Apple|Amazon|xAI|Tesla|IBM|Intel|AMD|Oracle|Perplexity");
 export function ChineUsaView({ rows, cats, scope, base }: ViewProps) {
   const tagged = rows.map((r) => ({ r, cn: CHINA.test(r.title_fr ?? ""), us: USA.test(r.title_fr ?? "") })).filter((x) => x.cn || x.us);
   if (!tagged.length) return <Empty>Aucune news {scope} ne cite la Chine ou les États-Unis dans son titre.</Empty>;
@@ -522,7 +581,7 @@ export function ChineUsaView({ rows, cats, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Par thème {scope}, à gauche les news dont le titre cite la Chine (pays, villes, entreprises chinoises), à droite celles qui citent les États-Unis (pays, institutions). {both.length ? `${plural(both.length, "news")} citent les deux et comptent des deux côtés. ` : ""}Les entreprises américaines ne sont pas comptées comme « États-Unis » : seul le pays l&apos;est.
+        Par thème {scope}, à gauche les news dont le titre cite la Chine, à droite celles qui citent les États-Unis : dans les deux cas le pays, ses villes ou institutions, et ses grandes entreprises de l&apos;IA. {both.length ? `${plural(both.length, "news")} citent les deux et comptent des deux côtés.` : ""}
       </p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         <li className="grid grid-cols-[1fr_auto_1fr] gap-3 text-xs text-subtle" aria-hidden="true">
@@ -533,15 +592,15 @@ export function ChineUsaView({ rows, cats, scope, base }: ViewProps) {
         {lines.map((l) => (
           <li key={l.c.slug} className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm">
             <span className="flex items-center justify-end gap-2">
-              <span className="tabular-nums text-muted">{l.cn}</span>
+              <span className="tabular-nums text-muted" aria-hidden="true">{l.cn}</span>
               <span className="h-3 rounded-l-full bg-[#FF9F8A]" style={{ width: `${(l.cn / max) * 100}%` }} aria-hidden="true" />
             </span>
-            <span className="w-28 truncate text-center text-body sm:w-40" title={l.c.name}>
+            <span className="w-28 truncate text-center text-body sm:w-40" title={l.c.name} aria-hidden="true">
               {l.c.name}
             </span>
             <span className="flex items-center gap-2">
               <span className="h-3 rounded-r-full bg-[#7FB3FF]" style={{ width: `${(l.us / max) * 100}%` }} aria-hidden="true" />
-              <span className="tabular-nums text-muted">{l.us}</span>
+              <span className="tabular-nums text-muted" aria-hidden="true">{l.us}</span>
             </span>
             <span className="sr-only">
               {l.c.name} : {l.cn} news citent la Chine, {l.us} les États-Unis
@@ -572,9 +631,9 @@ export function ChineUsaView({ rows, cats, scope, base }: ViewProps) {
 }
 
 // 119. L'Europe de l'IA : lois, entreprises et recherche européennes
-const EU_LAW = word("AI Act|règlement sur l'IA|règlement européen|Commission européenne|Parlement européen|Bruxelles|RGPD|DMA|DSA|CNIL|Union européenne|UE");
+const EU_LAW = word("AI Act|règlement sur l['’]IA|règlement européen|Commission européenne|Parlement européen|Conseil européen|RGPD|DMA|DSA|CNIL|Union européenne|UE");
 const EU_FIRMS = word("Mistral|Aleph Alpha|DeepL|Helsing|SAP|ASML|Siemens|Synthesia|Hugging Face|Poolside|Black Forest Labs|Photoroom|H Company|Kyutai|Owkin|Pigment|Dust|OVHcloud|Scaleway|Wayve|Stability AI|ElevenLabs|Spotify|Nokia|Ericsson|Schwarz");
-const EU_PLACES = word("Europe|européen|européenne|européens|européennes|France|français|française|Allemagne|allemand|allemande|Royaume-Uni|britannique|Italie|Espagne|Pays-Bas|Suède|Suisse|Paris|Berlin|Londres|Munich");
+const EU_PLACES = word("Europe|européen|européenne|européens|européennes|France|française|françaises|Allemagne|allemand|allemande|allemands|allemandes|Royaume-Uni|britannique|britanniques|Italie|italien|italienne|Espagne|espagnol|espagnole|Pays-Bas|néerlandais|Suède|suédois|Suisse|suisse|Pologne|polonais|polonaise|Paris|Berlin|Londres|Munich|Bruxelles");
 export function EuropeView({ rows, scope, base }: ViewProps) {
   const s = (r: ViewRow) => r.title_fr ?? "";
   const eu = rows.filter((r) => EU_LAW.test(s(r)) || EU_FIRMS.test(s(r)) || EU_PLACES.test(s(r))).sort(byImportance);
@@ -590,7 +649,7 @@ export function EuropeView({ rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les news {scope} dont le titre cite l&apos;Europe, un pays européen, une institution de l&apos;Union ou une entreprise européenne de l&apos;IA : {plural(eu.length, "news")}. Chaque news n&apos;apparaît qu&apos;une fois, dans la première rubrique qui lui correspond.
+        Les news {scope} dont le titre cite l&apos;Europe, un pays européen, une institution de l&apos;Union ou une entreprise européenne de l&apos;IA : {plural(eu.length, "news")}. Chaque news n&apos;apparaît qu&apos;une fois, dans la première rubrique qui lui correspond (lois, puis entreprises, puis recherche) : les effectifs des rubriques dépendent de cet ordre.
       </p>
       {groups.map((g) => (
         <section key={g.name} className="flex flex-col">
