@@ -7,8 +7,8 @@ export type ViewDef = {
   slug: string;
   name: string;
   question: string;
-  /** Galerie d'origine : 1 (première planche), 2 (Codex, deuxième planche), C (idée de Claude) */
-  from: "1" | "2" | "C";
+  /** Galerie d'origine : 1 (première planche), 2 (Codex, deuxième planche), C (idée de Claude), 3 (troisième planche) */
+  from: "1" | "2" | "3" | "C";
   ready: boolean;
   /** Donnée qui manque encore, pour les vues pas prêtes */
   needs?: string;
@@ -25,6 +25,15 @@ export const VIEWS: ViewDef[] = [
   { slug: "flash", name: "Flash 30 secondes", question: "Que retenir avant de partir ?", from: "2", ready: true },
   { slug: "bruit", name: "Bruit ou signal", question: "Ce qui buzze sur X est-il repris par la presse ?", from: "C", ready: true },
   { slug: "pile", name: "Pile de lecture", question: "Quoi lire en 10, 20 ou 60 minutes ?", from: "C", ready: true },
+  // Galerie 3, famille « Le temps »
+  { slug: "silence", name: "Jours de silence", question: "De quelle grande entreprise n'a-t-on plus parlé depuis longtemps ?", from: "3", ready: true },
+  { slug: "durees", name: "Durées de vie", question: "Quelles affaires s'étendent dans la durée ?", from: "3", ready: true },
+  { slug: "intervalles", name: "Intervalles dépliés", question: "Cette affaire revient-elle régulièrement ou par à-coups ?", from: "3", ready: true },
+  { slug: "anneaux", name: "Anneaux de retour", question: "Ai-je surtout vu des débuts d'affaires ou des suites tardives ?", from: "3", ready: true },
+  { slug: "horloge", name: "Horloge de 24 heures", question: "À quelle heure tombent les grosses news ?", from: "3", ready: true },
+  { slug: "nuit", name: "Pendant ta nuit", question: "Que s'est-il passé pendant que je dormais ?", from: "3", ready: true },
+  { slug: "demi-vie", name: "Demi-vie", question: "Quelle news est encore chaude, laquelle refroidit ?", from: "3", ready: true },
+  { slug: "heures", name: "Quand l'actu tombe", question: "À quels moments de la journée faut-il ouvrir le site ?", from: "3", ready: true },
   // À venir
   { slug: "loupe-semaine", name: "Semaine rejouable", question: "Quand chaque affaire a-t-elle démarré, et laquelle a enflé le plus vite ?", from: "1", ready: false },
   { slug: "sujet", name: "Carte d'un sujet suivi", question: "Que se passe-t-il autour d'OpenAI (ou d'un autre sujet) ?", from: "1", ready: false },
