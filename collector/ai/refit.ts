@@ -54,6 +54,7 @@ async function apply(resultsFile: string, pendingFile: string, token: string) {
     rejected: { item: unknown; error: string }[];
   };
   console.log(`${res.updated} news renotées.`);
+  if (res.updated === 0 && res.rejected.length > 0) throw new Error("Aucune note acceptée : vérifier le fichier de résultats.");
   // Une news fusionnée entre-temps n'existe plus : ce n'est pas une erreur à corriger
   if (res.rejected.length) console.log(`Laissées de côté : ${res.rejected.map((r) => `${JSON.stringify(r.item)} (${r.error})`).join(", ")}`);
 }

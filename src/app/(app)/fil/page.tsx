@@ -29,7 +29,7 @@ const SORTS = {
 } as const;
 /** Tri par vues : seulement côté Tweets. L'ancien calcul de pertinence reste visible jusqu'au 1er décembre inclus, pour comparer. */
 const OLD_CALC_UNTIL = Date.parse("2026-12-02T00:00:00+04:00");
-const NEWS_SORTS = ["importance", "nouveautes", "recent", "pourmoi", ...(Date.now() < OLD_CALC_UNTIL ? (["ancien"] as const) : []), "pertinence", "popularite"] as const;
+const newsSorts = (): Sort[] => ["importance", "nouveautes", "recent", "pourmoi", ...(Date.now() < OLD_CALC_UNTIL ? (["ancien"] as const) : []), "pertinence", "popularite"];
 /** Les deux façons de lire les News, choisies d'un clic : les plus importantes, ou les nouveautés qui ont du poids */
 const MODES = ["importance", "nouveautes"] as const;
 const PERIOD_LABELS: Record<Period, string> = {
@@ -169,7 +169,8 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
         if (error) return { rows: [], error };
         const r = await rankRows(supabase, data, PERIODS[period]);
         if (r.error) return { rows: [], error: r.error };
-        ranked = r.rows.filter((c) => c.heft >= WEIGHT_MIN).map((c, i) => ({ id: c.id, score: -i }));
+        // Une news pas encore notée et peu reprise n'a encore aucun signal : elle attend sa note
+        ranked = r.rows.filter((c) => (c.relevance != null || c.editors >= 3) && c.heft >= WEIGHT_MIN).map((c, i) => ({ id: c.id, score: -i }));
         lightCount = r.rows.length;
       } else {
         const { data, error } = await fetchPaged<{ id: number; relevance: number | null; relevance_v1: number | null; popularity: number; first_at: string }>((from, to) =>
@@ -180,15 +181,15 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
         );
         if (error) return { rows: [], error };
         ranked = data
-          .map((c) => ({ id: c.id as number, score: forMeScore(sort === "ancien" ? { ...c, relevance: c.relevance_v1 ?? c.relevance } : c) }))
+          .map((c) => ({ id: c.id as number, score: forMeScore(sort === "ancien" ? { ...c, relevance: c.relevance_v1 } : c) }))
           .sort((x, y) => y.score - x.score || y.id - x.id);
       }
+      shownWeighty = ranked.length;
       const ids = ranked.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE + 1).map((c) => c.id);
       if (!ids.length) return { rows: [], error: null };
       const full = await loadFull(supabase, ids);
       if (full.error) return { rows: [], error: full.error };
       const byId = full.byId;
-      shownWeighty = ranked.length;
       return { rows: ids.map((id) => byId.get(id)).filter((c): c is Cluster => !!c), error: null };
     }
     let q = filtered(supabase.from("clusters").select(p.sujet ? `${CLUSTER_SELECT}, ft:cluster_topics!inner(topic_id)` : CLUSTER_SELECT)).range(
@@ -362,7 +363,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
           <FilterSelect
             label="Tri"
             value={sort}
-            options={(tab === "tweets" ? (Object.keys(SORTS) as Sort[]) : [...NEWS_SORTS]).map((s) => ({ value: s, label: SORTS[s], href: href(p, { tri: s }) }))}
+            options={(tab === "tweets" ? (Object.keys(SORTS) as Sort[]) : newsSorts()).map((s) => ({ value: s, label: SORTS[s], href: href(p, { tri: s }) }))}
           />
           {tab === "tweets" && (
             <FilterSelect

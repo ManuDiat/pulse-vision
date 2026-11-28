@@ -33,7 +33,8 @@ function Bar({ label, value, fill }: { label: string; value: number | null; fill
 const NEW_HOURS = 6;
 
 export function ScoreBars({ relevance, popularity, pickups, firstAt }: { relevance: number | null; popularity: number; pickups?: number | null; firstAt?: string }) {
-  const fresh = !pickups && firstAt !== undefined && Date.now() - new Date(firstAt).getTime() < NEW_HOURS * 3600_000;
+  const age = firstAt === undefined ? null : Date.now() - new Date(firstAt).getTime();
+  const fresh = pickups === 0 && age !== null && age >= 0 && age < NEW_HOURS * 3600_000;
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
       <Bar label="Pertinence" value={relevance} fill="bg-accent" />

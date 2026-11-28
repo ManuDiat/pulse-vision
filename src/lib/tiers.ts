@@ -103,7 +103,9 @@ export async function loadFull(supabase: SupabaseClient, ids: number[]): Promise
 }
 
 /** Priorité, puis à égalité la plus importante pour le monde (ampleur), puis la plus reprise */
-export const byPriority = (a: Ranked, b: Ranked) => b.forMe - a.forMe || b.weight - a.weight || b.editors - a.editors;
+export const byPriority = (a: Ranked, b: Ranked) =>
+  b.forMe - a.forMe || b.weight - a.weight || b.editors - a.editors || b.popularity - a.popularity || b.id - a.id;
+const byDate = (a: Ranked, b: Ranked) => Date.parse(b.first_at) - Date.parse(a.first_at) || b.id - a.id;
 /** Suites repliées sous une news mère : 3 au plus */
 const SUITES_MAX = 3;
 
@@ -116,13 +118,18 @@ export function foldDossiers(rows: Ranked[]): { heads: Ranked[]; suites: Map<num
   const heads: Ranked[] = [];
   for (const r of rows) {
     if (r.dossier_id == null) heads.push(r);
-    else byDossier.set(r.dossier_id, [...(byDossier.get(r.dossier_id) ?? []), r]);
+    else {
+      const g = byDossier.get(r.dossier_id);
+      if (g) g.push(r);
+      else byDossier.set(r.dossier_id, [r]);
+    }
   }
   const suites = new Map<number, Ranked[]>();
   for (const items of byDossier.values()) {
-    const [head, ...rest] = [...items].sort(byPriority);
+    // Une news majeure reste la tête de son dossier, pour ne jamais disparaître de « À la une »
+    const [head, ...rest] = [...items].sort((a, b) => Number(b.m === "majeure") - Number(a.m === "majeure") || byPriority(a, b));
     heads.push(head);
-    if (rest.length) suites.set(head.id, rest.sort((a, b) => b.first_at.localeCompare(a.first_at)));
+    if (rest.length) suites.set(head.id, rest.sort(byDate));
   }
   return { heads, suites };
 }
@@ -143,7 +150,7 @@ export async function buildTiers(supabase: SupabaseClient, all: Ranked[], lim: T
     lim.pourToi,
   );
   const notables = take(rows.filter((c) => c.m !== "mineure").sort(byPriority), lim.notables);
-  const rest = rows.filter((c) => !taken.has(c.id)).sort((a, b) => b.first_at.localeCompare(a.first_at));
+  const rest = rows.filter((c) => !taken.has(c.id)).sort(byDate);
   const briefIds = rest.slice(0, lim.brief).map((c) => c.id);
   // Suites des news affichées en carte (pas des brèves d'une ligne)
   const suiteIds = new Map<number, number[]>();

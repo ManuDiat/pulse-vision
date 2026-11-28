@@ -118,8 +118,9 @@ begin
       -- combinées ici. relevance (ancien barème) reste acceptée et gardée pour comparaison.
       v_fit := null; v_val := null; v_new := null; v_rel := null;
       if r ? 'fit' or r ? 'value' then
-        if jsonb_typeof(r->'fit') <> 'number' or jsonb_typeof(r->'value') <> 'number'
-           or (r->>'fit') !~ '^[0-3]$' or (r->>'value') !~ '^[0-3]$' then
+        -- Les deux sous-notes ensemble (une clé absente donnerait NULL et passerait le test)
+        if coalesce(jsonb_typeof(r->'fit'), '') <> 'number' or coalesce(jsonb_typeof(r->'value'), '') <> 'number'
+           or coalesce(r->>'fit', '') !~ '^[0-3]$' or coalesce(r->>'value', '') !~ '^[0-3]$' then
           raise exception 'fit et value doivent être des entiers de 0 à 3';
         end if;
         v_fit := (r->>'fit')::int;
@@ -388,13 +389,14 @@ begin
     'items', coalesce((
       select jsonb_agg(jsonb_build_object('id', c.id, 'title_fr', coalesce(c.title_fr, c.title),
                'summary_fr', left(c.summary_fr, 400), 'why_fr', c.why_fr, 'kind', c.kind, 'category', c.category,
-               'verdict', case c.verdict when 1 then 'intéressant' when -1 then 'pas pour moi' end) order by c.first_at desc)
+               -- Seul « pas mon goût » dit quelque chose de ses goûts (pas « pub » ni « pas de nouveauté »)
+               'verdict', case when c.verdict = 1 then 'intéressant' when c.verdict = -1 and c.verdict_reason = 'gout' then 'pas mon goût' end) order by c.latest_at desc)
       from (select * from clusters
-            where profile_fit is null and scored_at is not null and first_at > now() - interval '72 hours'
-            order by first_at desc limit least(greatest(coalesce(p_limit, 200), 1), 300)) c
+            where profile_fit is null and scored_at is not null and latest_at > now() - interval '72 hours'
+            order by latest_at desc limit least(greatest(coalesce(p_limit, 200), 1), 300)) c
     ), '[]'::jsonb),
     'remaining', (select count(*) from clusters where profile_fit is null and scored_at is not null
-                  and first_at > now() - interval '72 hours')
+                  and latest_at > now() - interval '72 hours')
   );
 end;
 $$;
@@ -421,8 +423,9 @@ begin
   end if;
   for r in select * from jsonb_array_elements(p_items) loop
     begin
-      if jsonb_typeof(r->'id') <> 'number' or jsonb_typeof(r->'fit') <> 'number' or jsonb_typeof(r->'value') <> 'number'
-         or (r->>'fit') !~ '^[0-3]$' or (r->>'value') !~ '^[0-3]$' then
+      if coalesce(jsonb_typeof(r->'id'), '') <> 'number' or coalesce(jsonb_typeof(r->'fit'), '') <> 'number'
+         or coalesce(jsonb_typeof(r->'value'), '') <> 'number'
+         or coalesce(r->>'fit', '') !~ '^[0-3]$' or coalesce(r->>'value', '') !~ '^[0-3]$' then
         raise exception 'id, fit (0-3) et value (0-3) attendus';
       end if;
       v_fit := (r->>'fit')::int;
@@ -432,8 +435,9 @@ begin
         profile_fit = v_fit,
         reading_value = v_val,
         relevance = round(100.0 * v_fit / 3 * (0.6 + 0.4 * v_val / 3.0))::smallint
-      where id = (r->>'id')::bigint and scored_at is not null;
-      if not found then raise exception 'news absente ou non notée'; end if;
+      -- Jamais par-dessus une news déjà notée avec le nouveau barème
+      where id = (r->>'id')::bigint and scored_at is not null and profile_fit is null;
+      if not found then raise exception 'news absente, non notée ou déjà renotée'; end if;
       v_ok := v_ok + 1;
     exception when others then
       if sqlstate = '28000' then raise; end if;
