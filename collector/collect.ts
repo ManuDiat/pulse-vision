@@ -5,7 +5,7 @@ import { db, must } from "./lib/db";
 import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
 import { articleText, htmlToText } from "./lib/fulltext";
-import { interactions, xAccountsReport, xReadsPaused, xScore } from "./lib/x";
+import { interactions, xAccountsReport, xFollowedNow, xReadsPaused, xScore } from "./lib/x";
 
 const supabase = db();
 /** COLLECT_KIND=x : seulement les comptes X (job à part, plus lent à cause des délais entre requêtes) */
@@ -378,7 +378,10 @@ async function main() {
     if (next >= sources.length) return;
     const src = sources[next++];
     // Compte X en pause (limite de X atteinte, jeton refusé) : on ne lit plus rien pendant ce passage
-    if (ONLY_X && (Date.now() - startedAt > 30 * 60_000 || xReadsPaused())) {
+    // Au-delà de 30 min, les comptes suivis passent quand même : leurs posts viennent du fil Abonnements déjà lu, sans requête à X
+    const followedNow = ONLY_X ? xFollowedNow() : null;
+    const free = !!followedNow?.has(src.url.toLowerCase());
+    if (ONLY_X && (xReadsPaused() || (Date.now() - startedAt > 30 * 60_000 && !free))) {
       skipped.add(src.id);
       fetches.set(src.id, Promise.resolve({ items: [] }));
       return startOne();
