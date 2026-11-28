@@ -22,6 +22,7 @@ import { ArchipelView, CalendrierView, DiptyqueView, EchosView, MetroView, Mosai
 import { AppartenancesView, AvantCoureursView, CheminView, CotoieView, DossiersLiesView, GrapheActeursView, MemoireActeurView, PasserellesView, PeriodiqueView, RelaisView, SkylineView, ToileView, VoisinagesView } from "@/components/ViewsLinks";
 import { AccordView, CouvertureView, CroiseesView, CurseurView, DeuxPeriodesView, EssaiSujetView, ExempleView, FocusView, GoutsView, MixageView, OutilsView, RetraitView, SensibleView, SuspensView } from "@/components/ViewsYou";
 import { BandeauContexteView, BourseView, DefilantView, EprouvettesView, EtagereView, FeuxView, IndexPouceView, MeteoView, NotificationView, SousPressionView, StoriesView, UneMainView, WidgetView } from "@/components/ViewsPhone";
+import { BristolView, ChiffresView, CitationsView, ConcordanceView, ConsequenceView, ExpressionsView, IncipitsView, LexiqueView, MargeView, OrphelinesView, SiglesView } from "@/components/ViewsWords";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 
 export const dynamic = "force-dynamic";
@@ -88,6 +89,17 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   meteo: MeteoView,
   bourse: BourseView,
   feux: FeuxView,
+  chiffres: ChiffresView,
+  concordance: ConcordanceView,
+  expressions: ExpressionsView,
+  citations: CitationsView,
+  lexique: LexiqueView,
+  marge: MargeView,
+  incipits: IncipitsView,
+  sigles: SiglesView,
+  bristol: BristolView,
+  orphelines: OrphelinesView,
+  consequence: ConsequenceView,
   archipel: ArchipelView,
   metro: MetroView,
   calendrier: CalendrierView,

@@ -23,6 +23,7 @@ export const FAMILIES = [
   { key: "liens", name: "Liens et acteurs" },
   { key: "toi", name: "Toi et explorer" },
   { key: "objets", name: "Téléphone et objets" },
+  { key: "mots", name: "Mots et lecture" },
   { key: "controle", name: "Contrôle de l'algo" },
 ] as const;
 export type Family = (typeof FAMILIES)[number]["key"];
@@ -33,6 +34,7 @@ const FAMILY_OF: Record<string, Family> = {
   archipel: "liens", ricochets: "liens", "graphe-acteurs": "liens", cotoie: "liens", chemin: "liens", "dossiers-lies": "liens", passerelles: "liens", appartenances: "liens", voisinages: "liens", toile: "liens", "memoire-acteur": "liens", "avant-coureurs": "liens", relais: "liens", acteurs: "liens", terrains: "liens",
   accord: "toi", suspens: "toi", exemple: "toi", gouts: "toi", retrait: "toi", croisees: "toi", couverture: "toi", sensible: "toi", curseur: "toi", "deux-periodes": "toi", "essai-sujet": "toi", focus: "toi", outils: "toi", mixage: "toi",
   "index-pouce": "objets", "bandeau-contexte": "objets", "sous-pression": "objets", widget: "objets", stories: "objets", "une-main": "objets", defilant: "objets", notification: "objets", etagere: "objets", eprouvettes: "objets", meteo: "objets", bourse: "objets", feux: "objets", skyline: "objets", periodique: "objets",
+  chiffres: "mots", concordance: "mots", expressions: "mots", citations: "mots", lexique: "mots", marge: "mots", incipits: "mots", sigles: "mots", bristol: "mots", orphelines: "controle", consequence: "comparer", index: "mots",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
@@ -128,6 +130,18 @@ export const VIEWS: ViewDef[] = [
   { slug: "meteo", name: "Météo de l'IA", question: "Quel temps fait-il sur chaque thème ?", from: "3", ready: true },
   { slug: "bourse", name: "Bourse des sujets", question: "Quels sujets montent, lesquels baissent ?", from: "3", ready: true },
   { slug: "feux", name: "Feux des sujets suivis", question: "Lequel de mes sujets demande mon attention ?", from: "3", ready: true },
+  // Lot 8 : mots et lecture (galerie 3)
+  { slug: "chiffres", name: "Chiffres en contexte", question: "À quoi correspond exactement ce chiffre ?", from: "3", ready: true },
+  { slug: "concordance", name: "Concordance alignée", question: "Dans quel sens les titres emploient-ils ce mot ?", from: "3", ready: true },
+  { slug: "expressions", name: "Expressions distinctives", question: "Quel vocabulaire distingue chaque thème du reste ?", from: "3", ready: true },
+  { slug: "citations", name: "Citations détachées", question: "Quels mots les titres présentent-ils comme une citation ?", from: "3", ready: true },
+  { slug: "lexique", name: "Lexique de la période", question: "Quels mots nouveaux sont apparus, et dans quel sens ?", from: "3", ready: true },
+  { slug: "marge", name: "Recherche en marge", question: "Mon sujet occupe-t-il tout l'article ou un paragraphe ?", from: "3", ready: true },
+  { slug: "incipits", name: "Sommaire par incipits", question: "Quel passage mérite une lecture complète ?", from: "3", ready: true },
+  { slug: "sigles", name: "Lexique en marge", question: "Que désigne ce sigle dans cet article ?", from: "3", ready: true },
+  { slug: "bristol", name: "Fiche bristol", question: "Qui, quoi, quand, combien, en un coup d'œil ?", from: "3", ready: true },
+  { slug: "orphelines", name: "Étiquettes orphelines", question: "Quel sujet paraît vide alors qu'un titre en parle ?", from: "3", ready: true },
+  { slug: "consequence", name: "Échelle de conséquence", question: "Qu'est-ce qui change vraiment quelque chose ?", from: "3", ready: true },
   { slug: "depuis", name: "Depuis mon passage", question: "Qu'ai-je manqué sur les affaires que je connais ?", from: "2", ready: false, needs: "l'heure de chaque lecture" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "accelerations", name: "Accélérations", question: "Quelle affaire prend ou perd de la vitesse ?", from: "2", ready: false, needs: "l'heure de chaque reprise" },
