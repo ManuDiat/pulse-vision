@@ -226,7 +226,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
             <article className="rounded-xl border border-line bg-card p-6 md:p-8">
               <CardText
                 href={leadInfo.href}
-                title={lead.title}
+                title={leadInfo.title}
                 excerpt={leadInfo.excerpt}
                 titleFr={lead.title_fr}
                 summaryFr={lead.summary_fr}
