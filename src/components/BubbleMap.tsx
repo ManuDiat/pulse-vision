@@ -1,9 +1,10 @@
 /**
  * Carte en ronds : un rond par affaire (dossier) ou par news seule. Sa taille suit l'ampleur de sa news
  * la plus lourde et le nombre d'épisodes ; sa couleur, le thème. Les petits ronds autour sont les autres
- * épisodes du dossier dans la période. Tout est calculé ici, côté serveur, en SVG pur.
+ * épisodes du dossier dans la période (titre au survol ou au toucher). Disposition calculée ici, côté serveur, en SVG.
  */
 import type { Magnitude } from "@/lib/magnitude";
+import { BubbleSatellites, type Satellite } from "@/components/BubbleSatellites";
 
 export const CATEGORY_COLOR: Record<string, string> = {
   llm: "#8fb8ff",
@@ -16,7 +17,7 @@ export const CATEGORY_COLOR: Record<string, string> = {
 const OTHER = "#8e97a8";
 export const colorOf = (cat: string | null | undefined) => (cat && CATEGORY_COLOR[cat]) || OTHER;
 
-export type BubbleItem = { id: number; title: string; weight: number; editors: number };
+export type BubbleItem = { id: number; title: string; weight: number; editors: number; href: string };
 export type Bubble = {
   key: string;
   name: string;
@@ -114,9 +115,15 @@ function fitTitle(name: string, fs: number, meta: { h: number; w: number }) {
 }
 
 const META_FS = 0.78;
-/** Ligne sous le titre : rédactions et épisodes, seulement si l'affaire pèse */
-const metaOf = (b: Bubble) =>
-  b.weight >= 2.5 || b.items.length > 1 ? `${b.editors} rédaction${b.editors > 1 ? "s" : ""}${b.items.length > 1 ? ` · ${b.items.length} news` : ""}` : null;
+/** Ligne sous le titre : épisodes et médias qui reprennent, seulement si l'affaire pèse */
+const metaOf = (b: Bubble) => {
+  if (b.weight < 2.5 && b.items.length < 2) return null;
+  const media = `repris par ${b.editors} média${b.editors > 1 ? "s" : ""}`;
+  return b.items.length > 1 ? `${b.items.length} épisodes · ${media}` : media.charAt(0).toUpperCase() + media.slice(1);
+};
+/** Rayon d'un petit rond d'épisode, selon le nombre de médias qui le reprennent */
+const SAT_MIN = 5;
+const SAT_MAX = 10;
 
 /** Satellites affichés au plus autour d'un rond */
 const SATELLITES_MAX = 10;
@@ -139,7 +146,7 @@ export function BubbleMap({
   const W = width;
   const fs = 15 * textScale;
   const small = fs * META_FS;
-  const sat = (n: number) => (n > 1 ? 7 * textScale + 2 * 8 * textScale + 2 : 4);
+  const sat = (n: number) => (n > 1 ? 7 * textScale + 2 * SAT_MAX * textScale + 2 : 4);
   // Chaque rond fait au moins la taille de son titre entier ; l'ampleur l'agrandit au-delà.
   // On cherche le plus grand zoom où tous les ronds tiennent, en allongeant la carte s'il le faut.
   const base = bubbles.map((b) => {
@@ -176,14 +183,46 @@ export function BubbleMap({
   const y0 = placed.length ? Math.max(0, top - 12) : 0;
   const VH = placed.length ? Math.min(H, bottom + 12) - y0 : H;
 
+  // Petits ronds des autres épisodes, dessinés au-dessus de tous les ronds avec leur bulle de titre
+  const tipFs = small;
+  const satellites: Satellite[] = placed.flatMap(({ b, r, x, y }) => {
+    const others = b.items.slice(1, 1 + SATELLITES_MAX);
+    const c = colorOf(b.category);
+    return others.map((it, i) => {
+      const ang = -Math.PI / 2 + ((i + 0.5) * 2 * Math.PI) / others.length;
+      const s = Math.max(SAT_MIN, Math.min(SAT_MAX, SAT_MIN + it.editors * 0.8)) * textScale;
+      const d = r + 7 * textScale + s;
+      const sx = x + d * Math.cos(ang);
+      const sy = y + d * Math.sin(ang);
+      const lines = wrap(it.title || "Sans titre", 34).slice(0, 3);
+      if (wrap(it.title || "", 34).length > 3) lines[2] = `${lines[2].replace(/[\s,.;:]+$/, "")}…`;
+      const w = Math.max(...lines.map((l) => l.length)) * tipFs * 0.52 + tipFs * 1.4;
+      const h = lines.length * tipFs * 1.3 + tipFs * 0.9;
+      const tx = Math.min(Math.max(4, sx - w / 2), W - w - 4);
+      // Au-dessus du rond si la place le permet, sinon en dessous
+      const above = sy - s - 8 - h >= y0;
+      const ty = above ? sy - s - 8 - h : sy + s + 8;
+      return { key: `${b.key}-${it.id}`, href: it.href, color: c, x: sx, y: sy, r: s, x1: x + r * Math.cos(ang), y1: y + r * Math.sin(ang), tip: { x: tx, y: ty, w, h, lines, fs: tipFs } };
+    });
+  });
+
   return (
     <>
       <ul aria-label={label} className="sr-only m-0 list-none p-3 text-sm focus-within:not-sr-only">
         {placed.map(({ b }) => (
           <li key={b.key}>
             <a href={b.href}>
-              {b.name} ({b.magnitude}, {b.items.length} news)
+              {b.name} ({b.magnitude}, {b.items.length > 1 ? `${b.items.length} épisodes, ` : ""}repris par {b.editors} média{b.editors > 1 ? "s" : ""})
             </a>
+            {b.items.length > 1 && (
+              <ul className="m-0 list-none pl-4">
+                {b.items.slice(1, 1 + SATELLITES_MAX).map((it) => (
+                  <li key={it.id}>
+                    <a href={it.href}>Épisode : {it.title || "Sans titre"}</a>
+                  </li>
+                ))}
+              </ul>
+            )}
           </li>
         ))}
       </ul>
@@ -191,29 +230,12 @@ export function BubbleMap({
         {placed.map(({ b, r, x, y, lines }) => {
           const c = colorOf(b.category);
           const major = b.magnitude === "majeure";
-          const others = b.items.slice(1, 1 + SATELLITES_MAX);
-          const sr = (n: number) => Math.max(3, Math.min(8, 3 + n * 0.7)) * textScale;
           const meta = metaOf(b);
           const blockH = (lines.length - 1) * fs * LINE_H + (meta ? small * 1.6 : 0);
           const firstY = y - blockH / 2 + fs * 0.35;
           return (
             <a key={b.key} href={b.href} tabIndex={-1} className="group/bubble">
               <g className="cursor-pointer">
-                {others.map((it, i) => {
-                  const ang = -Math.PI / 2 + ((i + 0.5) * 2 * Math.PI) / others.length;
-                  const s = sr(it.editors);
-                  const d = r + 7 * textScale + s;
-                  const sx = x + d * Math.cos(ang);
-                  const sy = y + d * Math.sin(ang);
-                  return (
-                    <g key={it.id}>
-                      <line x1={x + r * Math.cos(ang)} y1={y + r * Math.sin(ang)} x2={sx} y2={sy} stroke="#343c49" />
-                      <circle cx={sx} cy={sy} r={s} fill={c} fillOpacity={0.35} stroke={c}>
-                        <title>{it.title}</title>
-                      </circle>
-                    </g>
-                  );
-                })}
                 <circle className="main transition-[fill-opacity] group-hover/bubble:fill-opacity-30" cx={x} cy={y} r={r} fill={c} fillOpacity={major ? 0.2 : 0.11} stroke={c} strokeWidth={major ? 2 : 1.2}>
                   <title>{b.name}</title>
                 </circle>
@@ -233,6 +255,7 @@ export function BubbleMap({
             </a>
           );
         })}
+        <BubbleSatellites items={satellites} />
       </svg>
     </>
   );
@@ -248,7 +271,7 @@ export function BubbleLegend({ categories }: { categories: { slug: string; name:
           {c.name}
         </li>
       ))}
-      <li className="inline-flex items-center gap-1.5">Taille : ampleur · petits ronds : autres épisodes de l&apos;affaire</li>
+      <li className="inline-flex items-center gap-1.5">Taille : ampleur · petits ronds : autres épisodes de l&apos;affaire, survole ou touche pour lire le titre</li>
     </ul>
   );
 }

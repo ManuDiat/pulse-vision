@@ -12,7 +12,10 @@ export function toBubbles(
   shown: Set<number> | null,
   max: number,
   hrefOf?: (id: number) => string,
+  /** Lien d'un épisode absent de la liste sous la carte (Briefing) */
+  fallbackOf?: (id: number) => string,
 ): Bubble[] {
+  const itemHref = (id: number) => (hrefOf ? hrefOf(id) : shown?.has(id) ? `#n-${id}` : fallbackOf ? fallbackOf(id) : "#bref");
   const groups = new Map<string, Ranked[]>();
   for (const r of rows) {
     const key = r.dossier_id != null ? `d${r.dossier_id}` : `n${r.id}`;
@@ -36,7 +39,7 @@ export function toBubbles(
         return target ? `#n-${target.id}` : "#bref";
       })(),
       editors: Math.max(...sorted.map((i) => i.editors)),
-      items: sorted.map((i) => ({ id: i.id, title: i.title_fr ?? "", weight: i.weight, editors: i.editors })),
+      items: sorted.map((i) => ({ id: i.id, title: i.title_fr ?? "", weight: i.weight, editors: i.editors, href: itemHref(i.id) })),
       forMe: top.forMe,
     };
   });
