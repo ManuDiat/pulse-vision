@@ -22,6 +22,7 @@ export const FAMILIES = [
   { key: "trier", name: "Trier et filtrer" },
   { key: "liens", name: "Liens et acteurs" },
   { key: "toi", name: "Toi et explorer" },
+  { key: "objets", name: "Téléphone et objets" },
   { key: "controle", name: "Contrôle de l'algo" },
 ] as const;
 export type Family = (typeof FAMILIES)[number]["key"];
@@ -29,8 +30,9 @@ const FAMILY_OF: Record<string, Family> = {
   matrice: "comparer", radar: "comparer", rang: "comparer", dispersion: "comparer", "poids-premier": "comparer", composition: "comparer", podium: "comparer", labos: "comparer", "face-a-face": "comparer", banc: "comparer",
   silence: "temps", durees: "temps", intervalles: "temps", anneaux: "temps", horloge: "temps", nuit: "temps", "demi-vie": "temps", heures: "temps", "loupe-semaine": "temps", metro: "temps", calendrier: "temps", riviere: "temps", sismographes: "temps", classement: "temps", depuis: "temps", accelerations: "temps", agenda: "temps",
   filtres: "trier", etages: "trier", quotas: "trier", seuil: "trier",
-  archipel: "liens", ricochets: "liens", "graphe-acteurs": "liens", cotoie: "liens", chemin: "liens", "dossiers-lies": "liens", passerelles: "liens", appartenances: "liens", voisinages: "liens", toile: "liens", skyline: "liens", periodique: "liens", "memoire-acteur": "liens", "avant-coureurs": "liens", relais: "liens", acteurs: "liens", terrains: "liens",
+  archipel: "liens", ricochets: "liens", "graphe-acteurs": "liens", cotoie: "liens", chemin: "liens", "dossiers-lies": "liens", passerelles: "liens", appartenances: "liens", voisinages: "liens", toile: "liens", "memoire-acteur": "liens", "avant-coureurs": "liens", relais: "liens", acteurs: "liens", terrains: "liens",
   accord: "toi", suspens: "toi", exemple: "toi", gouts: "toi", retrait: "toi", croisees: "toi", couverture: "toi", sensible: "toi", curseur: "toi", "deux-periodes": "toi", "essai-sujet": "toi", focus: "toi", outils: "toi", mixage: "toi",
+  "index-pouce": "objets", "bandeau-contexte": "objets", "sous-pression": "objets", widget: "objets", stories: "objets", "une-main": "objets", defilant: "objets", notification: "objets", etagere: "objets", eprouvettes: "objets", meteo: "objets", bourse: "objets", feux: "objets", skyline: "objets", periodique: "objets",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
@@ -112,6 +114,20 @@ export const VIEWS: ViewDef[] = [
   { slug: "focus", name: "Mode focus", question: "Lire une news à la fois, sans rien autour ?", from: "3", ready: true },
   { slug: "outils", name: "Ça change quoi pour mes outils", question: "Quelles news touchent les outils que j'utilise ?", from: "3", ready: true },
   { slug: "mixage", name: "Table de mixage", question: "Et si je réglais moi-même le poids de chaque thème ?", from: "3", ready: true },
+  // Lot 7 : téléphone et objets (galerie 3)
+  { slug: "index-pouce", name: "Index au pouce", question: "Retrouver un titre dont je ne retiens qu'un mot ?", from: "3", ready: true },
+  { slug: "bandeau-contexte", name: "Bandeau de contexte", question: "Quel article suis-je en train de lire ?", from: "3", ready: true },
+  { slug: "sous-pression", name: "Titre sous pression", question: "Vérifier le contenu sans perdre ma place ?", from: "3", ready: true },
+  { slug: "widget", name: "Widget écran verrouillé", question: "Que retenir sans ouvrir le téléphone ?", from: "3", ready: true },
+  { slug: "stories", name: "Stories par dossier", question: "Rattraper une affaire en quelques tapotements ?", from: "3", ready: true },
+  { slug: "une-main", name: "Liste à une main", question: "Trier mes news d'une seule main, dans le métro ?", from: "3", ready: true },
+  { slug: "defilant", name: "Bandeau défilant", question: "Voir les titres du moment défiler en haut de la page ?", from: "3", ready: true },
+  { slug: "notification", name: "Notification du matin", question: "Que dirait la notification du matin ?", from: "3", ready: true },
+  { slug: "etagere", name: "Étagère des dossiers", question: "Quelles affaires font un vrai livre, lesquelles une brochure ?", from: "3", ready: true },
+  { slug: "eprouvettes", name: "Éprouvettes par thème", question: "Quel thème déborde en ce moment ?", from: "3", ready: true },
+  { slug: "meteo", name: "Météo de l'IA", question: "Quel temps fait-il sur chaque thème ?", from: "3", ready: true },
+  { slug: "bourse", name: "Bourse des sujets", question: "Quels sujets montent, lesquels baissent ?", from: "3", ready: true },
+  { slug: "feux", name: "Feux des sujets suivis", question: "Lequel de mes sujets demande mon attention ?", from: "3", ready: true },
   { slug: "depuis", name: "Depuis mon passage", question: "Qu'ai-je manqué sur les affaires que je connais ?", from: "2", ready: false, needs: "l'heure de chaque lecture" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "accelerations", name: "Accélérations", question: "Quelle affaire prend ou perd de la vitesse ?", from: "2", ready: false, needs: "l'heure de chaque reprise" },

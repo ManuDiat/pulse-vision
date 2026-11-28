@@ -21,6 +21,7 @@ import { ClassementView, CompositionView, DispersionView, EntonnoirView, EtagesV
 import { ArchipelView, CalendrierView, DiptyqueView, EchosView, MetroView, MosaiqueView, RadarView, RiviereView, SemaineView, SismographesView, SujetView } from "@/components/ViewsAtlas";
 import { AppartenancesView, AvantCoureursView, CheminView, CotoieView, DossiersLiesView, GrapheActeursView, MemoireActeurView, PasserellesView, PeriodiqueView, RelaisView, SkylineView, ToileView, VoisinagesView } from "@/components/ViewsLinks";
 import { AccordView, CouvertureView, CroiseesView, CurseurView, DeuxPeriodesView, EssaiSujetView, ExempleView, FocusView, GoutsView, MixageView, OutilsView, RetraitView, SensibleView, SuspensView } from "@/components/ViewsYou";
+import { BandeauContexteView, BourseView, DefilantView, EprouvettesView, EtagereView, FeuxView, IndexPouceView, MeteoView, NotificationView, SousPressionView, StoriesView, UneMainView, WidgetView } from "@/components/ViewsPhone";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 
 export const dynamic = "force-dynamic";
@@ -74,6 +75,19 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   focus: FocusView,
   outils: OutilsView,
   mixage: MixageView,
+  "index-pouce": IndexPouceView,
+  "bandeau-contexte": BandeauContexteView,
+  "sous-pression": SousPressionView,
+  widget: WidgetView,
+  stories: StoriesView,
+  "une-main": UneMainView,
+  defilant: DefilantView,
+  notification: NotificationView,
+  etagere: EtagereView,
+  eprouvettes: EprouvettesView,
+  meteo: MeteoView,
+  bourse: BourseView,
+  feux: FeuxView,
   archipel: ArchipelView,
   metro: MetroView,
   calendrier: CalendrierView,

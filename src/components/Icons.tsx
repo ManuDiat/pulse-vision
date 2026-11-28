@@ -7,6 +7,11 @@
 import type { SVGProps } from "react";
 import {
   Archive,
+  Cloud,
+  CloudLightning,
+  CloudRain,
+  CloudSun,
+  Sun,
   ArrowLeft,
   ArrowRight,
   Bot,
@@ -112,6 +117,11 @@ export const IconKeyDate = lucide(CalendarPlus);
 export const IconEdit = lucide(Pencil);
 export const IconTrendUp = lucide(TrendingUp);
 export const IconTrendDown = lucide(TrendingDown);
+export const IconSun = lucide(Sun);
+export const IconCloudSun = lucide(CloudSun);
+export const IconCloud = lucide(Cloud);
+export const IconRain = lucide(CloudRain);
+export const IconStorm = lucide(CloudLightning);
 /** Posts X (réseau social) */
 export const IconSocial = lucide(MessagesSquare);
 export const IconArticle = lucide(Newspaper);
