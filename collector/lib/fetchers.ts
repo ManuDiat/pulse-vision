@@ -26,6 +26,9 @@ export type RawItem = {
   points?: number;
   comments?: number;
   discussion_url?: string | null;
+  /** Agrégateur (Google News) : le vrai média de l'article, pour ne pas le compter comme une rédaction de plus */
+  origin_host?: string | null;
+  origin_name?: string | null;
   /** false = ne jamais regrouper par similarité de titre (titres générés) */
   fuzzy?: boolean;
   /** Post X : compteurs bruts et liens cités (pour rattacher le post à la news qu'il partage) */
@@ -46,7 +49,38 @@ export type FetchOutcome = {
 
 export type SourceWithCache = Source & { etag: string | null; last_modified: string | null };
 
-const parser = new Parser();
+// Google News donne le vrai média de chaque article dans <source url="https://media.fr">Média</source>
+// keepArray : sans lui, rss-parser ne garde que le texte et perd l'attribut url
+const parser = new Parser<Record<string, unknown>, Record<string, unknown>>({
+  customFields: { item: [["source", "source", { keepArray: true }]] },
+});
+
+/** Agrégateur : le média d'origine d'un item (site et nom), et le titre sans « - Média » à la fin */
+export function aggregatorOrigin(link: string, title: string, source: unknown): { title: string; origin_host: string | null; origin_name: string | null } {
+  const none = { title, origin_host: null, origin_name: null };
+  let host: string;
+  try {
+    host = new URL(link).hostname.toLowerCase();
+  } catch {
+    return none;
+  }
+  if (host !== "news.google.com") return none;
+  const s = (Array.isArray(source) ? source[0] : source) as { _?: unknown; $?: { url?: unknown } } | string | undefined;
+  const name = (typeof s === "string" ? s : typeof s?._ === "string" ? s._ : "").trim() || null;
+  let originHost: string | null = null;
+  try {
+    const u = typeof s === "object" && typeof s?.$?.url === "string" ? s.$.url : null;
+    if (u) originHost = new URL(u).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    originHost = null;
+  }
+  // Repli : le nom du média à la fin du titre (« Titre - Journal du Geek »)
+  const suffix = title.match(/\s+-\s+([^-]{2,80})$/)?.[1]?.trim() ?? null;
+  const originName = name ?? suffix;
+  if (!originHost && !originName) return none;
+  const cleanTitle = originName && title.endsWith(` - ${originName}`) ? title.slice(0, -(originName.length + 3)).trim() : title;
+  return { title: cleanTitle || title, origin_host: originHost ?? `nom:${originName!.toLowerCase()}`, origin_name: originName };
+}
 
 /** Analyse un flux ; en cas de XML mal formé (« & » non échappé), on corrige puis on réessaie. */
 async function parseFeed(xml: string) {
@@ -89,7 +123,7 @@ async function fetchRss(src: SourceWithCache): Promise<FetchOutcome> {
     .filter((it) => it.link && it.title)
     .map((it) => ({
       url: it.link!,
-      title: it.title!.trim(),
+      ...aggregatorOrigin(it.link!, it.title!.trim(), it.source),
       excerpt: stripHtml(it.contentSnippet || it.summary || it.content),
       content_html: ((it as Record<string, unknown>)["content:encoded"] as string | undefined) || it.content || null,
       author: (it.creator as string | undefined) || (it.author as string | undefined) || null,
