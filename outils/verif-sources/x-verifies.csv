@@ -1,0 +1,151 @@
+nom,pseudo,url,langue,type,abonnes,vues_mediane,vues_max,part_ia_pct,dernier_post,mesure,avis,pourquoi,v_statut,v_abonnes,v_posts,v_vues_mediane,v_vues_max,v_part_ia,v_posts_semaine,v_dernier
+The Verge,verge,https://x.com/verge,EN,News/reprise,"~3,2M",,,~50,,non mesuré,Recommandé,"Média tech majeur, couvre l'IA grand public tous les jours, très repris.",ok,4759256,20,10716,17689,15%,319.4,2026-11-28
+TechCrunch,TechCrunch,https://x.com/TechCrunch,EN,News/reprise,~10M,,,~45,,non mesuré,Recommandé,"Référence des levées de fonds et lancements IA, volume élevé mais fiable.",ok,,20,27172,54095,45%,112.3,2026-11-26
+Bloomberg Technology,technology,https://x.com/technology,EN,News/reprise,~1M,,,~40,,non mesuré,Recommandé,"Scoops business IA (deals, puces, valorisations) de premier plan.",ok,488201,1,29884,29884,0%,,2025-11-19
+WSJ Tech,WSJTech,https://x.com/WSJTech,EN,News/reprise,~?,,,~40,,non mesuré,Pourquoi pas,"Scoops WSJ sur OpenAI/Big Tech ; compte peu actif possible, pseudo à vérifier.",ok,,20,1841,98543,70%,18.3,2026-11-27
+Axios,axios,https://x.com/axios,EN,News/reprise,"~1,5M",,,~20,,non mesuré,Pourquoi pas,Généraliste mais nombreux scoops IA/politique ; filtrer par mots-clés.,http 404,868285,,,,,,
+CNBC,CNBC,https://x.com/CNBC,EN,News/reprise,~5M,,,~15,,non mesuré,Pourquoi pas,"Écho mainstream fort sur Nvidia/OpenAI côté marchés, beaucoup de hors-sujet.",ok,,20,23932,35558,45%,281.2,2026-11-28
+WIRED,WIRED,https://x.com/WIRED,EN,News/reprise,~10M,,,~35,,non mesuré,Recommandé,"Enquêtes et actu IA de fond, bonne fiabilité.",http 404,10444499,,,,,,
+Ars Technica,arstechnica,https://x.com/arstechnica,EN,News/reprise,"~1,3M",,,~30,,non mesuré,Pourquoi pas,"Couverture IA rigoureuse et critique, volume modéré.",http 404,,,,,,,
+Engadget,engadget,https://x.com/engadget,EN,News/reprise,~3M,,,~25,,non mesuré,Pourquoi pas,"Actu produits tech grand public, IA fréquente (assistants, gadgets).",ok,3665844,20,4246,12511,30%,419.8,2026-11-28
+Financial Times,FT,https://x.com/FT,EN,News/reprise,~7M,,,~10,,non mesuré,Pourquoi pas,Scoops IA de poids mais noyés dans l'actu éco générale.,ok,7131011,19,23906,36072,37%,283.4,2026-11-27
+NYT Tech,nytimestech,https://x.com/nytimestech,EN,News/reprise,~?,,,~40,,non mesuré,Pourquoi pas,"Scoops NYT (Cade Metz, Kevin Roose) ; activité du compte à vérifier.",ok,262146,20,3010,15799,35%,10.5,2024-01-17
+Bloomberg,business,https://x.com/business,EN,News/reprise,~10M,,,~10,,non mesuré,Pourquoi pas,"Écho mainstream maximal, faible part IA : utile comme signal de poids.",ok,,20,20614,30088,25%,959.9,2026-11-28
+Business Insider,BusinessInsider,https://x.com/BusinessInsider,EN,News/reprise,~3M,,,~15,,non mesuré,Pourquoi pas,"Beaucoup de reprises IA/emploi, parfois clickbait.",ok,4347466,20,7856,20449,25%,233.0,2026-11-28
+Techmeme,Techmeme,https://x.com/Techmeme,EN,News/reprise,~500k,,,~45,,non mesuré,Recommandé,Agrégateur éditorialisé : ce qu'il met en avant est la news tech du jour.,ok,428173,20,5808,7818,55%,114.3,2026-11-27
+VentureBeat,VentureBeat,https://x.com/VentureBeat,EN,News/reprise,~900k,,,~70,,non mesuré,Recommandé,"Très orienté IA entreprise, couvre vite les sorties de modèles.",ok,686122,20,1901,3422,95%,34.3,2026-11-27
+ZDNET,ZDNET,https://x.com/ZDNET,EN,News/reprise,~1M,,,~40,,non mesuré,Pourquoi pas,"Tests et actu IA pratique, peu de scoops.",ok,442375,20,691,1142,5%,176.8,2026-11-28
+MIT Technology Review,techreview,https://x.com/techreview,EN,News/reprise,"~1,2M",,,~50,,non mesuré,Recommandé,"Analyses IA de qualité, bon pour le contexte.",ok,1161554,20,5011,576791,45%,15.6,2026-11-27
+Semafor,semafor,https://x.com/semafor,EN,News/reprise,~?,,,~15,,non mesuré,Pourquoi pas,"Scoops tech/IA ponctuels, généraliste.",ok,,18,1877,12741,22%,197.6,2026-11-27
+Fortune,FortuneMagazine,https://x.com/FortuneMagazine,EN,News/reprise,~2M,,,~20,,non mesuré,Pourquoi pas,"Bonne couverture IA business (Eye on AI), généraliste.",http 404,2242771,,,,,,
+Gizmodo,Gizmodo,https://x.com/Gizmodo,EN,News/reprise,"~2,5M",,,~25,,non mesuré,Pourquoi pas,"Reprises IA grand public, ton parfois sensationnel.",ok,2468201,20,3353,5317,15%,437.3,2026-11-28
+9to5Google,9to5Google,https://x.com/9to5Google,EN,News/reprise,~300k,,,~40,,non mesuré,Recommandé,"Premier sur les nouveautés Gemini/Android, fuites fiables.",ok,217155,18,2513,6141,0%,287.1,2026-11-28
+9to5Mac,9to5mac,https://x.com/9to5mac,EN,News/reprise,~1M,,,~25,,non mesuré,Pourquoi pas,"Apple Intelligence et Siri, utile pour l'IA côté Apple.",ok,,15,12726,23135,40%,251.1,2026-11-28
+MacRumors,MacRumors,https://x.com/MacRumors,EN,News/reprise,~1M,,,~20,,non mesuré,Pourquoi pas,"Rumeurs Apple fiables, part IA limitée.",ok,,20,23378,169004,20%,133.6,2026-11-27
+Tom's Hardware,tomshardware,https://x.com/tomshardware,EN,News/reprise,~400k,,,~35,,non mesuré,Pourquoi pas,"Puces, GPU, datacenters IA : bon angle matériel.",ok,,20,1587,2688,10%,510.2,2026-11-27
+CNET,CNET,https://x.com/CNET,EN,News/reprise,~?,,,~25,,non mesuré,Pourquoi pas,"Actu tech grand public, IA en conso ; écho mainstream.",ok,3090299,20,4425,72790,0%,137.2,2026-11-27
+TechRadar,techradar,https://x.com/techradar,EN,News/reprise,~?,,,~25,,non mesuré,Pourquoi pas,"Comparatifs et actu IA grand public (ChatGPT, Gemini).",ok,325243,20,1800,2085,10%,561.6,2026-11-28
+Futurism,futurism,https://x.com/futurism,EN,News/reprise,~?,,,~40,,non mesuré,Pourquoi pas,Très viral sur l'IA mais angle souvent sensationnaliste.,http 404,229819,,,,,,
+The Register,TheRegister,https://x.com/TheRegister,EN,News/reprise,~?,,,~30,,non mesuré,Pourquoi pas,"Actu IA entreprise/infra avec ton critique, fiable.",ok,101321,20,1289,3712,25%,126.3,2026-11-27
+IEEE Spectrum,IEEESpectrum,https://x.com/IEEESpectrum,EN,News/reprise,~?,,,~30,,non mesuré,Pourquoi pas,"Sérieux et technique, faible écho.",ok,,20,1122,4966,40%,19.3,2026-11-27
+Reuters,Reuters,https://x.com/Reuters,EN,News/reprise,~25M,,,~10,,non mesuré,Pourquoi pas,"Signal de poids maximal quand une news IA y passe, sinon hors-sujet.",ok,26446512,20,27946,70272,10%,1000.0,2026-11-28
+Platformer (Casey Newton),CaseyNewton,https://x.com/CaseyNewton,EN,News/reprise,~?,,,~60,,non mesuré,Recommandé,"Journaliste tech de référence, scoops et lecture claire des annonces IA.",ok,,7,29057,46957,14%,21.3,2026-11-25
+Alex Heath,alex_heath,https://x.com/alex_heath,EN,News/reprise,~?,,,~60,,non mesuré,Recommandé,"Journaliste Verge/Sources, scoops réguliers sur les labos IA.",ok,144,18,168,536,6%,0.0,2026-11-25
+Mark Gurman,markgurman,https://x.com/markgurman,EN,News/reprise,~?,,,~30,,non mesuré,Pourquoi pas,"La source n°1 des fuites Apple, dont l'IA d'Apple.",http 404,,,,,,,
+Stephanie Palazzolo,steph_palazzolo,https://x.com/steph_palazzolo,EN,News/reprise,~?,,,~80,,non mesuré,Recommandé,"Journaliste The Information spécialisée IA, scoops fréquents.",ok,24803,11,25389,364668,73%,5.0,2026-11-19
+Kylie Robison,kyliebytes,https://x.com/kyliebytes,EN,News/reprise,~?,,,~70,,non mesuré,Recommandé,"Journaliste IA (Wired), suit OpenAI/xAI de près.",ok,53269,7,6080,415813,0%,18.6,2026-11-27
+Kevin Roose,kevinroose,https://x.com/kevinroose,EN,News/reprise,~?,,,~60,,non mesuré,Pourquoi pas,"NYT / Hard Fork, bon écho mainstream sur l'IA.",http 404,178839,,,,,,
+Karen Hao,_KarenHao,https://x.com/_KarenHao,EN,News/reprise,~?,,,~70,,non mesuré,Pourquoi pas,Enquêtes critiques sur OpenAI ; pseudo à vérifier.,ok,,10,65938,609744,50%,0.9,2026-06-10
+Alex Kantrowitz,Kantrowitz,https://x.com/Kantrowitz,EN,News/reprise,~?,,,~60,,non mesuré,Pourquoi pas,"Big Technology, interviews et scoops IA.",http 404,,,,,,,
+Walter Bloomberg,DeItaone,https://x.com/DeItaone,EN,News/reprise,~900k,,,~15,,non mesuré,Pourquoi pas,"Breaking news marchés ultra-rapide, utile pour Nvidia/OpenAI côté finance.",ok,,20,149627,216850,30%,275.2,2026-11-28
+Unusual Whales,unusual_whales,https://x.com/unusual_whales,EN,News/reprise,"~1,5M",,,~15,,non mesuré,Pourquoi pas,"Très gros écho, reprises rapides mais parfois approximatives.",ok,5361705,28,115559,837678,61%,62.3,2026-11-28
+Sawyer Merritt,SawyerMerritt,https://x.com/SawyerMerritt,EN,News/reprise,~?,,,~25,,non mesuré,Pourquoi pas,"Gros écho, Tesla/SpaceX/xAI surtout ; biais pro-Musk.",ok,,12,146295,1984200,42%,63.4,2026-11-27
+Dexerto,Dexerto,https://x.com/Dexerto,EN,News/reprise,~?,,,~10,,non mesuré,Déconseillé,Énorme audience mais surtout gaming et buzz.,ok,,21,58604,636455,10%,391.5,2026-11-28
+Mario Nawfal,MarioNawfal,https://x.com/MarioNawfal,EN,News/reprise,~2M+,,,~10,,non mesuré,Déconseillé,Vues énormes mais reprises non vérifiées et beaucoup de bruit.,ok,,18,18511,39415,39%,900.0,2026-11-28
+Watcher.Guru,WatcherGuru,https://x.com/WatcherGuru,EN,News/reprise,~3M,,,~10,,non mesuré,Déconseillé,Breaking très rapide mais forte orientation crypto.,ok,4927871,20,407426,3008349,20%,79.8,2026-11-27
+TBPN,tbpn,https://x.com/tbpn,EN,News/reprise,~?,,,~50,,non mesuré,Pourquoi pas,"Émission tech quotidienne, beaucoup de reprises et d'invités IA.",ok,,11,21172,50102,27%,19.2,2026-11-27
+Pirate Wires,PirateWires,https://x.com/PirateWires,EN,News/reprise,~?,,,~40,,non mesuré,Pourquoi pas,"Média tech à opinion marquée, bon écho Silicon Valley.",ok,,16,9986,404278,13%,19.3,2026-11-27
+OpenAI Newsroom,OpenAINewsroom,https://x.com/OpenAINewsroom,EN,News/reprise,~?,,,~100,,non mesuré,Recommandé,"Communiqués officiels OpenAI (politique, partenariats), fiabilité maximale.",ok,,18,202974,26263526,100%,1.0,2026-11-16
+ChatGPT,ChatGPTapp,https://x.com/ChatGPTapp,EN,News/reprise,~?,,,~100,,non mesuré,Recommandé,Annonces produit ChatGPT dès leur sortie.,http 404,,,,,,,
+Gemini,GeminiApp,https://x.com/GeminiApp,EN,News/reprise,~?,,,~100,,non mesuré,Recommandé,"Annonces produit Gemini, complète GoogleAI/DeepMind.",ok,637888,11,149398,822699,100%,11.2,2026-11-26
+NotebookLM,NotebookLM,https://x.com/NotebookLM,EN,News/reprise,~?,,,~100,,non mesuré,Pourquoi pas,"Nouveautés NotebookLM, produit très suivi.",http 404,,,,,,,
+NVIDIA,nvidia,https://x.com/nvidia,EN,News/reprise,~?,,,~70,,non mesuré,Pourquoi pas,Annonces officielles Nvidia ; NVIDIAAI est déjà suivi.,ok,2780290,13,192410,9602936,92%,8.3,2026-11-25
+Rowan Cheung,rowancheung,https://x.com/rowancheung,EN,News/reprise,603976,,,~95,,non mesuré,Recommandé,"The Rundown : synthèse rapide des sorties IA, gros écho (tweets à plusieurs millions de vues).",ok,605245,19,35091,672711,58%,1.7,2026-11-23
+Chubby,kimmonismus,https://x.com/kimmonismus,EN,News/reprise,159050,,,~95,,non mesuré,Recommandé,"Agrégateur IA le plus réactif : démos, fuites, citations de labos ; cité par Axios.",ok,164068,19,25485,293008,79%,85.8,2026-11-27
+AI Breakfast,AiBreakfast,https://x.com/AiBreakfast,EN,News/reprise,~?,,,~95,,non mesuré,Recommandé,"Reprises rapides des news IA, bon écho.",ok,243476,18,5695,31214,44%,13.8,2026-11-27
+Min Choi,minchoi,https://x.com/minchoi,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"Très viral (démos d'outils IA), un peu de threads « wow » répétitifs.",ok,392645,9,13507,18563,89%,27.0,2026-11-27
+AlphaSignal,AlphaSignalAI,https://x.com/AlphaSignalAI,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"Veille IA technique sérieuse, moins de viralité.",ok,27091,18,2859,14716,83%,6.3,2026-10-08
+Barsee,heyBarsee,https://x.com/heyBarsee,EN,News/reprise,~?,,,~90,,non mesuré,Pourquoi pas,"Reprises d'outils et de news IA, gros écho, parfois engagement-bait.",ok,267778,6,14984,92996,67%,0.2,2026-02-18
+Linus Ekenstam,LinusEkenstam,https://x.com/LinusEkenstam,EN,News/reprise,~?,,,~85,,non mesuré,Pourquoi pas,"Découvertes d'outils IA et commentaires, bon écho.",ok,250231,14,6838,68394,14%,85.5,2026-11-27
+Wes Roth,WesRothMoney,https://x.com/WesRothMoney,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"Reprises IA rapides, ton parfois hype.",http 404,,,,,,,
+Matthew Berman,MatthewBerman,https://x.com/MatthewBerman,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"YouTubeur IA, relaie vite les sorties de modèles.",ok,158052,20,25319,125407,15%,27.6,2026-11-27
+Haider.,slow_developer,https://x.com/slow_developer,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"Reprises IA très actives, citations de dirigeants, bon écho.",http 404,,,,,,,
+Hesamation,Hesamation,https://x.com/Hesamation,EN,News/reprise,~?,,,~90,,non mesuré,Pourquoi pas,"Reprises IA et dev, très viral, un peu meme.",http 404,94347,,,,,,
+Chris,chatgpt21,https://x.com/chatgpt21,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"Suit OpenAI et les rumeurs de près, écho correct.",http 404,,,,,,,
+NIK,ns123abc,https://x.com/ns123abc,EN,News/reprise,~?,,,~80,,non mesuré,Pourquoi pas,"Leaks et reprises très viraux ; fiabilité variable, à recouper.",ok,,10,7835,70173,20%,165.7,2026-11-26
+Jukan,Jukanlosreve,https://x.com/Jukanlosreve,EN,News/reprise,~?,,,~70,,non mesuré,Recommandé,"Fuites et rapports sur les puces IA (TSMC, HBM, Nvidia), très repris.",http 404,,,,,,,
+The Humanoid Hub,TheHumanoidHub,https://x.com/TheHumanoidHub,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"Toute l'actu robots humanoïdes, complète les comptes robotique suivis.",ok,118789,15,9073,96807,73%,10.6,2026-11-27
+TheAIGRID,TheAIGRID,https://x.com/TheAIGRID,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"Reprises IA rapides, angle parfois sensationnel.",http 404,,,,,,,
+Lincoln,Presidentlin,https://x.com/Presidentlin,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,Repère vite les sorties de modèles (surtout chinois).,ok,,14,547,4518,29%,21.3,2026-11-27
+Vraser,VraserX,https://x.com/VraserX,EN,News/reprise,~?,,,~90,,non mesuré,Déconseillé,"Beaucoup de hype et de spéculations, peu de valeur ajoutée.",ok,24258,17,1084,45240,65%,86.0,2026-11-27
+Pliny the Liberator,elder_plinius,https://x.com/elder_plinius,EN,News/reprise,~?,,,~90,,non mesuré,Déconseillé,Jailbreaks de modèles : viral mais hors cible actu.,ok,,18,26309,95154,11%,33.2,2026-11-27
+Lior S.,LiorOnAI,https://x.com/LiorOnAI,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"Synthèses de papiers et d'outils, bon écho.",http 404,118061,,,,,,
+Hasan Toor,hasantoxr,https://x.com/hasantoxr,EN,News/reprise,~?,,,~90,,non mesuré,Déconseillé,Gros chiffres mais beaucoup de threads « 10 outils » et de promo.,ok,,12,4101,27070,75%,79.9,2026-11-27
+Angry Tom,AngryTomtweets,https://x.com/AngryTomtweets,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"Démos vidéo IA virales, utile pour la génération d'images/vidéos.",ok,149692,15,2114,120502,53%,15.2,2026-11-27
+el.cine,EHuanglu,https://x.com/EHuanglu,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"Démos vidéo IA, très viral, peu d'actu pure.",ok,154368,10,16151,659110,80%,14.7,2026-11-27
+Shubham Saboo,Saboo_Shubham_,https://x.com/Saboo_Shubham_,EN,News/reprise,~?,,,~95,,non mesuré,Pourquoi pas,"Outils et agents IA open source, bon écho.",ok,126088,16,13523,220439,63%,14.8,2026-11-27
+Elon Musk,elonmusk,https://x.com/elonmusk,EN,News/reprise,~230M,,,~15,,non mesuré,Pourquoi pas,"Annonces xAI/Grok en direct, mais énormément de bruit hors-sujet.",ok,239675746,8,813979,1023741,38%,346.3,2026-11-28
+Satya Nadella,satyanadella,https://x.com/satyanadella,EN,News/reprise,~?,,,~70,,non mesuré,Pourquoi pas,"Annonces Microsoft IA de premier plan, peu de posts.",ok,,11,175383,1874745,36%,2.9,2026-11-24
+Sundar Pichai,sundarpichai,https://x.com/sundarpichai,EN,News/reprise,~?,,,~70,,non mesuré,Recommandé,"Annonces Google/Gemini officielles, très repris.",ok,11863626,12,410329,5286449,42%,10.2,2026-11-25
+Aravind Srinivas,AravSrinivas,https://x.com/AravSrinivas,EN,News/reprise,~?,,,~85,,non mesuré,Pourquoi pas,"PDG Perplexity, annonces et piques fréquentes.",ok,1169345,16,36318,429555,19%,55.4,2026-11-27
+Garry Tan,garrytan,https://x.com/garrytan,EN,News/reprise,~?,,,~50,,non mesuré,Pourquoi pas,"YC, tendances startups IA, beaucoup de politique locale.",ok,1149476,2,449506,449506,50%,100.0,2026-11-25
+a16z,a16z,https://x.com/a16z,EN,News/reprise,~?,,,~60,,non mesuré,Pourquoi pas,"Rapports et classements IA (Top 100 apps), écho correct.",ok,1115124,20,48824,2502852,60%,32.9,2026-11-27
+Y Combinator,ycombinator,https://x.com/ycombinator,EN,News/reprise,~?,,,~60,,non mesuré,Pourquoi pas,"Tendances startups IA, annonces de batchs.",ok,,3,49344,95247,0%,16.3,2026-11-26
+Cerfia,CerfiaFR,https://x.com/CerfiaFR,FR,News/reprise,1304978,89000,428600,~5,2026-11-27,mesuré,Pourquoi pas,"Mesuré via superx.so : médiane ~89k vues ; actu générale, racheté par P.-E. Stérin, à ne garder que comme signal d'écho.",ok,1304990,20,97962,437412,15%,261.6,2026-11-27
+Mediavenir,Mediavenir,https://x.com/Mediavenir,FR,News/reprise,~?,,,~10,,non mesuré,Déconseillé,Énorme écho FR mais fiabilité contestée et peu d'IA.,ok,2655770,20,708143,3210752,10%,29.6,2026-03-27
+Alertes Infos,AlertesInfos,https://x.com/AlertesInfos,FR,News/reprise,~?,,,~5,,non mesuré,Déconseillé,"Breaking généraliste, quasi pas d'IA.",ok,889741,19,439553,2286362,37%,54.4,2026-11-28
+HugoDécrypte,HugoDecrypte,https://x.com/HugoDecrypte,FR,News/reprise,~?,,,~10,,non mesuré,Pourquoi pas,"Actu FR grand public très suivie : si l'IA y passe, c'est mainstream.",ok,343998,19,373507,5203222,16%,0.3,2023-09-03
+BFM Business,BFMBusiness,https://x.com/BFMBusiness,FR,News/reprise,~?,,,~20,,non mesuré,Pourquoi pas,"Tech&Co et actu business ; reprises IA françaises (Mistral, etc.).",ok,366919,20,2132,4429,30%,774.0,2026-11-27
+Les Echos,LesEchos,https://x.com/LesEchos,FR,News/reprise,~?,,,~15,,non mesuré,Pourquoi pas,"Scoops éco/tech FR, IA ponctuelle mais fiable.",ok,1280712,20,1993,5072,25%,433.8,2026-11-28
+Frandroid,frandroid,https://x.com/frandroid,FR,News/reprise,~?,,,~40,,non mesuré,Recommandé,"Gros site tech FR, IA grand public couverte chaque jour.",ok,355617,20,1780,2868,15%,657.7,2026-11-27
+01net,01net,https://x.com/01net,FR,News/reprise,~?,,,~40,,non mesuré,Recommandé,"Site tech FR historique, actu IA quotidienne.",ok,199464,20,876,1323,5%,983.3,2026-11-27
+Journal du Geek,journaldugeek,https://x.com/journaldugeek,FR,News/reprise,~?,,,~35,,non mesuré,Pourquoi pas,"Actu tech FR grand public, IA fréquente.",ok,820935,21,1371,2389,0%,1050.0,2026-11-27
+Clubic,clubic,https://x.com/clubic,FR,News/reprise,~?,,,~40,,non mesuré,Pourquoi pas,"Site tech FR à gros volume, beaucoup de reprises IA.",ok,93823,20,445,550,25%,854.0,2026-11-27
+Les Numériques,lesnumeriques,https://x.com/lesnumeriques,FR,News/reprise,~?,,,~30,,non mesuré,Pourquoi pas,"Tests et actu produits, IA côté matériel/conso.",ok,14,0,,,,,
+Presse-citron,pressecitron,https://x.com/pressecitron,FR,News/reprise,~?,,,~40,,non mesuré,Pourquoi pas,"Actu tech FR, nombreuses reprises IA.",ok,,20,646,1267,15%,418.7,2026-11-27
+Siècle Digital,siecledigital,https://x.com/siecledigital,FR,News/reprise,~?,,,~45,,non mesuré,Recommandé,Actu numérique et IA FR bien sourcée.,ok,,20,263,508,20%,134.0,2026-11-27
+L'Usine Digitale,usinedigitale,https://x.com/usinedigitale,FR,News/reprise,~?,,,~50,,non mesuré,Recommandé,"IA en entreprise côté FR, scoops sur l'écosystème français.",ok,107,0,,,,,
+ZDNet France,ZDNetFr,https://x.com/ZDNetFr,FR,News/reprise,~?,,,~40,,non mesuré,Pourquoi pas,IA pro/entreprise en FR ; activité à vérifier.,ok,,20,148,173,25%,252.9,2026-11-28
+Korben,korben,https://x.com/korben,FR,News/reprise,~?,,,~40,,non mesuré,Pourquoi pas,"Blog tech FR très lu, découvertes d'outils ; partage moins ses articles sur X.",ok,,20,1944,8205,25%,133.1,2026-11-27
+Stratechery (Ben Thompson),benthompson,https://x.com/benthompson,EN,Valeur/analyse,~?,,,~60,,non mesuré,Recommandé,"Les meilleures analyses stratégie IA/Big Tech, peu de posts.",ok,289545,7,58096,170604,14%,1.7,2026-11-20
+Zvi Mowshowitz,TheZvi,https://x.com/TheZvi,EN,Valeur/analyse,~?,,,~95,,non mesuré,Recommandé,"Trie toute l'actu IA chaque semaine, très bon filtre signal/bruit.",ok,,14,10241,31891,7%,51.9,2026-11-27
+Dwarkesh Patel,dwarkesh_sp,https://x.com/dwarkesh_sp,EN,Valeur/analyse,~?,,,~90,,non mesuré,Recommandé,"Interviews de fond des patrons de labos, très repris.",ok,,9,58064,783738,67%,9.1,2026-11-28
+Aaron Levie,levie,https://x.com/levie,EN,Valeur/analyse,~?,,,~85,,non mesuré,Recommandé,"Comment l'IA change l'entreprise, posts denses et très partagés.",ok,,19,80626,292483,84%,7.1,2026-11-27
+Tae Kim,firstadopter,https://x.com/firstadopter,EN,Valeur/analyse,~?,,,~70,,non mesuré,Recommandé,"Puces, compute et dépenses IA, très bonne source chiffrée.",ok,,18,15430,45797,39%,64.7,2026-11-27
+Gavin Baker,GavinSBaker,https://x.com/GavinSBaker,EN,Valeur/analyse,~?,,,~70,,non mesuré,Pourquoi pas,"Investisseur, lecture macro des capex IA ; biais haussier.",ok,,20,93519,873399,25%,11.8,2026-11-26
+Dean Ball,deanwball,https://x.com/deanwball,EN,Valeur/analyse,~?,,,~90,,non mesuré,Pourquoi pas,"Politique IA US, analyses solides.",ok,,4,22394,34481,25%,5.6,2026-11-26
+Gary Marcus,GaryMarcus,https://x.com/GaryMarcus,EN,Valeur/analyse,~?,,,~90,,non mesuré,Pourquoi pas,"Contrepoint sceptique utile, mais répétitif.",ok,,10,11125,26653,10%,127.2,2026-11-26
+Deedy,deedydas,https://x.com/deedydas,EN,Valeur/analyse,~?,,,~85,,non mesuré,Recommandé,"Synthèses très virales de papiers, de chiffres et de tendances IA.",ok,,16,46516,706098,63%,15.1,2026-11-28
+Yuchen Jin,Yuchenj_UW,https://x.com/Yuchenj_UW,EN,Valeur/analyse,~?,,,~90,,non mesuré,Recommandé,"Commentaires IA pointus et viraux (infra, modèles).",http 404,308796,,,,,,
+The Turing Post,TheTuringPost,https://x.com/TheTuringPost,EN,Valeur/analyse,~?,,,~95,,non mesuré,Pourquoi pas,"Synthèses pédagogiques des avancées, écho moyen.",ok,90218,10,2516,26651,50%,13.1,2026-11-27
+bycloud,bycloudai,https://x.com/bycloudai,EN,Valeur/analyse,~?,,,~95,,non mesuré,Pourquoi pas,"Explications de papiers, ton accessible.",ok,11895,18,6979,55321,22%,0.8,2026-11-27
+DailyPapers,HuggingPapers,https://x.com/HuggingPapers,EN,Valeur/analyse,~?,,,~100,,non mesuré,Pourquoi pas,"Papiers du jour Hugging Face, technique.",ok,22972,20,673,6308,30%,93.0,2026-11-28
+Aran Komatsuzaki,arankomatsuzaki,https://x.com/arankomatsuzaki,EN,Valeur/analyse,~?,,,~100,,non mesuré,Pourquoi pas,"Papiers marquants repérés tôt, technique.",ok,202584,9,5564,12184,56%,5.6,2026-11-23
+Tanishq Abraham,iScienceLuvr,https://x.com/iScienceLuvr,EN,Valeur/analyse,~?,,,~95,,non mesuré,Pourquoi pas,"Papiers et actu recherche IA, bon tri.",ok,,7,3124,440331,14%,36.6,2026-11-27
+Latent Space,latentspacepod,https://x.com/latentspacepod,EN,Valeur/analyse,~?,,,~95,,non mesuré,Pourquoi pas,"Podcast IA engineering, compléments à swyx (déjà suivi).",ok,,9,2626,29210,78%,6.6,2026-11-27
+Allie K. Miller,alliekmiller,https://x.com/alliekmiller,EN,Valeur/analyse,~?,,,~90,,non mesuré,Pourquoi pas,"IA en entreprise, posts accessibles, un peu promo.",ok,113156,22,9262,41553,68%,7.0,2026-11-27
+Justine Moore,venturetwins,https://x.com/venturetwins,EN,Valeur/analyse,~?,,,~90,,non mesuré,Recommandé,"a16z, repère tôt les apps IA grand public qui décollent.",http 404,250226,,,,,,
+Olivia Moore,omooretweets,https://x.com/omooretweets,EN,Valeur/analyse,~?,,,~90,,non mesuré,Pourquoi pas,"a16z, données d'usage des apps IA grand public.",ok,,16,5135,960195,88%,29.2,2026-11-27
+Peter Steinberger,steipete,https://x.com/steipete,EN,Valeur/analyse,~?,,,~90,,non mesuré,Pourquoi pas,Retours concrets sur les agents de code.,ok,,2,139725,139725,0%,21.9,2026-11-25
+Avi Chawla,_avichawla,https://x.com/_avichawla,EN,Valeur/analyse,~?,,,~95,,non mesuré,Pourquoi pas,"Tutos IA/ML clairs, plus pédago qu'actu.",http 404,81037,,,,,,
+Santiago,svpino,https://x.com/svpino,EN,Valeur/analyse,~?,,,~90,,non mesuré,Pourquoi pas,"IA appliquée, bon écho, parfois promo de cours.",ok,,18,10783,51750,72%,32.2,2026-11-27
+Bilawal Sidhu,bilawalsidhu,https://x.com/bilawalsidhu,EN,Valeur/analyse,~?,,,~80,,non mesuré,Pourquoi pas,"IA générative 3D/vidéo, analyses visuelles.",ok,125008,19,10313,110006,16%,15.7,2026-11-27
+Paul Couvert,itsPaulAi,https://x.com/itsPaulAi,EN,Valeur/analyse,~?,,,~95,,non mesuré,Pourquoi pas,"Découvertes d'outils IA testés, gros écho (francophone qui poste en anglais).",ok,,19,8481,10547182,68%,4.6,2026-11-27
+Charly Wargnier,DataChaz,https://x.com/DataChaz,EN,Valeur/analyse,~?,,,~95,,non mesuré,Pourquoi pas,"Outils et repos IA, threads réguliers.",ok,184020,15,2926,27723,53%,205.6,2026-11-27
+Ruben Hassid,rubenhassid,https://x.com/rubenhassid,EN,Valeur/analyse,~?,,,~90,,non mesuré,Déconseillé,Gros écho mais beaucoup de posts « prompt » génériques et de promo.,ok,97762,19,8151,161629,84%,16.5,2026-11-27
+Lex Fridman,lexfridman,https://x.com/lexfridman,EN,Valeur/analyse,~?,,,~40,,non mesuré,Pourquoi pas,"Interviews très suivies, peu d'actu.",ok,5592555,18,273968,3964156,39%,1.2,2026-11-23
+Micode,Micode,https://x.com/Micode,FR,Valeur/analyse,~?,,,~40,,non mesuré,Pourquoi pas,Vulgarisation tech/IA FR à forte audience (Underscore_).,ok,,9,45786,1223493,22%,1.0,2026-11-13
+Frédéric Cavazza,fredcavazza,https://x.com/fredcavazza,FR,Valeur/analyse,~?,,,~50,,non mesuré,Pourquoi pas,Analyses numériques et IA FR.,ok,,10,1175,3971,80%,4.7,2026-11-27
+Laurent Alexandre,dr_l_alexandre,https://x.com/dr_l_alexandre,FR,Valeur/analyse,~?,,,~60,,non mesuré,Pourquoi pas,"Gros écho FR sur l'IA, positions très tranchées.",ok,99030,19,20776,73795,63%,46.6,2026-11-27
+Cédric O,cedric_o,https://x.com/cedric_o,FR,Valeur/analyse,~?,,,~40,,non mesuré,Pourquoi pas,"Ex-ministre du numérique lié à Mistral, regard politique IA FR.",ok,59239,9,6020,678787,56%,0.4,2026-11-17
+Ludo Salenne,RealLudo237,https://x.com/RealLudo237,FR,Valeur/analyse,~?,,,~90,,non mesuré,Pourquoi pas,"YouTubeur IA FR (200k+ abonnés YouTube), pseudo trouvé via superx.so.",ok,,12,31,506,50%,4.3,2026-11-26
+Andrew Ng,AndrewYNg,https://x.com/AndrewYNg,EN,Expert,"~1,6M",,,~95,,non mesuré,Recommandé,"Référence du domaine, annonces DeepLearning.AI et analyses.",ok,1988427,17,355217,8032037,94%,1.0,2026-11-04
+Lilian Weng,lilianweng,https://x.com/lilianweng,EN,Expert,~?,,,~95,,non mesuré,Pourquoi pas,"Chercheuse de premier plan, posts rares mais importants.",ok,310175,13,172877,2216088,38%,0.3,2026-07-28
+John Schulman,johnschulman2,https://x.com/johnschulman2,EN,Expert,~?,,,~95,,non mesuré,Pourquoi pas,"Cofondateur OpenAI (Thinking Machines), posts rares.",ok,84766,14,60689,285725,43%,0.9,2026-11-17
+Ilya Sutskever,ilyasut,https://x.com/ilyasut,EN,Expert,~706k,,,~95,,non mesuré,Pourquoi pas,Très rares posts mais chacun fait l'actu.,ok,,16,2535304,7474563,19%,0.1,2026-09-01
+Geoffrey Hinton,geoffreyhinton,https://x.com/geoffreyhinton,EN,Expert,~603k,,,~90,,non mesuré,Pourquoi pas,"Posts rares, gros écho sur la sécurité IA.",ok,695880,18,329763,37648703,61%,0.2,2026-10-16
+Neel Nanda,NeelNanda5,https://x.com/NeelNanda5,EN,Expert,~?,,,~95,,non mesuré,Pourquoi pas,"Interprétabilité, expert reconnu.",http 404,,,,,,,
+Hamel Husain,HamelHusain,https://x.com/HamelHusain,EN,Expert,~?,,,~95,,non mesuré,Pourquoi pas,"Évaluation et LLM en production, très concret.",http 404,,,,,,,
+Eugene Yan,eugeneyan,https://x.com/eugeneyan,EN,Expert,~?,,,~90,,non mesuré,Pourquoi pas,"Systèmes LLM appliqués, posts de qualité.",ok,32147,7,3896,59698,86%,0.6,2026-11-28
+Philipp Schmid,_philschmid,https://x.com/_philschmid,EN,Expert,~?,,,~100,,non mesuré,Recommandé,"Google DeepMind, résume chaque sortie de modèle avec chiffres clés.",http 404,,,,,,,
+Daniel Han,danielhanchen,https://x.com/danielhanchen,EN,Expert,~?,,,~100,,non mesuré,Recommandé,"Unsloth, analyse technique rapide des modèles open source.",ok,37787,12,7058,21934,75%,7.4,2026-11-25
+Awni Hannun,awnihannun,https://x.com/awnihannun,EN,Expert,~?,,,~95,,non mesuré,Pourquoi pas,MLX / IA locale sur Mac.,ok,45169,5,23398,86338,20%,0.5,2026-11-14
+Vaibhav Srivastav,reach_vb,https://x.com/reach_vb,EN,Expert,~?,,,~100,,non mesuré,Recommandé,Relaie toutes les sorties open source très vite.,ok,,18,8440,80299,39%,16.5,2026-11-27
+Thomas Wolf,Thom_Wolf,https://x.com/Thom_Wolf,EN,Expert,~?,,,~90,,non mesuré,Pourquoi pas,"Cofondateur Hugging Face (français), vues de fond.",ok,,10,8807,99640,50%,11.9,2026-11-27
+Roon,tszzl,https://x.com/tszzl,EN,Expert,~?,,,~80,,non mesuré,Pourquoi pas,"Chercheur OpenAI, très viral, souvent cryptique.",http 404,514845,,,,,,
+Aidan McLaughlin,aidan_mclau,https://x.com/aidan_mclau,EN,Expert,~?,,,~90,,non mesuré,Pourquoi pas,"OpenAI, commentaires et indices sur les modèles.",http 404,,,,,,,
+Teortaxes,teortaxesTex,https://x.com/teortaxesTex,EN,Expert,~?,,,~90,,non mesuré,Recommandé,"Meilleure lecture de l'IA chinoise (DeepSeek, Qwen), gros écho.",ok,81416,18,5440,30310,33%,189.4,2026-11-28
+Dylan Patel,dylan522p,https://x.com/dylan522p,EN,Expert,~?,,,~85,,non mesuré,Recommandé,"SemiAnalysis, compute et puces, très repris.",ok,174889,14,83891,204765,36%,5.5,2026-11-26
+Matt Shumer,mattshumer_,https://x.com/mattshumer_,EN,Expert,~368k,,,~95,,non mesuré,Pourquoi pas,"Fondateur, tests de modèles très viraux.",ok,406442,8,20799,650561,63%,6.9,2026-11-27
+Pierre-Carl Langlais,Dorialexander,https://x.com/Dorialexander,EN,Expert,~?,,,~90,,non mesuré,Pourquoi pas,"Pleias (FR), regard expert sur les données et petits modèles.",ok,,20,2109,14921,25%,9.1,2026-11-28
+Pieter Levels,levelsio,https://x.com/levelsio,EN,Expert,~?,,,~50,,non mesuré,Pourquoi pas,"Indie hacker, usages concrets d'IA, énormément de hors-sujet.",ok,994990,18,62130,273943,50%,90.3,2026-11-27
