@@ -52,25 +52,28 @@ function dossiersOf(rows: ViewRow[], names: Map<number, string>) {
 
 // 1. Jours de silence : depuis quand on n'a plus parlé de chaque grande entreprise
 /** Grandes entreprises et sujets suivis par défaut, reconnus dans le titre français */
-const ACTORS: [string, RegExp][] = [
-  ["OpenAI", /OpenAI|ChatGPT|GPT-|Codex|Sora|Altman/i],
-  ["Anthropic", /Anthropic|Claude|Amodei/i],
-  ["Google", /Google|Gemini|DeepMind|Alphabet/i],
-  ["Meta", /\bMeta\b|Llama|Zuckerberg/i],
-  ["Microsoft", /Microsoft|Copilot|Azure/i],
-  ["Nvidia", /Nvidia|Blackwell|Jensen Huang/i],
-  ["Apple", /\bApple\b|iPhone|Siri/i],
-  ["xAI", /\bxAI\b|Grok|Musk/i],
-  ["Mistral", /Mistral/i],
-  ["Amazon", /Amazon|AWS|Alexa/i],
-  ["DeepSeek", /DeepSeek/i],
-  ["Chine (labos)", /Qwen|Alibaba|Moonshot|Kimi|Zhipu|GLM|Baidu|Tencent|ByteDance|MiniMax/i],
+/** Mot entier, y compris à côté de lettres accentuées (« métadonnées » ne compte pas pour Meta) */
+const word = (alts: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts})(?![\\p{L}\\p{N}])`, "iu");
+const ACTORS: [string, (title: string) => boolean][] = [
+  ["OpenAI", (x) => word("OpenAI|ChatGPT|Codex|Sora|Altman").test(x) || /\bGPT-\d/i.test(x)],
+  ["Anthropic", (x) => word("Anthropic|Claude|Amodei").test(x)],
+  ["Google", (x) => word("Google|Gemini|DeepMind|Alphabet").test(x)],
+  ["Meta", (x) => word("Meta|Llama|Zuckerberg").test(x)],
+  ["Microsoft", (x) => word("Microsoft|Copilot|Azure").test(x)],
+  ["Nvidia", (x) => word("Nvidia|Blackwell|Jensen Huang").test(x)],
+  ["Apple", (x) => word("Apple|iPhone|Siri").test(x)],
+  // Musk seul peut désigner Tesla ou SpaceX : il faut un indice xAI
+  ["xAI", (x) => word("xAI|Grok").test(x)],
+  ["Mistral", (x) => word("Mistral").test(x)],
+  ["Amazon", (x) => word("Amazon|AWS|Alexa").test(x)],
+  ["DeepSeek", (x) => word("DeepSeek").test(x)],
+  ["Chine (labos)", (x) => word("Qwen|Alibaba|Moonshot|Kimi|Zhipu|GLM|Baidu|Tencent|ByteDance|MiniMax").test(x)],
 ];
 
 export function SilenceView({ rows, scope, base }: ViewProps) {
   const now = Date.now();
-  const list = ACTORS.map(([name, re]) => {
-    const hits = rows.filter((r) => re.test(r.title_fr ?? "")).sort((a, b) => t(b) - t(a));
+  const list = ACTORS.map(([name, test]) => {
+    const hits = rows.filter((r) => test(r.title_fr ?? "")).sort((a, b) => t(b) - t(a));
     return { name, hits, last: hits[0] };
   });
   const silence = (x: { last?: ViewRow }) => (x.last ? now - t(x.last) : Number.MAX_SAFE_INTEGER);
@@ -78,21 +81,23 @@ export function SilenceView({ rows, scope, base }: ViewProps) {
   const max = Math.max(...list.filter((a) => a.last).map((a) => now - t(a.last!)), 6 * H);
   return (
     <div className="flex flex-col gap-6">
-      <p className="m-0 text-sm text-muted">Du plus silencieux au plus bavard {scope}. La barre mesure le temps écoulé depuis la dernière news qui le cite.</p>
+      <p className="m-0 text-sm text-muted">Du plus silencieux au plus bavard {scope}. La barre mesure le temps écoulé depuis la dernière news qui le cite ; sans mention dans la période, le silence est au moins aussi long que la période.</p>
       <ul className="m-0 flex list-none flex-col p-0">
         {quiet.map((a) => (
           <li key={a.name} className="grid grid-cols-[110px_1fr_auto] items-center gap-3 border-b border-line py-2.5 last:border-b-0 md:grid-cols-[140px_1fr_90px]">
             <span className="font-serif text-base font-semibold text-fg">{a.name}</span>
             <span className="flex min-w-0 flex-col gap-1">
-              <span className="h-1.5 rounded-full bg-line" aria-hidden="true">
-                <span className="block h-full rounded-full bg-accent/70" style={{ width: a.last ? `${Math.max(3, ((now - t(a.last)) / max) * 100)}%` : "100%" }} />
-              </span>
+              {a.last && (
+                <span className="h-1.5 rounded-full bg-line" aria-hidden="true">
+                  <span className="block h-full rounded-full bg-accent/70" style={{ width: `${Math.max(3, ((now - t(a.last)) / max) * 100)}%` }} />
+                </span>
+              )}
               {a.last ? (
                 <Link href={viewHref(base, "loupe", { news: a.last.id })} className="truncate text-xs text-muted hover:text-fg">
                   {title(a.last)}
                 </Link>
               ) : (
-                <span className="text-xs text-subtle">Aucune news {scope}</span>
+                <span className="text-xs text-subtle">Aucune mention {scope} : silence plus long que la période</span>
               )}
             </span>
             <span className="text-right text-sm tabular-nums text-body">
@@ -116,7 +121,7 @@ export function DureesView({ rows, dossiers, scope, base }: ViewProps) {
   const max = Math.max(...ds.map((d) => d.last - d.first), H);
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-sm text-muted">Du plus long au plus court : le temps entre la première et la dernière news de chaque affaire {scope}.</p>
+      <p className="m-0 text-sm text-muted">Du plus long au plus court : le temps entre la première et la dernière news de chaque affaire, observé {scope} (une affaire plus ancienne peut avoir commencé avant). Les dossiers d&apos;une seule news ne sont pas comptés.</p>
       <ul className="m-0 flex list-none flex-col p-0">
         {ds.slice(0, 25).map((d) => (
           <li key={d.id} className="border-b border-line last:border-b-0">
@@ -139,10 +144,10 @@ export function DureesView({ rows, dossiers, scope, base }: ViewProps) {
 // 3. Intervalles dépliés : le rythme des épisodes d'une affaire
 export function IntervallesView({ rows, dossiers, scope, base }: ViewProps) {
   const ds = dossiersOf(rows, dossiers)
-    .filter((d) => d.items.length > 2)
+    .filter((d) => d.items.length > 1)
     .sort((a, b) => b.items.length - a.items.length)
     .slice(0, 8);
-  if (!ds.length) return <Empty>Aucun dossier d&apos;au moins trois news {scope}.</Empty>;
+  if (!ds.length) return <Empty>Aucun dossier d&apos;au moins deux news {scope}.</Empty>;
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">Chaque segment est l&apos;attente entre deux news de la même affaire : des segments égaux, c&apos;est une affaire régulière ; un long trou puis des points serrés, c&apos;est un rebond.</p>
@@ -171,7 +176,7 @@ export function IntervallesView({ rows, dossiers, scope, base }: ViewProps) {
               ))}
             </div>
             <p className="m-0 text-xs text-muted">
-              Attentes : {gaps.map((g) => dur(g)).join(" · ")}. La plus longue : {dur(longest)}.
+              {gaps.length === 1 ? `Une seule attente : ${dur(gaps[0])}.` : `Attentes : ${gaps.map((g) => dur(g)).join(" · ")}. La plus longue : ${dur(longest)}.`}
             </p>
           </section>
         );
@@ -183,16 +188,17 @@ export function IntervallesView({ rows, dossiers, scope, base }: ViewProps) {
 // 4. Anneaux de retour : débuts d'affaires ou suites tardives ?
 export function AnneauxView({ rows, dossiers, scope, base }: ViewProps) {
   const ds = dossiersOf(rows, dossiers);
-  const first = new Map(ds.map((d) => [d.id, d.first]));
+  // Un seul premier épisode observé par dossier (départagé par l'id à heure égale)
+  const head = new Map(ds.map((d) => [d.id, [...d.items].sort((a, b) => t(a) - t(b) || a.id - b.id)[0]]));
   const rings = [
-    { key: "debut", label: "Début d'affaire", note: "première news de son dossier, ou news seule", list: [] as ViewRow[] },
-    { key: "jour", label: "Suite du premier jour", note: "moins de 24 h après le début", list: [] as ViewRow[] },
-    { key: "tard", label: "Suite tardive", note: "plus de 24 h après le début", list: [] as ViewRow[] },
+    { key: "debut", label: "Début d'affaire", note: "premier épisode observé de son dossier, ou news seule", list: [] as ViewRow[] },
+    { key: "jour", label: "Suite rapide", note: "moins de 24 h après le début", list: [] as ViewRow[] },
+    { key: "tard", label: "Suite tardive", note: "24 h ou plus après le début", list: [] as ViewRow[] },
   ];
   for (const r of rows) {
-    const f = r.dossier_id != null ? first.get(r.dossier_id) : undefined;
-    const age = f === undefined ? 0 : t(r) - f;
-    rings[age < 1000 ? 0 : age < 24 * H ? 1 : 2].list.push(r);
+    const h0 = r.dossier_id != null ? head.get(r.dossier_id) : undefined;
+    if (!h0 || h0.id === r.id) rings[0].list.push(r);
+    else rings[t(r) - t(h0) < 24 * H ? 1 : 2].list.push(r);
   }
   const total = rows.length || 1;
   return (
@@ -243,7 +249,9 @@ export function HorlogeView({ rows, cats, scope, base }: ViewProps) {
   };
   const byHour = Array.from({ length: 24 }, () => [] as ViewRow[]);
   for (const r of rows) byHour[hourOf(r.first_at)].push(r);
-  const peak = byHour.reduce((best, l, h) => (l.length > byHour[best].length ? h : best), 0);
+  // Pic calculé sur les majeures et les notables seulement
+  const bigCount = byHour.map((l) => l.filter((r) => r.m !== "mineure").length);
+  const peak = bigCount.indexOf(Math.max(...bigCount));
   const big = rows.filter((r) => r.m !== "mineure").sort((a, b) => b.weight - a.weight).slice(0, 8);
   return (
     <div className="flex flex-col gap-6 md:flex-row md:items-start">
@@ -259,7 +267,7 @@ export function HorlogeView({ rows, cats, scope, base }: ViewProps) {
             );
           })}
           {rows.map((r) => {
-            const h = hourOf(r.first_at) + (r.id % 10) / 10;
+            const h = hourOf(r.first_at) + new Date(r.first_at).getUTCMinutes() / 60;
             const rad = R - 14 - (r.m === "majeure" ? 70 : r.m === "notable" ? 40 : (r.id % 5) * 4);
             const [x, y] = pt(h, rad);
             return <circle key={r.id} cx={x} cy={y} r={3 + Math.min(r.editors, 12) * 0.7} fill={colorOf(r.category)} fillOpacity={r.m === "mineure" ? 0.35 : 0.75} />;
@@ -268,7 +276,7 @@ export function HorlogeView({ rows, cats, scope, base }: ViewProps) {
             Pic à {peak} h
           </text>
           <text x={c} y={c + 16} textAnchor="middle" fontSize={12} fill="#b0b7c5">
-            {byHour[peak].length} news · heure de Dubaï
+            {bigCount[peak]} majeures ou notables · heure de Dubaï
           </text>
         </svg>
       </div>
@@ -287,6 +295,18 @@ export function HorlogeView({ rows, cats, scope, base }: ViewProps) {
             ))}
           </ul>
         </section>
+        <details className="text-sm">
+          <summary className="cursor-pointer text-muted hover:text-fg">Relevé heure par heure</summary>
+          <ul className="m-0 mt-2 grid list-none grid-cols-2 gap-x-6 gap-y-1 p-0 text-xs tabular-nums text-body sm:grid-cols-3">
+            {byHour.map((l, h) =>
+              l.length ? (
+                <li key={h}>
+                  {h} h : {l.length} news{bigCount[h] ? `, dont ${bigCount[h]} majeure${bigCount[h] > 1 ? "s" : ""} ou notable${bigCount[h] > 1 ? "s" : ""}` : ""}
+                </li>
+              ) : null,
+            )}
+          </ul>
+        </details>
         <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-subtle">
           {cats.map((k) => (
             <li key={k.slug} className="inline-flex items-center gap-1.5">
@@ -303,17 +323,18 @@ export function HorlogeView({ rows, cats, scope, base }: ViewProps) {
 // 6. Pendant ta nuit : ce qui s'est passé entre 23 h et 7 h (heure de Dubaï)
 export function NuitView({ rows, base }: ViewProps) {
   const now = Date.now();
-  // Dernière nuit terminée (ou en cours) : de 23 h la veille à 7 h, heure de Dubaï
+  // Dernière nuit commencée : depuis le dernier 23 h de Dubaï, jusqu'à 7 h ou jusqu'à maintenant si elle est en cours
   const today = dayOf(now);
-  const sevenToday = Date.parse(`${today}T07:00:00+04:00`);
-  const end = now >= sevenToday ? sevenToday : sevenToday - 24 * H;
-  const start = end - 8 * H;
+  const elevenToday = Date.parse(`${today}T23:00:00+04:00`);
+  const start = now >= elevenToday ? elevenToday : elevenToday - 24 * H;
+  const end = Math.min(start + 8 * H, now);
+  const ongoing = end === now;
   const night = rows.filter((r) => t(r) >= start && t(r) < end).sort((a, b) => b.weight - a.weight || b.forMe - a.forMe);
   const label = `${new Date(start).toLocaleString("fr-FR", { timeZone: TZ, weekday: "long", hour: "2-digit", minute: "2-digit" })} → ${new Date(end).toLocaleString("fr-FR", { timeZone: TZ, weekday: "long", hour: "2-digit", minute: "2-digit" })}`;
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Ta dernière nuit, {label} (heure de Dubaï) : {night.length} news, la plus importante en tête. La période choisie doit couvrir cette nuit (24 h suffit).
+        {ongoing ? "Ta nuit en cours" : "Ta dernière nuit"}, {label} (heure de Dubaï) : {night.length} news, la plus importante en tête.
       </p>
       {night.length === 0 ? (
         <Empty>Rien de publié cette nuit-là.</Empty>
@@ -346,11 +367,11 @@ export function DemiVieView({ rows, scope, base }: ViewProps) {
     .filter((x) => x.r.m !== "mineure" || x.r.editors >= 2)
     .sort((a, b) => b.heat * (1 + b.r.weight) - a.heat * (1 + a.r.weight))
     .slice(0, 25);
-  if (!list.length) return <Empty>Aucune news {scope}.</Empty>;
+  if (!list.length) return <Empty>Aucune news majeure, notable ou reprise par au moins deux rédactions {scope}.</Empty>;
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-sm text-muted">
-        La jauge se vide de moitié toutes les {HALF_LIFE.majeure} h pour une majeure, {HALF_LIFE.notable} h pour une notable, {HALF_LIFE.mineure} h pour une mineure. Les plus chaudes et les plus lourdes en tête.
+        Les mineures reprises par une seule rédaction sont laissées de côté. La jauge se vide de moitié toutes les {HALF_LIFE.majeure} h pour une majeure, {HALF_LIFE.notable} h pour une notable, {HALF_LIFE.mineure} h pour une mineure. Les plus chaudes et les plus lourdes en tête.
       </p>
       <ul className="m-0 flex list-none flex-col p-0">
         {list.map(({ r, heat }) => (
@@ -373,7 +394,10 @@ export function DemiVieView({ rows, scope, base }: ViewProps) {
 export function HeuresView({ rows, scope }: ViewProps) {
   if (!rows.length) return <Empty>Aucune news {scope}.</Empty>;
   const slots = ["0-4 h", "4-8 h", "8-12 h", "12-16 h", "16-20 h", "20-24 h"];
-  const days = [...new Set(rows.map((r) => dayOf(t(r))))].sort();
+  // Tous les jours de la période, même sans news
+  const firstT = Math.min(...rows.map(t));
+  const days: string[] = [];
+  for (let d = dayOf(firstT); d <= dayOf(Date.now()); d = dayOf(Date.parse(`${d}T12:00:00Z`) + 24 * H)) days.push(d);
   const grid = new Map<string, ViewRow[]>();
   for (const r of rows) {
     const k = `${dayOf(t(r))}|${Math.floor(hourOf(r.first_at) / 4)}`;
@@ -387,7 +411,7 @@ export function HeuresView({ rows, scope }: ViewProps) {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Nombre de news publiées par tranche de 4 heures (heure de Dubaï) {scope}. Plus la case est vive, plus il en tombe ; la case majeure indique combien de majeures. Le meilleur moment pour ouvrir le site : après la tranche {slots[best]}.
+        Nombre de news publiées par tranche de 4 heures (heure de Dubaï) {scope}. Plus la case est vive, plus il en tombe ; « maj. » indique les majeures. La tranche la plus active : {slots[best]}.
       </p>
       <div className="overflow-x-auto" role="region" aria-label="Tableau des heures" tabIndex={0}>
         <table className="w-full min-w-[480px] border-separate border-spacing-1 text-sm">
@@ -404,7 +428,7 @@ export function HeuresView({ rows, scope }: ViewProps) {
           <tbody>
             {days.map((d) => (
               <tr key={d}>
-                <th scope="row" className="pr-2 text-left text-xs font-normal capitalize text-subtle">
+                <th scope="row" className="sticky left-0 z-10 bg-bg pr-2 text-left text-xs font-normal capitalize text-subtle">
                   {dayLabel(d)}
                 </th>
                 {slots.map((_, j) => {
