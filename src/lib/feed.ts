@@ -211,7 +211,7 @@ export type Suggestion = { category: string | null; reliability: number; aiFilte
 const AI_WORDS =
   /\b(ai|ia|a\.i\.|llms?|gpt[\w-]*|chatgpt|openai|anthropic|claude|gemini|deepmind|llama|mistral|machine learning|deep learning|neural|intelligence artificielle|modèles? de langage|language models?|agents?|agentic|robots?|robotics|robotique|transformers?|diffusion|nvidia|copilot|hugging ?face)\b/i;
 
-const CATEGORY_WORDS: Record<string, RegExp> = {
+export const CATEGORY_WORDS: Record<string, RegExp> = {
   robotique: /\b(robot\w*|humanoid\w*|drone\w*|embodied|autonom\w+ (car|vehicle)s?)\b/gi,
   recherche: /\b(paper|arxiv|research\w*|recherche|study|étude|benchmark\w*|dataset\w*|university|université)\b/gi,
   llm: /\b(llms?|gpt[\w-]*|claude|gemini|llama|mistral|qwen|deepseek|open[- ]weights?|reasoning|model\w*|modèles?)\b/gi,

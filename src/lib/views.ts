@@ -45,7 +45,7 @@ const FAMILY_OF: Record<string, Family> = {
   "jours-semaine": "temps", couvertures: "temps", trombinoscope: "marche", dirigeants: "marche", "fiche-entreprise": "marche", "calendrier-sorties": "marche", "fiche-produit": "marche", benchmarks: "marche", "ouvert-ferme": "marche", "course-modeles": "marche", "statut-lancements": "marche", concurrents: "marche",
   levees: "argent", emplois: "argent", plancher: "temps", persistants: "temps", "sans-vedette": "temps", cohortes: "temps", fuseaux: "monde", "chine-usa": "monde", europe: "monde",
   "cote-a-cote": "x", lanceurs: "x", "tweet-news": "x", "voix-officielles": "x", thermometre: "x", rattaches: "x", doublons: "controle", masques: "controle", journal: "controle", "ex-aequo": "controle", envahissants: "controle", "avis-dossier": "toi", fraicheur: "controle",
-  "fil-continu": "naviguer", "par-date": "naviguer", facettes: "naviguer", phrases: "naviguer", "lecture-longue": "lire", "en-chiffres": "lire", kiosque: "objets", "carte-jour": "objets", "carte-mentale": "liens", integrations: "marche", contradictions: "liens", proximite: "naviguer", soustraction: "naviguer", "dans-ceux-ci": "naviguer", onglets: "naviguer", fenetre: "objets", volets: "objets", "index-miniature": "naviguer", plateau: "objets", kanban: "toi", voix: "liens", "hugging-face": "marche", papiers: "marche", langues: "monde", "ampleur-recurrente": "temps", provenance: "monde",
+  "fil-continu": "naviguer", "par-date": "naviguer", facettes: "naviguer", phrases: "naviguer", "lecture-longue": "lire", "en-chiffres": "lire", kiosque: "objets", "carte-jour": "objets", "carte-mentale": "liens", integrations: "marche", contradictions: "liens", proximite: "naviguer", soustraction: "naviguer", "dans-ceux-ci": "naviguer", onglets: "naviguer", fenetre: "objets", volets: "objets", "index-miniature": "naviguer", plateau: "objets", kanban: "toi", voix: "liens", "hugging-face": "marche", papiers: "marche", langues: "monde", "ampleur-recurrente": "temps", provenance: "monde", "deux-panneaux": "lire", signets: "toi", palette: "naviguer", "themes-hesitants": "controle", "tri-aveugle": "toi", "premiere-page-bis": "comparer",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
@@ -220,6 +220,12 @@ export const VIEWS: ViewDef[] = [
   { slug: "index-miniature", name: "Index miniature", question: "Sauter d'un coup à n'importe quel titre ?", from: "4", ready: true },
   { slug: "plateau", name: "Plateau de lecture", question: "Lire les épisodes d'un dossier côte à côte ?", from: "4", ready: true },
   { slug: "kanban", name: "Kanban de lecture", question: "Ranger ses lectures en à lire, lu, à suivre ?", from: "4", ready: true },
+  { slug: "deux-panneaux", name: "Deux panneaux", question: "Lire une news sans perdre la liste ?", from: "4", ready: true },
+  { slug: "signets", name: "Signets de dossiers", question: "Quoi de neuf dans les affaires que j'ai épinglées ?", from: "4", ready: true },
+  { slug: "palette", name: "Palette de commandes", question: "Aller n'importe où en tapant quelques lettres ?", from: "4", ready: true },
+  { slug: "themes-hesitants", name: "Thèmes hésitants", question: "Quelles news parlent surtout le vocabulaire d'un autre thème ?", from: "4", ready: true },
+  { slug: "tri-aveugle", name: "Tri à l'aveugle", question: "Est-ce que je range les news comme le calcul ?", from: "4", ready: true },
+  { slug: "premiere-page-bis", name: "Première page bis", question: "Que deviendrait la une avec un autre réglage ?", from: "4", ready: true },
   { slug: "voix", name: "Voix récurrentes", question: "Quels analystes et blogueurs reviennent dans les news ?", from: "4", ready: true },
   { slug: "hugging-face", name: "Modèles Hugging Face du jour", question: "Quels modèles sont en tendance sur Hugging Face ?", from: "4", ready: true },
   { slug: "papiers", name: "Papiers les plus repris", question: "Quelles news de Hugging Face Papers la presse et X reprennent-elles ?", from: "4", ready: true },
