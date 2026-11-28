@@ -49,6 +49,7 @@ function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolea
   // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
   if (d.awaitingTranslation) return null;
   return (
+    <div data-cid={c.id}>
     <CardText
       href={d.href}
       title={d.title}
@@ -65,6 +66,7 @@ function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolea
     >
       <CardFooter c={c} d={d} details={false} />
     </CardText>
+    </div>
   );
 }
 
@@ -276,7 +278,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
             <TierTitle note={`les plus importantes ${scopeLabel}`}>
               <span id="h-une">À la une</span>
             </TierTitle>
-            <article id={`n-${lead.id}`} className="scroll-mt-24 rounded-xl border border-accent/40 bg-card p-6 md:p-8">
+            <article id={`n-${lead.id}`} data-cid={lead.id} className="scroll-mt-24 rounded-xl border border-accent/40 bg-card p-6 md:p-8">
               <div className="mb-2">
                 <MagnitudeBadge m="majeure" />
               </div>
