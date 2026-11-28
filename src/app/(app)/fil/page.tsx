@@ -11,7 +11,7 @@ import { getSeries } from "@/lib/trends";
 import { Sparkline } from "@/components/Trends";
 import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
 import { BriefRow, MagnitudeBadge, TierTitle } from "@/components/Magnitude";
-import { magnitudeOf, magnitudeWeight, type Magnitude } from "@/lib/magnitude";
+import { LIGHT_SELECT, buildTiers, forMeScore, rankRows, type LightRow, type Tiers } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
 
@@ -50,29 +50,11 @@ const SIGNAL_MIN_RELIABILITY = 4;
  * Pour toi : peu reprises mais dans les goûts d'Emmanuel (pertinence élevée, « Intéressant » ou sujet suivi) ;
  * Notables ; puis En bref, une ligne par news, les plus récentes d'abord.
  */
-const UNE_MAX = 4;
-const POUR_TOI_MAX = 6;
-const POUR_TOI_MIN_RELEVANCE = 68;
-const NOTABLES_MAX = 20;
+const TIER_LIMITS = { une: 4, pourToi: 6, pourToiMinRelevance: 68, notables: 20, brief: 60 };
 const BRIEF_SHOWN = 12;
-const BRIEF_MAX = 60;
-type Tiers = { une: Cluster[]; pourToi: Cluster[]; notables: Cluster[]; brief: Cluster[]; briefTotal: number; mag: Map<number, Magnitude> };
-
-/** PostgREST : une liste d'ids trop longue dépasse la taille d'une URL, on découpe */
-const chunks = <T,>(xs: T[], n = 250): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
   key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
-
-/**
- * Tri « Pour moi » : surtout la pertinence, puis la reprise et la fraîcheur (demi-vie 6 h).
- * Une news pas encore notée reçoit une pertinence neutre pour ne pas disparaître.
- */
-function forMeScore(c: { relevance: number | null; popularity: number; first_at: string }): number {
-  const ageHours = Math.max(0, (Date.now() - new Date(c.first_at).getTime()) / 3600_000);
-  const fresh = 100 * 0.5 ** (ageHours / 6);
-  return 0.6 * (c.relevance ?? 60) + 0.25 * c.popularity + 0.15 * fresh;
-}
 
 function href(p: Params, change: Partial<Params>) {
   const next: Params = { ...p, page: undefined, ...change };
@@ -177,62 +159,13 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
 
   const loadTiers = async (): Promise<{ tiers: Tiers | null; error: { message: string } | null }> => {
     if (sort !== "importance") return { tiers: null, error: null };
-    const { data, error } = await filtered(
-      supabase.from("clusters").select(`id, relevance, popularity, first_at, scope, consequence, verdict${topicJoin}` as "id, relevance, popularity, first_at, scope, consequence, verdict"),
-    )
+    const { data, error } = await filtered(supabase.from("clusters").select(`${LIGHT_SELECT}${topicJoin}` as typeof LIGHT_SELECT))
       .order("first_at", { ascending: false })
       .limit(3000);
     if (error) return { tiers: null, error };
-    const light = (data ?? []) as { id: number; relevance: number | null; popularity: number; first_at: string; scope: number | null; consequence: number | null; verdict: number | null }[];
-    const ids = light.map((c) => c.id);
-    const editors = new Map<number, number>();
-    const followed = new Set<number>();
-    // Une lecture ratée ne doit pas passer pour « aucune rédaction » : on affiche l'erreur
-    const aux = await Promise.all(
-      chunks(ids).flatMap((part) => [
-        supabase.from("cluster_editors").select("cluster_id, editors").in("cluster_id", part).then(({ data: e, error: err }) => {
-          for (const r of (e ?? []) as { cluster_id: number; editors: number }[]) editors.set(r.cluster_id, r.editors);
-          return err;
-        }),
-        supabase.from("cluster_topics").select("cluster_id").in("cluster_id", part).then(({ data: t, error: err }) => {
-          for (const r of (t ?? []) as { cluster_id: number }[]) followed.add(r.cluster_id);
-          return err;
-        }),
-      ]),
-    );
-    const auxError = aux.find(Boolean);
-    if (auxError) return { tiers: null, error: auxError };
-    const mag = new Map<number, Magnitude>();
-    const rows = light.map((c) => {
-      const ed = editors.get(c.id) ?? 0;
-      const m = magnitudeOf(c.scope, c.consequence, ed);
-      mag.set(c.id, m);
-      return { ...c, m, weight: magnitudeWeight(c.scope, c.consequence, ed), forMe: forMeScore(c) };
-    });
-    const taken = new Set<number>();
-    const take = (xs: typeof rows, max: number) => {
-      const out = xs.filter((c) => !taken.has(c.id)).slice(0, max);
-      for (const c of out) taken.add(c.id);
-      return out.map((c) => c.id);
-    };
-    const byWeight = (a: (typeof rows)[number], b: (typeof rows)[number]) => b.weight - a.weight || b.forMe - a.forMe;
-    const une = take(rows.filter((c) => c.m === "majeure").sort(byWeight), UNE_MAX);
-    const pourToi = take(
-      rows.filter((c) => c.verdict === 1 || (c.relevance ?? 0) >= POUR_TOI_MIN_RELEVANCE || followed.has(c.id)).sort((a, b) => b.forMe - a.forMe),
-      POUR_TOI_MAX,
-    );
-    const notables = take(rows.filter((c) => c.m !== "mineure").sort(byWeight), NOTABLES_MAX);
-    const rest = rows.filter((c) => !taken.has(c.id)).sort((a, b) => b.first_at.localeCompare(a.first_at));
-    const briefIds = rest.slice(0, BRIEF_MAX).map((c) => c.id);
-    const wanted = [...une, ...pourToi, ...notables, ...briefIds];
-    const full = new Map<number, Cluster>();
-    for (const part of chunks(wanted, 120)) {
-      const r = await supabase.from("clusters").select(CLUSTER_SELECT).in("id", part);
-      if (r.error) return { tiers: null, error: r.error };
-      for (const c of (r.data ?? []) as unknown as Cluster[]) full.set(c.id, c);
-    }
-    const get = (xs: number[]) => xs.map((id) => full.get(id)).filter((c): c is Cluster => !!c);
-    return { tiers: { une: get(une), pourToi: get(pourToi), notables: get(notables), brief: get(briefIds), briefTotal: rest.length, mag }, error: null };
+    const ranked = await rankRows(supabase, (data ?? []) as unknown as LightRow[]);
+    if (ranked.error) return { tiers: null, error: ranked.error };
+    return buildTiers(supabase, ranked.rows, TIER_LIMITS);
   };
 
   // Courbe par semaine sur une page de sujet, ou à défaut de thème
