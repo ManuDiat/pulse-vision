@@ -7,6 +7,9 @@ import { VIEW_PERIODS, loadViewData, viewHref, type ViewPeriod } from "@/lib/vie
 import { getTopics } from "@/lib/topics";
 import { NOT_TOPIC_FILTERABLE, TOPIC_PERIOD } from "@/lib/topicviews";
 import { CountOpen } from "./CountOpen";
+import { ViewTime } from "./ViewTime";
+import { ViewRating } from "./ViewRating";
+import { RATING_LABEL, type RatingEntry, type ViewRating as Rating } from "@/lib/viewratings";
 import { CardPeek } from "./CardPeek";
 import {
   BruitView,
@@ -366,9 +369,17 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const p = await searchParams;
   const view = viewBySlug.get(one(p.v) ?? "");
   const Component = view?.ready ? COMPONENTS[view.slug] : undefined;
-  if (!view || !Component) return <Index suivi={one(p.suivi)} />;
+  if (!view || !Component) return <Index suivi={one(p.suivi)} tri={one(p.tri)} avis={one(p.avis)} usage={one(p.usage)} />;
 
   const supabase = db();
+  const ratings = await supabase
+    .from("view_ratings")
+    .select("rating, note, created_at")
+    .eq("view", view.slug)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(20);
+  const history: RatingEntry[] = ((ratings.data ?? []) as { rating: Rating; note: string | null; created_at: string }[]).map((r) => ({ rating: r.rating, note: r.note, at: r.created_at }));
   const asked = one(p.periode);
   const period: ViewPeriod = asked && Object.hasOwn(VIEW_PERIODS, asked) ? (asked as ViewPeriod) : DEFAULT_PERIOD;
   const [periodLabel, hours] = VIEW_PERIODS[period];
@@ -421,7 +432,9 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
         </p>
         <h1 className="m-0 font-serif text-4xl/10 font-bold">{view.name}</h1>
         <p className="m-0 text-base text-muted">{view.question}</p>
+        <ViewRating key={view.slug} slug={view.slug} initial={history} loadError={!!ratings.error} />
         <CountOpen slug={view.slug} />
+        <ViewTime slug={view.slug} />
         <CardPeek />
         <nav aria-label="Période" className="flex flex-wrap gap-1.5">
           {(Object.keys(VIEW_PERIODS) as ViewPeriod[]).map((k) => (
@@ -481,25 +494,131 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   );
 }
 
-/** Sommaire : les vues prêtes rangées par famille, avec leurs ouvertures des 30 derniers jours, puis celles à venir */
-async function Index({ suivi }: { suivi?: string }) {
+type Usage = { opens: number; opens30: number; seconds: number; last: string | null };
+type Current = { rating: Rating; note: string | null; at: string };
+const SORTS = {
+  famille: "Par famille",
+  ouvertures: "Plus ouvertes",
+  moins: "Moins ouvertes",
+  recentes: "Vues récemment",
+  temps: "Plus de temps passé",
+  avis: "Par avis",
+} as const;
+type Sort = keyof typeof SORTS;
+const AVIS = { utile: "Utile", bof: "Bof", retirer: "À retirer", sans: "Sans avis" } as const;
+type AvisFilter = keyof typeof AVIS;
+// Par avis : d'abord ce qui est à retirer, pour faire le ménage, les vues sans avis à la fin
+const AVIS_ORDER: Record<Rating | "sans", number> = { retirer: 0, bof: 1, utile: 2, sans: 3 };
+const RATING_TONE: Record<Rating, string> = {
+  utile: "border-emerald-400/40 text-emerald-200",
+  bof: "border-accent/40 text-accent-fg",
+  retirer: "border-rose-400/40 text-rose-200",
+};
+
+const duration = (s: number) => {
+  if (s <= 0) return "0 min";
+  if (s < 60) return "< 1 min";
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
+};
+const when = (iso: string) => new Date(iso).toLocaleString("fr-FR", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/**
+ * Sommaire : les vues prêtes rangées par famille (ou triées par usage ou par avis), avec leur avis,
+ * leurs ouvertures, le temps passé et la dernière visite ; puis celles à venir.
+ * Filtres : avis (Utile, Bof, À retirer, sans avis) et « jamais ouvertes » pour faire le ménage.
+ */
+async function Index({ suivi, tri, avis, usage }: { suivi?: string; tri?: string; avis?: string; usage?: string }) {
   // Arrivée depuis la page d'un sujet : chaque vue s'ouvre filtrée sur lui, sur 7 jours
   const followed = suivi ? (await getTopics()).find((t) => t.slug === suivi) ?? null : null;
   const lostTopic = !!suivi && !followed;
+  const sort: Sort = tri && Object.hasOwn(SORTS, tri) ? (tri as Sort) : "famille";
+  const avisF: AvisFilter | null = avis && Object.hasOwn(AVIS, avis) ? (avis as AvisFilter) : null;
+  const never = usage === "jamais";
   const open = (slug: string) =>
     followed && !NOT_TOPIC_FILTERABLE.has(slug) ? viewHref({ periode: TOPIC_PERIOD, suivi: followed.slug }, slug) : `/vues?v=${slug}`;
+  const here = (change: { tri?: Sort; avis?: AvisFilter | null; usage?: boolean }) => {
+    const q = new URLSearchParams();
+    if (followed) q.set("suivi", followed.slug);
+    const t = "tri" in change ? change.tri : sort;
+    if (t && t !== "famille") q.set("tri", t);
+    const a = "avis" in change ? change.avis : avisF;
+    if (a) q.set("avis", a);
+    if ("usage" in change ? change.usage : never) q.set("usage", "jamais");
+    const s = q.toString();
+    return s ? `/vues?${s}` : "/vues";
+  };
+
   const ready = VIEWS.filter((v) => v.ready);
   const soon = VIEWS.filter((v) => !v.ready);
-  const since = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
-  const { data, error } = await db().from("view_usage").select("view, opens").gte("day", since);
-  const opens = new Map<string, number>();
-  for (const r of (data ?? []) as { view: string; opens: number }[]) opens.set(r.view, (opens.get(r.view) ?? 0) + r.opens);
+  const supabase = db();
+  const [usageRes, ratingRes] = await Promise.all([
+    supabase.from("view_usage_totals").select("view, opens, opens30, seconds, last_open_at"),
+    supabase.from("view_ratings_current").select("view, rating, note, created_at"),
+  ]);
+  const stats = new Map<string, Usage>();
+  for (const r of (usageRes.data ?? []) as { view: string; opens: number | null; opens30: number | null; seconds: number | null; last_open_at: string | null }[])
+    stats.set(r.view, { opens: r.opens ?? 0, opens30: r.opens30 ?? 0, seconds: r.seconds ?? 0, last: r.last_open_at });
+  const current = new Map<string, Current>();
+  for (const r of (ratingRes.data ?? []) as { view: string; rating: Rating; note: string | null; created_at: string }[])
+    current.set(r.view, { rating: r.rating, note: r.note, at: r.created_at });
+  const usageOf = (slug: string): Usage => stats.get(slug) ?? { opens: 0, opens30: 0, seconds: 0, last: null };
+  const avisOf = (slug: string): Rating | "sans" => current.get(slug)?.rating ?? "sans";
+
+  const neverOpened = ready.filter((v) => usageOf(v.slug).opens === 0);
+  const counts = { utile: 0, bof: 0, retirer: 0, sans: 0 } as Record<AvisFilter, number>;
+  for (const v of ready) counts[avisOf(v.slug)] += 1;
+  const shown = ready.filter((v) => (!avisF || avisOf(v.slug) === avisF) && (!never || usageOf(v.slug).opens === 0));
+  const byName = (a: ViewDef, b: ViewDef) => a.name.localeCompare(b.name, "fr");
+  const compare: Record<Exclude<Sort, "famille">, (a: ViewDef, b: ViewDef) => number> = {
+    ouvertures: (a, b) => usageOf(b.slug).opens - usageOf(a.slug).opens || byName(a, b),
+    moins: (a, b) => usageOf(a.slug).opens - usageOf(b.slug).opens || byName(a, b),
+    recentes: (a, b) => (usageOf(b.slug).last ?? "").localeCompare(usageOf(a.slug).last ?? "") || byName(a, b),
+    temps: (a, b) => usageOf(b.slug).seconds - usageOf(a.slug).seconds || byName(a, b),
+    avis: (a, b) => AVIS_ORDER[avisOf(a.slug)] - AVIS_ORDER[avisOf(b.slug)] || byName(a, b),
+  };
+  const flat = sort !== "famille" || never;
+  const sorted = flat ? [...shown].sort(sort === "famille" ? byName : compare[sort]) : shown;
+  const loadFailed = usageRes.error || ratingRes.error;
+
+  const card = (v: ViewDef) => {
+    const u = usageOf(v.slug);
+    const c = current.get(v.slug);
+    return (
+      <li key={v.slug}>
+        <Link href={open(v.slug)} className="flex h-full flex-col gap-1.5 rounded-xl border border-line bg-card p-4 transition-colors hover:border-accent/50 motion-reduce:transition-none">
+          <span className="flex items-start justify-between gap-2">
+            <span className="font-serif text-lg/6 font-semibold text-fg">{v.name}</span>
+            {c && <span className={`mt-0.5 shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold ${RATING_TONE[c.rating]}`}>{RATING_LABEL[c.rating]}</span>}
+          </span>
+          <span className="text-sm text-muted">{v.question}</span>
+          {c?.note && <span className="text-sm italic text-body">« {c.note} »</span>}
+          <span className="mt-auto flex flex-wrap justify-between gap-x-3 gap-y-0.5 pt-1 text-xs text-subtle">
+            <span>
+              {flat ? FAMILIES.find((f) => f.key === familyOf(v.slug))?.name : FROM_LABEL[v.from]}
+              {followed && NOT_TOPIC_FILTERABLE.has(v.slug) ? " · tous sujets" : ""}
+            </span>
+            {u.opens === 0 ? (
+              <span>jamais ouverte</span>
+            ) : (
+              <span className="tabular-nums">
+                {plural(u.opens30, "ouverture")} · {duration(u.seconds)}
+                {u.last ? ` · ${when(u.last)}` : ""}
+              </span>
+            )}
+          </span>
+        </Link>
+      </li>
+    );
+  };
+  const grid = "m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3";
+
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-10">
       <header className="flex flex-col gap-3">
         <h1 className="m-0 font-serif text-4xl/10 font-bold md:text-5xl/[52px]">Vues</h1>
         <p className="m-0 max-w-2xl text-base text-muted">
-          D&apos;autres façons de regarder les news, rangées par famille. Chaque vue a trois semaines pour faire ses preuves : celles qu&apos;on n&apos;ouvre presque pas te seront proposées au retrait.
+          D&apos;autres façons de regarder les news, rangées par famille. Donne ton avis en haut de chaque vue (Utile, Bof, À retirer) ; les ouvertures et le temps passé se comptent tout seuls.
         </p>
         {lostTopic && (
           <p role="status" className="m-0 text-sm text-muted">
@@ -518,52 +637,79 @@ async function Index({ suivi }: { suivi?: string }) {
           </p>
         )}
         <p className="m-0 text-sm text-subtle">
-          {ready.length} vues prêtes · ouvertures sur 30 jours{error ? " (compteur indisponible)" : ""}
+          {ready.length} vues prêtes · {neverOpened.length} jamais ouvertes · ouvertures sur 30 jours, temps passé depuis le début
+          {loadFailed ? " (compteurs ou avis indisponibles)" : ""}
         </p>
-      </header>
-      {FAMILIES.map((f) => {
-        const list = ready.filter((v) => familyOf(v.slug) === f.key);
-        if (!list.length) return null;
-        return (
-          <section key={f.key} aria-labelledby={`fam-${f.key}`} className="flex flex-col gap-4">
-            <h2 id={`fam-${f.key}`} className="m-0 font-sans text-lg/7 font-semibold">
-              {f.name} <span className="text-subtle">{list.length}</span>
-            </h2>
-            {f.key === "controle" && <p className="m-0 -mt-2 text-sm text-muted">Pour vérifier et régler le tri, la notation et les sources, plutôt que pour lire.</p>}
-            <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
-              {list.map((v) => (
-                <li key={v.slug}>
-                  <Link href={open(v.slug)} className="flex h-full flex-col gap-1.5 rounded-xl border border-line bg-card p-4 transition-colors hover:border-accent/50 motion-reduce:transition-none">
-                    <span className="font-serif text-lg/6 font-semibold text-fg">{v.name}</span>
-                    <span className="text-sm text-muted">{v.question}</span>
-                    <span className="mt-auto flex justify-between gap-2 pt-1 text-xs text-subtle">
-                      <span>{FROM_LABEL[v.from]}{followed && NOT_TOPIC_FILTERABLE.has(v.slug) ? " · tous sujets" : ""}</span>
-                      <span className="tabular-nums">{plural(opens.get(v.slug) ?? 0, "ouverture")}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
-      <section aria-labelledby="a-venir" className="flex flex-col gap-4">
-        <h2 id="a-venir" className="m-0 font-sans text-lg/7 font-semibold">
-          À venir <span className="text-subtle">{soon.length}</span>
-        </h2>
-        <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
-          {soon.map((v) => (
-            <li key={v.slug} className="flex flex-col gap-1.5 rounded-xl border border-dashed border-line-strong p-4">
-              <span className="font-serif text-base/6 font-semibold text-muted">{v.name}</span>
-              <span className="text-sm text-subtle">{v.question}</span>
-              <span className="mt-auto pt-1 text-xs text-subtle">
-                {FROM_LABEL[v.from]}
-                {v.needs ? ` · il manque ${v.needs}` : ""}
-              </span>
-            </li>
+        <nav aria-label="Trier" className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-sm text-subtle">Trier</span>
+          {(Object.keys(SORTS) as Sort[]).map((k) => (
+            <Link key={k} href={here({ tri: k })} aria-current={sort === k ? "page" : undefined} className={chip(sort === k)}>
+              {SORTS[k]}
+            </Link>
           ))}
-        </ul>
-      </section>
+        </nav>
+        <nav aria-label="Filtrer par avis et par usage" className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-sm text-subtle">Avis</span>
+          <Link href={here({ avis: null })} aria-current={!avisF ? "page" : undefined} className={chip(!avisF)}>
+            Tous
+          </Link>
+          {(Object.keys(AVIS) as AvisFilter[]).map((k) => (
+            <Link key={k} href={here({ avis: avisF === k ? null : k })} aria-current={avisF === k ? "page" : undefined} className={chip(avisF === k)}>
+              {AVIS[k]} <span className="tabular-nums text-subtle">{counts[k]}</span>
+            </Link>
+          ))}
+          <span className="mx-1 text-line-strong" aria-hidden="true">|</span>
+          <Link href={here({ usage: !never })} aria-current={never ? "page" : undefined} className={chip(never)}>
+            Jamais ouvertes <span className="tabular-nums text-subtle">{neverOpened.length}</span>
+          </Link>
+        </nav>
+      </header>
+      {flat ? (
+        <section aria-labelledby="liste" className="flex flex-col gap-4">
+          <h2 id="liste" className="m-0 font-sans text-lg/7 font-semibold">
+            {never ? "Jamais ouvertes" : SORTS[sort]}
+            {avisF ? ` · ${AVIS[avisF]}` : ""} <span className="text-subtle">{sorted.length}</span>
+          </h2>
+          {never && <p className="m-0 -mt-2 text-sm text-muted">Pour faire le ménage : ouvre-les une fois pour juger, ou marque-les « À retirer ».</p>}
+          {sorted.length ? <ul className={grid}>{sorted.map(card)}</ul> : <p className="m-0 text-sm text-muted">Aucune vue ne correspond.</p>}
+        </section>
+      ) : (
+        <>
+          {!shown.length && <p className="m-0 text-sm text-muted">Aucune vue ne correspond.</p>}
+          {FAMILIES.map((f) => {
+            const list = shown.filter((v) => familyOf(v.slug) === f.key);
+            if (!list.length) return null;
+            return (
+              <section key={f.key} aria-labelledby={`fam-${f.key}`} className="flex flex-col gap-4">
+                <h2 id={`fam-${f.key}`} className="m-0 font-sans text-lg/7 font-semibold">
+                  {f.name} <span className="text-subtle">{list.length}</span>
+                </h2>
+                {f.key === "controle" && <p className="m-0 -mt-2 text-sm text-muted">Pour vérifier et régler le tri, la notation et les sources, plutôt que pour lire.</p>}
+                <ul className={grid}>{list.map(card)}</ul>
+              </section>
+            );
+          })}
+        </>
+      )}
+      {!avisF && !never && (
+        <section aria-labelledby="a-venir" className="flex flex-col gap-4">
+          <h2 id="a-venir" className="m-0 font-sans text-lg/7 font-semibold">
+            À venir <span className="text-subtle">{soon.length}</span>
+          </h2>
+          <ul className={grid}>
+            {soon.map((v) => (
+              <li key={v.slug} className="flex flex-col gap-1.5 rounded-xl border border-dashed border-line-strong p-4">
+                <span className="font-serif text-base/6 font-semibold text-muted">{v.name}</span>
+                <span className="text-sm text-subtle">{v.question}</span>
+                <span className="mt-auto pt-1 text-xs text-subtle">
+                  {FROM_LABEL[v.from]}
+                  {v.needs ? ` · il manque ${v.needs}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
