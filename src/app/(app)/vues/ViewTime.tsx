@@ -11,16 +11,20 @@ const TICK_MS = 5_000;
 
 export function ViewTime({ slug }: { slug: string }) {
   useEffect(() => {
+    // Horloge monotone : on cumule la part de chaque intervalle où l'onglet était visible ET dans la minute
+    // qui suit la dernière activité (relecture Codex : pas de secondes inactives comptées, pas de fraction perdue)
     let acc = 0;
-    let lastActive = Date.now();
-    let lastTick = Date.now();
-    const active = () => {
-      lastActive = Date.now();
-    };
+    let visible = document.visibilityState === "visible";
+    let lastActive = performance.now();
+    let lastTick = lastActive;
     const tick = () => {
-      const now = Date.now();
-      if (document.visibilityState === "visible" && now - lastActive < IDLE_MS) acc += Math.min(now - lastTick, TICK_MS * 2);
+      const now = performance.now();
+      if (visible) acc += Math.max(0, Math.min(now, lastActive + IDLE_MS) - Math.max(lastTick, lastActive));
       lastTick = now;
+    };
+    const active = () => {
+      tick();
+      lastActive = performance.now();
     };
     const send = (leaving: boolean) => {
       tick();
@@ -36,10 +40,13 @@ export function ViewTime({ slug }: { slug: string }) {
       }
     };
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") send(true);
-      else {
-        lastTick = Date.now();
-        active();
+      if (document.visibilityState === "hidden") {
+        send(true);
+        visible = false;
+      } else {
+        tick();
+        visible = true;
+        lastActive = performance.now();
       }
     };
     const onHide = () => send(true);

@@ -17,6 +17,7 @@ export async function POST(req: NextRequest) {
     sameHost = false;
   }
   if (!sameHost) return new NextResponse(null, { status: 403 });
+  if (Number(req.headers.get("content-length") ?? "0") > 500) return new NextResponse(null, { status: 413 });
   let body: unknown;
   try {
     const text = await req.text();
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
     return new NextResponse(null, { status: 400 });
   }
   const { view, seconds } = (body ?? {}) as { view?: unknown; seconds?: unknown };
-  const s = Number(seconds);
+  const s = typeof seconds === "number" ? seconds : NaN;
   if (typeof view !== "string" || !viewBySlug.get(view)?.ready || !Number.isInteger(s) || s < 1 || s > 1800) return new NextResponse(null, { status: 400 });
   const { error } = await db().rpc("view_usage_time", { p_view: view, p_seconds: s });
   if (error) {

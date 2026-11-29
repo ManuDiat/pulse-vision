@@ -532,9 +532,9 @@ async function Index({ suivi, tri, avis, usage }: { suivi?: string; tri?: string
   // Arrivée depuis la page d'un sujet : chaque vue s'ouvre filtrée sur lui, sur 7 jours
   const followed = suivi ? (await getTopics()).find((t) => t.slug === suivi) ?? null : null;
   const lostTopic = !!suivi && !followed;
-  const sort: Sort = tri && Object.hasOwn(SORTS, tri) ? (tri as Sort) : "famille";
-  const avisF: AvisFilter | null = avis && Object.hasOwn(AVIS, avis) ? (avis as AvisFilter) : null;
-  const never = usage === "jamais";
+  let sort: Sort = tri && Object.hasOwn(SORTS, tri) ? (tri as Sort) : "famille";
+  let avisF: AvisFilter | null = avis && Object.hasOwn(AVIS, avis) ? (avis as AvisFilter) : null;
+  let never = usage === "jamais";
   const open = (slug: string) =>
     followed && !NOT_TOPIC_FILTERABLE.has(slug) ? viewHref({ periode: TOPIC_PERIOD, suivi: followed.slug }, slug) : `/vues?v=${slug}`;
   const here = (change: { tri?: Sort; avis?: AvisFilter | null; usage?: boolean }) => {
@@ -562,24 +562,35 @@ async function Index({ suivi, tri, avis, usage }: { suivi?: string; tri?: string
   const current = new Map<string, Current>();
   for (const r of (ratingRes.data ?? []) as { view: string; rating: Rating; note: string | null; created_at: string }[])
     current.set(r.view, { rating: r.rating, note: r.note, at: r.created_at });
+  // Lecture en échec : ni « jamais ouverte » ni « sans avis » à tort (relecture Codex) ; tris et filtres concernés suspendus
+  const usageOk = !usageRes.error;
+  const ratingsOk = !ratingRes.error;
   const usageOf = (slug: string): Usage => stats.get(slug) ?? { opens: 0, opens30: 0, seconds: 0, last: null };
   const avisOf = (slug: string): Rating | "sans" => current.get(slug)?.rating ?? "sans";
 
+  if (!usageOk) {
+    never = false;
+    if (sort !== "avis") sort = "famille";
+  }
+  if (!ratingsOk) {
+    avisF = null;
+    if (sort === "avis") sort = "famille";
+  }
   const neverOpened = ready.filter((v) => usageOf(v.slug).opens === 0);
   const counts = { utile: 0, bof: 0, retirer: 0, sans: 0 } as Record<AvisFilter, number>;
   for (const v of ready) counts[avisOf(v.slug)] += 1;
   const shown = ready.filter((v) => (!avisF || avisOf(v.slug) === avisF) && (!never || usageOf(v.slug).opens === 0));
   const byName = (a: ViewDef, b: ViewDef) => a.name.localeCompare(b.name, "fr");
   const compare: Record<Exclude<Sort, "famille">, (a: ViewDef, b: ViewDef) => number> = {
-    ouvertures: (a, b) => usageOf(b.slug).opens - usageOf(a.slug).opens || byName(a, b),
-    moins: (a, b) => usageOf(a.slug).opens - usageOf(b.slug).opens || byName(a, b),
+    // Même compteur que celui affiché sur les cartes : ouvertures sur 30 jours
+    ouvertures: (a, b) => usageOf(b.slug).opens30 - usageOf(a.slug).opens30 || byName(a, b),
+    moins: (a, b) => usageOf(a.slug).opens30 - usageOf(b.slug).opens30 || byName(a, b),
     recentes: (a, b) => (usageOf(b.slug).last ?? "").localeCompare(usageOf(a.slug).last ?? "") || byName(a, b),
     temps: (a, b) => usageOf(b.slug).seconds - usageOf(a.slug).seconds || byName(a, b),
     avis: (a, b) => AVIS_ORDER[avisOf(a.slug)] - AVIS_ORDER[avisOf(b.slug)] || byName(a, b),
   };
   const flat = sort !== "famille" || never;
   const sorted = flat ? [...shown].sort(sort === "famille" ? byName : compare[sort]) : shown;
-  const loadFailed = usageRes.error || ratingRes.error;
 
   const card = (v: ViewDef) => {
     const u = usageOf(v.slug);
@@ -598,7 +609,9 @@ async function Index({ suivi, tri, avis, usage }: { suivi?: string; tri?: string
               {flat ? FAMILIES.find((f) => f.key === familyOf(v.slug))?.name : FROM_LABEL[v.from]}
               {followed && NOT_TOPIC_FILTERABLE.has(v.slug) ? " · tous sujets" : ""}
             </span>
-            {u.opens === 0 ? (
+            {!usageOk ? (
+              <span>usage indisponible</span>
+            ) : u.opens === 0 ? (
               <span>jamais ouverte</span>
             ) : (
               <span className="tabular-nums">
@@ -637,18 +650,21 @@ async function Index({ suivi, tri, avis, usage }: { suivi?: string; tri?: string
           </p>
         )}
         <p className="m-0 text-sm text-subtle">
-          {ready.length} vues prêtes · {neverOpened.length} jamais ouvertes · ouvertures sur 30 jours, temps passé depuis le début
-          {loadFailed ? " (compteurs ou avis indisponibles)" : ""}
+          {ready.length} vues prêtes
+          {usageOk ? ` · ${neverOpened.length} jamais ouvertes · ouvertures sur 30 jours, temps passé depuis le début` : " · compteurs indisponibles pour l'instant"}
+          {ratingsOk ? "" : " · avis indisponibles pour l'instant"}
         </p>
         <nav aria-label="Trier" className="flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-sm text-subtle">Trier</span>
-          {(Object.keys(SORTS) as Sort[]).map((k) => (
+          {(Object.keys(SORTS) as Sort[]).filter((k) => k === "famille" || (k === "avis" ? ratingsOk : usageOk)).map((k) => (
             <Link key={k} href={here({ tri: k })} aria-current={sort === k ? "page" : undefined} className={chip(sort === k)}>
               {SORTS[k]}
             </Link>
           ))}
         </nav>
         <nav aria-label="Filtrer par avis et par usage" className="flex flex-wrap items-center gap-1.5">
+          {ratingsOk && (
+            <>
           <span className="mr-1 text-sm text-subtle">Avis</span>
           <Link href={here({ avis: null })} aria-current={!avisF ? "page" : undefined} className={chip(!avisF)}>
             Tous
@@ -658,10 +674,14 @@ async function Index({ suivi, tri, avis, usage }: { suivi?: string; tri?: string
               {AVIS[k]} <span className="tabular-nums text-subtle">{counts[k]}</span>
             </Link>
           ))}
-          <span className="mx-1 text-line-strong" aria-hidden="true">|</span>
-          <Link href={here({ usage: !never })} aria-current={never ? "page" : undefined} className={chip(never)}>
-            Jamais ouvertes <span className="tabular-nums text-subtle">{neverOpened.length}</span>
-          </Link>
+              <span className="mx-1 text-line-strong" aria-hidden="true">|</span>
+            </>
+          )}
+          {usageOk && (
+            <Link href={here({ usage: !never })} aria-current={never ? "page" : undefined} className={chip(never)}>
+              Jamais ouvertes <span className="tabular-nums text-subtle">{neverOpened.length}</span>
+            </Link>
+          )}
         </nav>
       </header>
       {flat ? (

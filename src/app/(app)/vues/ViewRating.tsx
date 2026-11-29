@@ -32,7 +32,7 @@ export function ViewRating({ slug, initial, loadError }: { slug: string; initial
       setError(null);
       try {
         const res = await rateView(slug, rating, text);
-        if (res.ok) setHistory(res.history);
+        if (res.ok) setHistory((h) => [res.entry, ...h].slice(0, 20));
         else setError(res.error);
       } catch {
         setError("Avis non enregistré, réessaie");
