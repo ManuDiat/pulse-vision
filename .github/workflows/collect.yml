@@ -100,6 +100,9 @@ jobs:
           path: /home/runner/.cache/pulse-embed
           key: embed-multilingual-e5-small-q8
       - run: npm ci --omit=dev --no-audit --no-fund
+        env:
+          # Pas de GPU sur le runner : ne pas télécharger la version CUDA d'onnxruntime (sinon le module est retiré en silence)
+          npm_config_onnxruntime_node_install_cuda: skip
       - run: npx tsx ai/embed.ts
         env:
           EMBED_CACHE: /home/runner/.cache/pulse-embed

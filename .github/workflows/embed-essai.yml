@@ -27,6 +27,9 @@ jobs:
           cache: npm
           cache-dependency-path: collector/package-lock.json
       - run: npm ci --omit=dev --no-audit --no-fund --foreground-scripts --loglevel=warn
+        env:
+          # Pas de GPU sur le runner : ne pas télécharger la version CUDA d'onnxruntime
+          npm_config_onnxruntime_node_install_cuda: skip
       - run: npm ls @huggingface/transformers onnxruntime-node || true
       - run: npx tsx ai/embed.ts
         env:
