@@ -1,0 +1,428 @@
+import Link from "next/link";
+import { cookies } from "next/headers";
+import { db } from "@/lib/supabase";
+import { CardFooter, MetaLine, describe, topicsOf, type Cluster } from "@/components/NewsCard";
+import { getTopics, topicMap, type TopicMap } from "@/lib/topics";
+import { CardText } from "@/components/CardText";
+import { IconChevron, IconEmpty, IconError } from "@/components/Icons";
+import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
+import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
+import { BubbleMap, colorOf } from "@/components/BubbleMap";
+import { toBubbles } from "@/lib/bubbles";
+import { Dismissable } from "@/components/Dismissable";
+import { LIGHT_SELECT, byPriority, chunks, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
+import { parseExtra } from "@/components/ViewsStatut";
+import { viewHref } from "@/lib/viewdata";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Accueil (v1, 29/11/2026, maquette du doc de propositions) : répond à « quoi de neuf pour moi depuis ma dernière visite ? ».
+ * - À lire d'abord : les news nouvelles qui comptent pour toi (Nouveau) et les affaires déjà vues qui ont bougé (A bougé),
+ *   avec une phrase « ce qui est neuf » ou « ce qui a changé ». Un clic déplie la carte complète.
+ * - Le reste, par thème : une ligne par thème, le nombre de news et combien sont pour toi.
+ * - À côté : la carte du jour, l'état de la veille, les échéances à venir et tes suivis.
+ * Rien n'est généré ici : tout vient de la notation. Questions, signaux précoces, duel et promesses viendront ensuite.
+ */
+
+/** Sans visite précédente (ou visite trop ancienne), on regarde les dernières 24 h ; au plus 7 jours */
+const DEFAULT_HOURS = 24;
+const MAX_HOURS = 168;
+/** « Pour toi » : même seuil que le Briefing (au moins dans ses thèmes, avec un fait nouveau clair) */
+const FOR_ME = 58;
+const FIRST_MAX = { nouveau: 6, bouge: 3 };
+const SHOWN_FIRST = 6;
+/** Une affaire a bougé si au moins 2 nouvelles sources l'ont reprise depuis ta visite (1 suffit pour une majeure ou un suivi) */
+const MOVED_MIN_SOURCES = 2;
+const DEADLINE_DAYS = 14;
+/** Les échéances de news hors de tes goûts (un salon local, une journée de coworking) restent dans les vues */
+const DEADLINE_MIN_RELEVANCE = 45;
+
+/** Première phrase d'un texte, raccourcie */
+function firstSentence(text: string | null | undefined, max = 200): string | null {
+  if (!text) return null;
+  const m = text.match(/^.{20,}?[.!?](\s|$)/);
+  const s = (m ? m[0] : text).trim();
+  return s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, "")}…` : s;
+}
+
+/** « il y a 9 h », « il y a 2 jours » */
+function sinceLabel(ms: number): string {
+  const h = Math.max(1, Math.round(ms / 3600_000));
+  if (h < 48) return `il y a ${h} h`;
+  return `il y a ${Math.round(h / 24)} jours`;
+}
+
+/** Sources (par nom) qui ont repris la news après `since` et pas avant */
+function newSources(c: Cluster, since: number): string[] {
+  const before = new Set<string>();
+  const after = new Set<string>();
+  for (const a of c.articles ?? [])
+    for (const m of a.mentions ?? []) {
+      const name = a.origin_name || m.sources?.name;
+      if (!name) continue;
+      (new Date(m.first_seen_at ?? 0).getTime() > since ? after : before).add(name);
+    }
+  return [...after].filter((n) => !before.has(n));
+}
+
+/** La carte complète, dépliée sous une ligne */
+function FullCard({ c, category, topics }: { c: Cluster; category?: string; topics: TopicMap }) {
+  const d = describe(c);
+  return (
+    <CardText
+      href={d.href}
+      title={d.title}
+      excerpt={firstSentence(d.excerpt, 180)}
+      titleFr={c.title_fr}
+      summaryFr={c.summary_fr}
+      originalIsFrench={d.originalIsFrench}
+      translatedFrom={d.foreignLang}
+      why={c.why_fr}
+      longFr={c.long_fr}
+      whyMode="fr"
+      size="sm"
+      as="h3"
+      meta={<MetaLine d={d} category={category} topics={topicsOf(c, topics)} />}
+    >
+      <CardFooter c={c} d={d} />
+    </CardText>
+  );
+}
+
+type Item = { c: Cluster; kind: "nouveau" | "bouge"; note: string };
+
+/** Une ligne de « À lire d'abord » : étiquette, titre, ce qui est neuf ; un clic déplie la carte */
+function FirstRow({ item, category, topics }: { item: Item; category?: string; topics: TopicMap }) {
+  const { c, kind, note } = item;
+  const d = describe(c);
+  // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
+  if (d.awaitingTranslation) return null;
+  const tag =
+    kind === "nouveau" ? (
+      <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-accent/50 bg-accent-soft px-2.5 text-xs font-semibold text-accent-fg">Nouveau</span>
+    ) : (
+      <span className="inline-flex h-6 shrink-0 items-center rounded-full border border-line-strong px-2.5 text-xs font-semibold text-body">A bougé</span>
+    );
+  return (
+    <Dismissable clusterId={c.id}>
+      <details data-cid={c.id} className="group/first border-b border-line last:border-b-0">
+        <summary className="flex cursor-pointer list-none items-start gap-3 py-4 [&::-webkit-details-marker]:hidden">
+          <span className="w-20 shrink-0 pt-0.5">{tag}</span>
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="font-serif text-lg/7 font-semibold text-fg">{d.title}</span>
+            <span className="text-sm text-muted">{note}</span>
+          </span>
+          <IconChevron size={16} className="mt-1.5 shrink-0 text-subtle transition group-open/first:rotate-180 motion-reduce:transition-none" />
+        </summary>
+        <div className="pb-4 pl-0 sm:pl-[92px]">
+          <FullCard c={c} category={category} topics={topics} />
+        </div>
+      </details>
+    </Dismissable>
+  );
+}
+
+export default async function Accueil() {
+  const supabase = db();
+  const now = Date.now();
+  const jar = await cookies();
+  const prevVisit = previousVisit(now, jar.get(VISIT_LAST)?.value, jar.get(VISIT_PREV)?.value);
+  const sinceMs = prevVisit !== null && now - prevVisit <= MAX_HOURS * 3600_000 ? prevVisit : now - DEFAULT_HOURS * 3600_000;
+  const knownVisit = prevVisit !== null && sinceMs === prevVisit;
+  const since = new Date(sinceMs).toISOString();
+  const hours = Math.max(1, (now - sinceMs) / 3600_000);
+  const weekAgo = new Date(now - 7 * 24 * 3600_000).toISOString();
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const visible = <Q extends { gt: any; or: any; eq: any }>(q: Q): Q =>
+    q.gt("source_count", 0).eq("x_only", false).or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
+
+  type Row = LightRow & { kind: string | null; scored_at: string | null };
+  const [freshRes, movedRes, catsRes, status, topicList, failingRes, extraRes] = await Promise.all([
+    // Nouvelles depuis ta visite
+    fetchPaged<Row>((from, to) =>
+      visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
+        .gte("first_at", since)
+        .order("first_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    ),
+    // Déjà là avant ta visite, mais reprises depuis (7 jours au plus)
+    fetchPaged<Row>(
+      (from, to) =>
+        visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
+          .lt("first_at", since)
+          .gte("first_at", weekAgo)
+          .gt("latest_at", since)
+          .not("scored_at", "is", null)
+          .order("latest_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      2000,
+    ),
+    supabase.from("categories").select("slug, name").eq("active", true).order("position"),
+    getCollectStatus(),
+    getTopics(),
+    supabase.from("sources").select("id", { count: "exact", head: true }).eq("active", true).eq("last_status", "error"),
+    // Échéances : news des 30 derniers jours qui annoncent une date
+    supabase
+      .from("clusters")
+      .select("id, title_fr, ai_extra, relevance")
+      .gte("first_at", new Date(now - 30 * 24 * 3600_000).toISOString())
+      .not("ai_extra", "is", null)
+      .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)")
+      .limit(1000),
+  ]);
+  const error = freshRes.error ?? movedRes.error;
+  const cats = (catsRes.data ?? []) as { slug: string; name: string }[];
+  const catName = new Map(cats.map((c) => [c.slug, c.name]));
+  const tMap = topicMap(topicList);
+
+  const fresh = freshRes.data.filter((c) => c.kind !== "depot");
+  const scored = fresh.filter((c) => c.scored_at);
+  const pending = fresh.length - scored.length;
+  const [rankedFresh, rankedMoved] = await Promise.all([rankRows(supabase, scored, hours), rankRows(supabase, movedRes.data.filter((c) => c.kind !== "depot"), hours)]);
+
+  // Nouveau : pour toi (pertinence, « Intéressant », suivi) ou majeure ; une news par dossier
+  const forMe = (r: Ranked) => r.verdict === 1 || (r.relevance ?? 0) >= FOR_ME || r.followed;
+  const { heads } = foldDossiers(rankedFresh.rows);
+  const nouveauRanked = heads.filter((r) => forMe(r) || r.m === "majeure").sort(byPriority).slice(0, FIRST_MAX.nouveau * 2);
+  const seenDossiers = new Set(nouveauRanked.map((r) => r.dossier_id).filter((d) => d != null));
+  const movedCandidates = rankedMoved.rows
+    .filter((r) => (forMe(r) || r.m !== "mineure") && (r.dossier_id == null || !seenDossiers.has(r.dossier_id)))
+    .sort(byPriority)
+    .slice(0, 40);
+
+  const { byId, error: fullError } = await loadFull(supabase, [...nouveauRanked, ...movedCandidates].map((r) => r.id));
+
+  const nouveau: Item[] = nouveauRanked
+    .map((r) => byId.get(r.id))
+    .filter((c): c is Cluster => !!c && !describe(c).awaitingTranslation)
+    .slice(0, FIRST_MAX.nouveau)
+    .map((c) => ({ c, kind: "nouveau" as const, note: `Ce qui est neuf : ${firstSentence(c.summary_fr) ?? "résumé en préparation"}` }));
+  const bouge: Item[] = [];
+  for (const r of movedCandidates) {
+    const c = byId.get(r.id);
+    if (!c || describe(c).awaitingTranslation) continue;
+    const added = newSources(c, sinceMs);
+    const min = r.m === "majeure" || r.followed ? 1 : MOVED_MIN_SOURCES;
+    if (added.length < min) continue;
+    const names = added.slice(0, 3).join(", ") + (added.length > 3 ? ` et ${added.length - 3} autres` : "");
+    bouge.push({ c, kind: "bouge", note: `Ce qui a changé : reprise par ${added.length} nouvelle${added.length > 1 ? "s" : ""} source${added.length > 1 ? "s" : ""} depuis ta visite (${names})` });
+    if (bouge.length >= FIRST_MAX.bouge) break;
+  }
+  const first = [...nouveau, ...bouge];
+  const firstIds = new Set(first.map((i) => i.c.id));
+
+  // Le reste, par thème : toutes les news nouvelles hors « À lire d'abord »
+  const byTheme = new Map<string, { total: number; mine: number }>();
+  for (const r of rankedFresh.rows) {
+    if (firstIds.has(r.id)) continue;
+    const k = r.category ?? "autre";
+    const t = byTheme.get(k) ?? { total: 0, mine: 0 };
+    t.total += 1;
+    if (forMe(r)) t.mine += 1;
+    byTheme.set(k, t);
+  }
+  const themes = [...byTheme.entries()].sort((a, b) => b[1].mine - a[1].mine || b[1].total - a[1].total);
+
+  // Carte du jour : les affaires des dernières 24 h
+  const dayRows = rankedFresh.rows.filter((r) => Date.parse(r.first_at) >= now - 24 * 3600_000);
+  const dossierIds = [...new Set(dayRows.map((r) => r.dossier_id).filter((d): d is number => d != null))];
+  const names = new Map<number, string>();
+  for (const part of chunks(dossierIds)) {
+    const { data: ds } = await supabase.from("dossiers").select("id, title_fr").in("id", part);
+    for (const d of (ds ?? []) as { id: number; title_fr: string }[]) names.set(d.id, d.title_fr);
+  }
+  const bubbles = toBubbles(dayRows, names, null, 7, (id) => viewHref({ periode: "24h" }, "loupe", { news: id }));
+
+  // Échéances des 14 prochains jours (date au jour près), sans doublon
+  const today = new Date(now).toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });
+  const horizon = new Date(now + DEADLINE_DAYS * 24 * 3600_000).toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });
+  const seen = new Set<string>();
+  const deadlines = ((extraRes.data ?? []) as { id: number; title_fr: string | null; ai_extra: unknown; relevance: number | null }[])
+    .flatMap((r) => (parseExtra(r.ai_extra)?.deadlines ?? []).map((dl) => ({ ...dl, id: r.id, relevance: r.relevance ?? 0 })))
+    .filter((dl) => dl.date.length === 10 && dl.date >= today && dl.date <= horizon && dl.relevance >= DEADLINE_MIN_RELEVANCE)
+    .sort((a, b) => a.date.localeCompare(b.date) || b.relevance - a.relevance)
+    .filter((dl) => {
+      const k = `${dl.date}|${dl.what.toLowerCase()}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .slice(0, 5);
+  const dayLabel = (iso: string) => {
+    const n = Math.round((Date.parse(iso) - Date.parse(today)) / 86400_000);
+    if (n === 0) return "Aujourd'hui";
+    if (n === 1) return "Demain";
+    return new Date(`${iso}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
+  };
+
+  // Tes suivis : news nouvelles par sujet
+  const perTopic = new Map<number, number>();
+  const followedFresh = rankedFresh.rows.filter((r) => r.followed).map((r) => r.id);
+  for (const part of chunks(followedFresh)) {
+    const { data } = await supabase.from("cluster_topics").select("cluster_id, topic_id").in("cluster_id", part);
+    for (const t of (data ?? []) as { topic_id: number }[]) perTopic.set(t.topic_id, (perTopic.get(t.topic_id) ?? 0) + 1);
+  }
+  const topicRows = topicList.map((t) => ({ t, n: perTopic.get(t.id) ?? 0 })).sort((a, b) => b.n - a.n);
+
+  const filPeriod = hours <= 1 ? "1h" : hours <= 6 ? "6h" : hours <= 24 ? "24h" : "72h";
+  const dateLine = new Date(now).toLocaleDateString("fr-FR", { timeZone: "Asia/Dubai", weekday: "long", day: "numeric", month: "long" });
+  const link = "text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent";
+  const railTitle = "m-0 text-xs font-semibold uppercase tracking-widest text-subtle";
+  const railBox = "flex flex-col gap-3 rounded-xl border border-line bg-card p-5";
+  const failing = failingRes.count ?? 0;
+  const nothingForMe = first.length === 0;
+  const plural = (n: number, s: string, p = `${s}s`) => `${n} ${n > 1 ? p : s}`;
+
+  return (
+    <div className="mx-auto flex max-w-6xl flex-col gap-10 lg:flex-row lg:gap-12">
+      <div className="flex min-w-0 max-w-3xl flex-1 flex-col gap-10">
+        <CollectAlerts s={status} />
+
+        <header className="flex flex-col gap-3">
+          <p className="m-0 text-sm font-semibold uppercase tracking-widest text-accent">{dateLine}</p>
+          <h1 className="m-0 font-serif text-4xl/10 font-bold md:text-5xl/[52px]">
+            {knownVisit ? `Depuis ta dernière visite, ${sinceLabel(now - sinceMs)}` : "Les dernières 24 heures"}
+          </h1>
+          <p className="m-0 text-base text-muted">
+            {[
+              plural(nouveau.length, "nouveauté") + " pour toi",
+              plural(bouge.length, "affaire") + ` qui ${bouge.length > 1 ? "ont" : "a"} bougé`,
+              `${fresh.length} news triées`,
+              pending > 0 ? `${pending} en attente de tri` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </header>
+
+        {(error || fullError) && (
+          <div role="alert" className="flex items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
+            <IconError size={18} className="text-rose-300" />
+            L&apos;accueil n&apos;a pas pu être chargé en entier. <Link href="/accueil" className="font-semibold underline underline-offset-4">Réessayer</Link>
+          </div>
+        )}
+
+        <section aria-labelledby="h-first" className="flex flex-col gap-2">
+          <h2 id="h-first" className="m-0 font-sans text-lg/7 font-semibold text-fg">À lire d&apos;abord</h2>
+          {nothingForMe ? (
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-10 text-center text-muted">
+              <IconEmpty size={24} className="text-subtle" />
+              <p className="m-0">Rien d&apos;important pour toi {knownVisit ? "depuis ta dernière visite" : "sur les dernières 24 h"}. Le reste est rangé par thème plus bas.</p>
+            </div>
+          ) : (
+            <>
+              <p className="m-0 text-sm text-muted">Un clic sur une ligne déplie le résumé, les sources et les boutons de vote.</p>
+              <div className="flex flex-col">
+                {first.slice(0, SHOWN_FIRST).map((i) => (
+                  <FirstRow key={i.c.id} item={i} category={i.c.category ? catName.get(i.c.category) : undefined} topics={tMap} />
+                ))}
+              </div>
+              {first.length > SHOWN_FIRST && (
+                <details className="group">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm text-accent [&::-webkit-details-marker]:hidden">
+                    <span className="group-open:hidden">Voir les {first.length - SHOWN_FIRST} autres</span>
+                    <span className="hidden group-open:inline">Masquer</span>
+                  </summary>
+                  <div className="flex flex-col">
+                    {first.slice(SHOWN_FIRST).map((i) => (
+                      <FirstRow key={i.c.id} item={i} category={i.c.category ? catName.get(i.c.category) : undefined} topics={tMap} />
+                    ))}
+                  </div>
+                </details>
+              )}
+            </>
+          )}
+        </section>
+
+        {themes.length > 0 && (
+          <section aria-labelledby="h-themes" className="flex flex-col gap-2">
+            <h2 id="h-themes" className="m-0 font-sans text-lg/7 font-semibold text-fg">Le reste, par thème</h2>
+            <ul className="m-0 flex list-none flex-col p-0">
+              {themes.map(([slug, t]) => (
+                <li key={slug} className="border-b border-line last:border-b-0">
+                  <Link
+                    href={`/fil?periode=${filPeriod}${slug !== "autre" ? `&cat=${encodeURIComponent(slug)}` : ""}`}
+                    className="flex min-h-12 items-center gap-3 text-body hover:text-fg"
+                  >
+                    <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: colorOf(slug === "autre" ? null : slug) }} aria-hidden="true" />
+                    <span className="min-w-0 flex-1">{catName.get(slug) ?? "Autres"}</span>
+                    <span className="text-sm tabular-nums text-subtle">{plural(t.total, "news", "news")}</span>
+                    <span className={`w-24 text-right text-sm ${t.mine ? "font-semibold text-accent" : "text-subtle"}`}>{t.mine ? `${t.mine} pour toi` : "rien pour toi"}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <p className="m-0 text-sm">
+              <Link href="/" className={link}>Le briefing complet</Link> · <Link href={`/fil?periode=${filPeriod}`} className={link}>Tout le fil</Link>
+            </p>
+          </section>
+        )}
+      </div>
+
+      <aside className="flex w-full flex-col gap-5 lg:w-80 lg:shrink-0">
+        {bubbles.length > 0 && (
+          <section aria-labelledby="h-carte" className={railBox}>
+            <h2 id="h-carte" className={railTitle}>Carte du jour</h2>
+            <div className="overflow-hidden rounded-lg bg-[radial-gradient(ellipse_at_50%_45%,#161a21_0%,#0c0e12_70%)]">
+              <BubbleMap bubbles={bubbles} width={400} height={360} label="Carte des affaires des dernières 24 h" />
+            </div>
+            <Link href="/" className={`text-sm ${link}`}>La carte en grand dans le briefing</Link>
+          </section>
+        )}
+
+        <section aria-labelledby="h-etat" className={railBox}>
+          <h2 id="h-etat" className={railTitle}>État de la veille</h2>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm text-body">
+            <li>{status.lastAt ? `Collecte de ${formatTime(status.lastAt)}${status.stale ? ", en retard" : ""}` : "Aucune collecte réussie"}</li>
+            <li>{pending > 0 ? `${pending} news en attente du prochain tri` : "Tri à jour"}</li>
+            <li>
+              {failing > 0 ? (
+                <Link href="/reglages?filtre=erreur" className={link}>
+                  {plural(failing, "source")} en erreur
+                </Link>
+              ) : (
+                "Aucune source en erreur"
+              )}
+            </li>
+          </ul>
+        </section>
+
+        {deadlines.length > 0 && (
+          <section aria-labelledby="h-dates" className={railBox}>
+            <h2 id="h-dates" className={railTitle}>Échéances à venir</h2>
+            <ul className="m-0 flex list-none flex-col gap-2.5 p-0 text-sm">
+              {deadlines.map((dl) => (
+                <li key={`${dl.date}-${dl.id}-${dl.what}`} className="flex gap-3">
+                  <span className="w-20 shrink-0 font-semibold text-accent">{dayLabel(dl.date)}</span>
+                  <Link href={viewHref({ periode: "7j" }, "loupe", { news: dl.id })} className="min-w-0 flex-1 text-body hover:text-fg">
+                    {dl.what.charAt(0).toUpperCase() + dl.what.slice(1)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {topicRows.length > 0 && (
+          <section aria-labelledby="h-suivis" className={railBox}>
+            <h2 id="h-suivis" className={railTitle}>Dans tes suivis</h2>
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
+              {topicRows.map(({ t, n }) => (
+                <li key={t.id}>
+                  <Link href={`/fil?sujet=${encodeURIComponent(t.slug)}`} className="flex justify-between gap-3 text-body hover:text-fg">
+                    <span>{t.name}</span>
+                    <span className={n ? "font-semibold text-accent" : "text-subtle"}>{n ? plural(n, "nouvelle") : "rien de neuf"}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </aside>
+    </div>
+  );
+}
