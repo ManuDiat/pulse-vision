@@ -123,11 +123,12 @@ language sql
 stable
 set search_path = public, extensions
 as $$
-  select e.cluster_id, (1 - (e.embedding <=> q.embedding))::real
-  from cluster_embeddings q
-  join cluster_embeddings e on e.cluster_id <> q.cluster_id
-  where q.cluster_id = p_cluster
-  order by e.embedding <=> q.embedding
+  -- Forme « order by distance à une constante » pour que l'index HNSW serve
+  with q as (select embedding from cluster_embeddings where cluster_id = p_cluster)
+  select e.cluster_id, (1 - (e.embedding <=> (select embedding from q)))::real
+  from cluster_embeddings e
+  where e.cluster_id <> p_cluster and exists (select 1 from q)
+  order by e.embedding <=> (select embedding from q)
   limit least(greatest(p_k, 1), 50)
 $$;
 
@@ -137,6 +138,7 @@ revoke all on function embedding_todo(text, int, int) from public, anon, authent
 revoke all on function embedding_save(text, jsonb) from public, anon, authenticated;
 revoke all on function embedding_purge(int) from public, anon, authenticated;
 revoke all on function similar_clusters(bigint, int) from public, anon, authenticated;
+grant execute on function _embedding_text(bigint) to service_role;
 grant execute on function embedding_todo(text, int, int) to service_role;
 grant execute on function embedding_save(text, jsonb) to service_role;
 grant execute on function embedding_purge(int) to service_role;
