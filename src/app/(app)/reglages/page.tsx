@@ -79,7 +79,7 @@ async function SourcesTab({ filtre }: { filtre?: string }) {
     supabase.from("categories").select("slug, name, active").order("position"),
     supabase
       .from("sources")
-      .select("id, name, kind, url, reliability, default_category, needs_ai_filter, active, last_status, last_error, last_fetched_at, last_item_count, consecutive_errors")
+      .select("id, name, kind, url, reliability, default_category, needs_ai_filter, official, active, last_status, last_error, last_fetched_at, last_item_count, consecutive_errors")
       .order("name"),
   ]);
   if (cats.error || srcs.error) return <LoadError what="les sources" message={(cats.error ?? srcs.error)!.message} />;
