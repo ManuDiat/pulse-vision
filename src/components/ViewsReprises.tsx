@@ -30,7 +30,7 @@ const chip = (on: boolean) =>
     on ? "border-accent/50 bg-accent-soft font-semibold text-accent-fg" : "border-line-strong text-muted hover:text-fg"
   }`;
 const hm = (ms: number) => new Date(ms).toLocaleString("fr-FR", { timeZone: TZ, weekday: "short", hour: "2-digit", minute: "2-digit" });
-const after = (ms: number) => (ms < 60_000 ? "en même temps" : ms < H ? `+${Math.round(ms / 60_000)} min` : `+${dur(ms)}`);
+const after = (ms: number) => (ms <= 0 ? "en même temps" : ms < 60_000 ? "moins d'une minute après" : ms < H ? `+${Math.min(59, Math.round(ms / 60_000))} min` : `+${dur(ms)}`);
 const periodHours = (base: ViewBase) => (base.periode && Object.hasOwn(VIEW_PERIODS, base.periode) ? VIEW_PERIODS[base.periode as keyof typeof VIEW_PERIODS][1] : 24);
 
 /** Choix d'une news parmi les plus reprises ; la news demandée reste affichée même hors de la liste */
@@ -67,7 +67,9 @@ export async function EscalierView({ supabase, rows, scope, params, base }: View
   const cur = ranked.find((r) => r.id === asked) ?? ranked[0];
   const ps = datedPubs(d.byCluster.get(cur.id));
   const t0 = ps[0].published;
-  const span = Math.max(H, ps[ps.length - 1].published - t0);
+  const observed = ps[ps.length - 1].published - t0;
+  // L'axe couvre au moins une heure ; la durée annoncée est celle réellement observée
+  const span = Math.max(H, observed);
   const W = 640;
   const HT = 220;
   const x = (ms: number) => 40 + ((ms - t0) / span) * (W - 60);
@@ -83,14 +85,14 @@ export async function EscalierView({ supabase, rows, scope, params, base }: View
         Chaque marche est une rédaction de plus qui publie la news, à l&apos;heure de publication de son flux (heure locale). Seules les reprises datées comptent ; on ne sait pas qui a repris qui.
         {asked != null && cur.id !== asked ? " La news demandée n'a pas assez de reprises datées : voici la plus reprise." : ""}
       </p>
-      <NewsPicker list={ranked} cur={cur} href={(id) => viewHref(base, "escalier", { news: id })} label={`Choisir une autre news (${ranked.length} reprises par au moins deux rédactions)`} />
+      <NewsPicker list={ranked} cur={cur} href={(id) => viewHref(base, "escalier", { news: id })} label={`Choisir une autre news (${ranked.length} news reprises par au moins deux rédactions, les 10 plus reprises proposées)`} />
       <h2 className="m-0 font-serif text-xl font-bold [overflow-wrap:anywhere]">
         <Link href={loupe(base, cur.id)} className="hover:text-accent">
           {title(cur)}
         </Link>
       </h2>
       <figure className="m-0 flex flex-col gap-2">
-        <svg viewBox={`0 0 ${W} ${HT}`} role="img" aria-label={`${ps.length} rédactions en ${dur(span)}`} className="w-full max-w-3xl">
+        <svg viewBox={`0 0 ${W} ${HT}`} role="img" aria-label={`${ps.length} rédactions en ${observed < 60_000 ? "moins d'une minute" : dur(observed)}`} className="w-full max-w-3xl">
           <line x1="40" y1={HT - 24} x2={W - 20} y2={HT - 24} stroke="var(--color-line-strong)" />
           <path d={path} fill="none" stroke="var(--color-accent)" strokeWidth="2" />
           {ps.map((p, i) => (
@@ -107,7 +109,7 @@ export async function EscalierView({ supabase, rows, scope, params, base }: View
           </text>
         </svg>
         <figcaption className="text-xs text-subtle">
-          {plural(ps.length, "rédaction")} en {dur(span)}.
+          {plural(ps.length, "rédaction")} en {observed < 60_000 ? "moins d'une minute" : dur(observed)}.
         </figcaption>
       </figure>
       <ol className="m-0 flex list-none flex-col p-0">
@@ -131,7 +133,7 @@ const WAVES: [number, string][] = [
   [3 * H, "entre 1 et 3 h"],
   [6 * H, "entre 3 et 6 h"],
   [D, "entre 6 et 24 h"],
-  [Infinity, "après 24 h"],
+  [Infinity, "à partir de 24 h"],
 ];
 export async function ArbreReprisesView({ supabase, rows, scope, params, base }: ViewProps) {
   const d = await sourceData(supabase, rows);
@@ -142,12 +144,14 @@ export async function ArbreReprisesView({ supabase, rows, scope, params, base }:
   const cur = ranked.find((r) => r.id === asked) ?? ranked[0];
   const ps = datedPubs(d.byCluster.get(cur.id));
   const root = ps[0];
-  const waves = WAVES.map(([max, label], i) => ({ label, list: ps.slice(1).filter((p) => p.published - root.published < max && (i === 0 || p.published - root.published >= WAVES[i - 1][0])) })).filter((w) => w.list.length);
+  // Toutes les rédactions à la même heure minimale forment l'origine
+  const roots = ps.filter((p) => p.published === root.published);
+  const waves = WAVES.map(([max, label], i) => ({ label, list: ps.slice(roots.length).filter((p) => p.published - root.published < max && (i === 0 || p.published - root.published >= WAVES[i - 1][0])) })).filter((w) => w.list.length);
   const undated = (d.byCluster.get(cur.id) ?? []).filter((p) => !p.dated);
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        L&apos;arbre part de la première rédaction qui a publié la news, puis se ramifie par vagues selon le délai. Pulse ne sait pas qui a repris qui : les branches regroupent par heure d&apos;arrivée, pas
+        L&apos;arbre part de la première publication datée que Pulse a observée, puis se ramifie par vagues selon le délai. Pulse ne sait pas qui a repris qui : les branches regroupent par heure d&apos;arrivée, pas
         par filiation.
         {asked != null && cur.id !== asked ? " La news demandée n'a pas assez de reprises datées : voici la plus reprise." : ""}
       </p>
@@ -159,7 +163,7 @@ export async function ArbreReprisesView({ supabase, rows, scope, params, base }:
       </h2>
       <div className="flex flex-col gap-0">
         <p className="m-0 inline-flex w-fit items-baseline gap-2 rounded-lg border border-accent/50 bg-accent-soft px-3 py-2 text-sm font-semibold text-accent-fg">
-          {root.editor} <span className="text-xs font-normal">{hm(root.published)}</span>
+          {roots.map((p) => p.editor).join(", ")} <span className="text-xs font-normal">{hm(root.published)}</span>
         </p>
         <ul className="m-0 ml-4 flex list-none flex-col border-l border-line-strong p-0 pl-4">
           {waves.map((w) => (
@@ -188,30 +192,39 @@ export async function ArbreReprisesView({ supabase, rows, scope, params, base }:
 export async function LigneCourbeView({ supabase, rows, scope, base }: ViewProps) {
   const d = await sourceData(supabase, rows);
   if (d.error) return <Failed />;
+  const now = Date.now();
   const list = [...d.rowsById.values()]
-    .map((r) => ({ r, ps: datedPubs(d.byCluster.get(r.id)) }))
-    .filter((x) => x.ps.length >= 2)
-    .sort((a, b) => b.ps.length - a.ps.length || byImportance(a.r, b.r))
+    .map((r) => {
+      const ps = datedPubs(d.byCluster.get(r.id));
+      const t0 = ps[0]?.published ?? 0;
+      return { r, ps, in24: ps.filter((p) => p.published - t0 <= D) };
+    })
+    .filter((x) => x.in24.length >= 2)
+    .sort((a, b) => b.in24.length - a.in24.length || byImportance(a.r, b.r))
     .slice(0, 25);
   if (!list.length) return <Empty>Aucune news {scope} n&apos;a encore été reprise par deux rédactions avec une heure de publication.</Empty>;
-  const max = Math.max(...list.map((x) => x.ps.length));
+  const max = Math.max(...list.map((x) => x.in24.length));
   const W = 160;
   const HT = 32;
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Les {list.length} news {scope} les plus reprises. La courbe compte les rédactions sur les 24 heures qui suivent la première publication ; elle monte vite pour une news qui part d&apos;un coup, lentement
-        pour une news qui se diffuse. Même échelle pour toutes ({max} rédactions en haut).
+        Les {list.length} news {scope} les plus reprises dans leurs 24 premières heures. La courbe compte les rédactions (publications datées) depuis la première publication ; elle monte vite pour une news
+        qui part d&apos;un coup, lentement pour une news qui se diffuse, et s&apos;arrête à maintenant si les 24 h ne sont pas écoulées (« en cours »). « 2e » donne le délai de la deuxième rédaction. Même
+        échelle pour toutes ({max} rédactions en haut).
       </p>
       <ul className="m-0 flex list-none flex-col p-0">
-        {list.map(({ r, ps }) => {
+        {list.map(({ r, ps, in24 }) => {
           const t0 = ps[0].published;
-          const in24 = ps.filter((p) => p.published - t0 <= D);
+          // Le trait s'arrête à maintenant si les 24 h ne sont pas encore écoulées
+          const end = Math.min(D, now - t0);
+          const ongoing = end < D;
           let path = `M 0 ${HT}`;
           in24.forEach((p, i) => {
             path += ` H ${(((p.published - t0) / D) * W).toFixed(1)} V ${(HT - ((i + 1) / max) * HT).toFixed(1)}`;
           });
-          path += ` H ${W}`;
+          path += ` H ${((end / D) * W).toFixed(1)}`;
+          const second = in24[1].published - t0;
           return (
             <li key={r.id} className="flex flex-col gap-1 border-b border-line py-2 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
               <Link href={loupe(base, r.id)} className="flex min-w-0 items-baseline gap-2 text-sm text-body [overflow-wrap:anywhere] hover:text-fg">
@@ -219,12 +232,13 @@ export async function LigneCourbeView({ supabase, rows, scope, base }: ViewProps
                 {title(r)}
               </Link>
               <span className="flex shrink-0 items-center gap-2">
-                <svg viewBox={`0 0 ${W} ${HT}`} width={W} height={HT} role="img" aria-label={`${in24.length} rédactions en 24 h`}>
+                <svg viewBox={`0 0 ${W} ${HT}`} width={W} height={HT} aria-hidden="true">
                   <line x1="0" y1={HT - 0.5} x2={W} y2={HT - 0.5} stroke="var(--color-line)" />
                   <path d={path} fill="none" stroke="var(--color-accent)" strokeWidth="1.5" />
                 </svg>
-                <span className="w-24 text-xs tabular-nums text-subtle">
-                  {in24.length} en 24 h{ps.length > in24.length ? `, ${ps.length} en tout` : ""}
+                <span className="w-36 text-xs tabular-nums text-subtle">
+                  {in24.length} en {ongoing ? "cours" : "24 h"}, 2e {after(second)}
+                  {ps.length > in24.length ? `, ${ps.length} en tout` : ""}
                 </span>
               </span>
             </li>
@@ -256,7 +270,7 @@ export async function AccelerationsView({ supabase, rows, dossiers, scope, base 
       cat: r.category,
     };
     for (const p of datedPubs(d.byCluster.get(r.id))) {
-      if (p.published < start) continue;
+      if (p.published < start || p.published > now) continue;
       if (p.published < mid) g.first++;
       else g.second++;
     }
@@ -265,7 +279,9 @@ export async function AccelerationsView({ supabase, rows, dossiers, scope, base 
   const all = [...groups.values()].filter((g) => g.first + g.second >= 4);
   const up = all.filter((g) => g.second > g.first).sort((a, b) => b.second - b.first - (a.second - a.first)).slice(0, 12);
   const down = all.filter((g) => g.second < g.first).sort((a, b) => b.first - b.second - (a.first - a.second)).slice(0, 12);
-  if (!up.length && !down.length) return <Empty>Pas assez de reprises datées {scope} pour mesurer une accélération (4 au moins par affaire).</Empty>;
+  if (!all.length) return <Empty>Pas assez de reprises datées {scope} pour mesurer une accélération (4 au moins par affaire).</Empty>;
+  if (!up.length && !down.length) return <Empty>Les affaires retenues ont autant de reprises dans les deux moitiés de la période.</Empty>;
+  const incomplete = start < COLLECT_START;
   const half = dur((hours * H) / 2);
   const Block = ({ label, list }: { label: string; list: typeof all }) => (
     <section className="flex min-w-0 flex-col gap-2" aria-label={label}>
@@ -292,8 +308,9 @@ export async function AccelerationsView({ supabase, rows, dossiers, scope, base 
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Pour chaque affaire (dossier, ou news seule) {scope}, les reprises datées des rédactions pendant la première moitié de la période ({half}) puis pendant la seconde, la plus récente. Au moins 4 reprises
-        par affaire.
+        Pour chaque affaire (dossier, ou news seule) {scope}, les publications datées des rédactions (une par rédaction et par news) pendant la première moitié de la période ({half}) puis pendant la seconde,
+        la plus récente. Au moins 4 publications par affaire ; classement par écart.
+        {incomplete ? " Attention : la collecte a commencé le 27/11, la première moitié est incomplète et les hausses sont gonflées." : ""}
       </p>
       <div className="grid gap-6 md:grid-cols-2">
         <Block label="Prennent de la vitesse" list={up} />
@@ -306,17 +323,26 @@ export async function AccelerationsView({ supabase, rows, dossiers, scope, base 
 // G3 37. Deux rives : presse française à gauche, presse anglophone à droite, au centre ce qui traverse
 // La langue n'est déclarée que pour les sources étrangères : pour les autres (français ou anglais), on la déduit du titre de chaque article
 const FR_WORDS = new Set(["le", "la", "les", "de", "l", "d", "à", "en", "ou", "il", "elle", "comme", "comment", "quand", "des", "du", "une", "un", "et", "pour", "avec", "dans", "sur", "est", "son", "sa", "ses", "au", "aux", "qui", "que", "pas", "plus", "par", "ce", "cette", "nouvelle", "nouveau"]);
-const EN_WORDS = new Set(["the", "of", "and", "to", "for", "with", "in", "on", "is", "its", "a", "an", "new", "how", "why", "what", "from", "by", "at", "as", "after", "says", "will", "can"]);
+const EN_WORDS = new Set(["the", "of", "and", "to", "for", "with", "in", "on", "is", "its", "an", "new", "how", "why", "what", "from", "by", "at", "as", "after", "says", "will", "can"]);
 function titleLang(t: string): "fr" | "en" | null {
-  const ws = t.toLowerCase().split(/[^a-zàâçéèêëîïôûùüÿœ']+/).filter(Boolean);
-  let fr = /[àâçéèêëîïôûùœ]/.test(t.toLowerCase()) ? 1 : 0;
+  const low = t.toLowerCase().replace(/[’‘]/g, "'");
+  const ws = low.split(/[^a-zàâçéèêëîïôûùüÿœ']+/).filter(Boolean);
+  let fr = 0;
   let en = 0;
   for (const w of ws) {
     if (FR_WORDS.has(w) || /^[ldjnsc]'/.test(w)) fr++;
     if (EN_WORDS.has(w)) en++;
   }
-  return fr > en ? "fr" : en > fr ? "en" : null;
+  // Il faut deux indices d'écart, sauf titre sans aucun mot-outil où un accent français suffit
+  if (fr - en >= 2 || (fr === 1 && en === 0)) return "fr";
+  if (en - fr >= 2 || (en === 1 && fr === 0)) return "en";
+  if (!fr && !en && /[àâçéèêîïôûùœ]/.test(low)) return "fr";
+  return null;
 }
+const normLang = (l: string | null) => {
+  const v = (l ?? "").trim().toLowerCase();
+  return v.startsWith("fr") ? "fr" : v.startsWith("en") ? "en" : null;
+};
 async function langOfSources(supabase: ViewProps["supabase"]) {
   const { data, error } = await fetchPaged<{ id: number; name: string; lang: string | null; kind: string }>((from, to) => supabase.from("sources").select("id, name, lang, kind").order("id").range(from, to));
   return { data, error };
@@ -328,26 +354,30 @@ export async function DeuxRivesView({ supabase, rows, scope, base }: ViewProps) 
   const src = new Map(sources.map((s) => [s.id, s]));
   const sides = new Map<number, { fr: number; en: number }>();
   for (const part of chunks(top.map((r) => r.id))) {
-    const { data, error: e2 } = await fetchPaged<{ cluster_id: number; title: string; mentions: { source_id: number }[] | null }>((from, to) =>
-      supabase.from("articles").select("cluster_id, title, mentions(source_id)").in("cluster_id", part).order("id").range(from, to),
+    const { data, error: e2 } = await fetchPaged<{ id: number; cluster_id: number; title: string; mentions: { source_id: number }[] | null }>((from, to) =>
+      supabase.from("articles").select("id, cluster_id, title, mentions(source_id)").in("cluster_id", part).order("id").range(from, to),
     );
     if (e2) return <Failed />;
-    for (const a of data)
+    // Un article compte une fois, dans la langue de sa première source de presse classable
+    for (const a of data) {
+      let l: "fr" | "en" | null = null;
       for (const m of a.mentions ?? []) {
         const so = src.get(m.source_id);
         if (so?.kind !== "rss") continue;
-        const l = so.lang ?? titleLang(a.title);
-        if (l !== "fr" && l !== "en") continue;
-        const s = sides.get(a.cluster_id) ?? { fr: 0, en: 0 };
-        s[l]++;
-        sides.set(a.cluster_id, s);
+        l = normLang(so.lang) ?? (so.lang ? null : titleLang(a.title));
+        if (l) break;
       }
+      if (!l) continue;
+      const s = sides.get(a.cluster_id) ?? { fr: 0, en: 0 };
+      s[l]++;
+      sides.set(a.cluster_id, s);
+    }
   }
   const pick = (f: (s: { fr: number; en: number }) => boolean) => top.filter((r) => sides.has(r.id) && f(sides.get(r.id)!));
   const fr = pick((s) => s.fr > 0 && s.en === 0);
   const en = pick((s) => s.en > 0 && s.fr === 0);
   const both = pick((s) => s.fr > 0 && s.en > 0);
-  if (!fr.length && !en.length && !both.length) return <Empty>Aucun article de presse en français ou en anglais {scope}.</Empty>;
+  if (!fr.length && !en.length && !both.length) return <Empty>Aucun article de presse classé en français ou en anglais {scope}.</Empty>;
   const Col = ({ label, list, note }: { label: string; list: ViewRow[]; note: (r: ViewRow) => string }) => (
     <section className="flex min-w-0 flex-col gap-2" aria-label={label}>
       <h2 className="m-0 text-xs font-semibold uppercase tracking-wide text-subtle">
@@ -374,11 +404,12 @@ export async function DeuxRivesView({ supabase, rows, scope, base }: ViewProps) 
       <p className="m-0 text-sm text-muted">
         Les news {scope} selon la langue des articles de presse qui les publient : seulement en français, des deux côtés, seulement en anglais. La langue vient de la source quand elle est déclarée, sinon
         des mots du titre de l&apos;article (un titre ambigu n&apos;est pas compté). Les autres langues, X et les discussions ne comptent pas ici.
+        {rows.length > top.length ? ` Calcul sur les ${top.length} news les plus importantes, sur ${rows.length}.` : ""}
       </p>
       <div className="grid gap-6 lg:grid-cols-3">
-        <Col label="Presse française seulement" list={fr} note={(r) => plural(sides.get(r.id)!.fr, "article")} />
-        <Col label="Des deux côtés" list={both} note={(r) => `${sides.get(r.id)!.fr} en français, ${sides.get(r.id)!.en} en anglais`} />
-        <Col label="Presse anglophone seulement" list={en} note={(r) => plural(sides.get(r.id)!.en, "article")} />
+        <Col label="Français seulement" list={fr} note={(r) => plural(sides.get(r.id)!.fr, "article")} />
+        <Col label="Français et anglais" list={both} note={(r) => `${sides.get(r.id)!.fr} en français, ${sides.get(r.id)!.en} en anglais`} />
+        <Col label="Anglais seulement" list={en} note={(r) => plural(sides.get(r.id)!.en, "article")} />
       </div>
     </div>
   );
@@ -386,7 +417,7 @@ export async function DeuxRivesView({ supabase, rows, scope, base }: ViewProps) 
 
 // G3 27. Flux des sources : des rubans relient les familles de sources aux thèmes
 const familyOf = (s: { kind: string; lang: string | null } | undefined, articleTitle: string) =>
-  !s ? null : s.kind === "rss" ? ((s.lang ?? titleLang(articleTitle)) === "fr" ? "Presse française" : !s.lang || s.lang === "en" ? "Presse anglophone" : "Presse d'autres langues") : s.kind === "x" ? "Comptes X" : s.kind.startsWith("hf") ? "Hugging Face" : "Discussions";
+  !s ? null : s.kind === "rss" ? ((normLang(s.lang) ?? (s.lang?.trim() ? null : titleLang(articleTitle))) === "fr" ? "Presse française" : !s.lang?.trim() || normLang(s.lang) === "en" ? "Presse anglophone" : "Presse d'autres langues") : s.kind === "x" ? "Comptes X" : s.kind.startsWith("hf") ? "Hugging Face" : "Discussions";
 const FAMS = ["Presse française", "Presse anglophone", "Presse d'autres langues", "Comptes X", "Discussions", "Hugging Face"];
 export async function FluxSourcesView({ supabase, rows, cats, scope }: ViewProps) {
   const top = [...rows].sort(byImportance).slice(0, 2500);
@@ -410,7 +441,9 @@ export async function FluxSourcesView({ supabase, rows, cats, scope }: ViewProps
   }
   const total = [...flows.values()].reduce((s, n) => s + n, 0);
   if (!total) return <Empty>Aucun article {scope}.</Empty>;
-  const themes = [...cats.map((c) => ({ slug: c.slug, name: c.name })), { slug: "", name: "Sans thème" }];
+  const known = new Set(cats.map((c) => c.slug));
+  const extra = [...new Set(top.map((r) => r.category ?? ""))].filter((c) => c && !known.has(c)).map((c) => ({ slug: c, name: c }));
+  const themes = [...cats.map((c) => ({ slug: c.slug, name: c.name })), ...extra, { slug: "", name: "Sans thème" }];
   const famTot = FAMS.map((f) => ({ f, n: themes.reduce((s, th) => s + (flows.get(`${f}|${th.slug}`) ?? 0), 0) })).filter((x) => x.n);
   const thTot = themes.map((th) => ({ ...th, n: FAMS.reduce((s, f) => s + (flows.get(`${f}|${th.slug}`) ?? 0), 0) })).filter((x) => x.n);
   const W = 640;
@@ -454,15 +487,16 @@ export async function FluxSourcesView({ supabase, rows, cats, scope }: ViewProps
           fill={th.slug ? colorOf(th.slug) : "var(--color-line-strong)"}
           fillOpacity="0.35"
         >
-          <title>{`${f.f} vers ${th.name} : ${n} articles`}</title>
+          <title>{`${f.f} vers ${th.name} : ${n} mentions`}</title>
         </path>,
       );
     }
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        D&apos;où viennent les articles {scope} et vers quels thèmes ils vont : chaque ruban relie une famille de sources à un thème, son épaisseur compte les articles. La presse sans langue déclarée est
+        D&apos;où viennent les mentions {scope} (un article cité par une source) et vers quels thèmes elles vont : chaque ruban relie une famille de sources à un thème, son épaisseur compte les mentions. La presse sans langue déclarée est
         classée française ou anglophone d&apos;après le titre de l&apos;article (anglophone en cas de doute). Le tableau en dessous donne les mêmes nombres.
+        {rows.length > top.length ? ` Calcul sur les ${top.length} news les plus importantes, sur ${rows.length}.` : ""}
       </p>
       <svg viewBox={`0 0 ${W} ${HT}`} role="img" aria-label="Rubans des familles de sources vers les thèmes" className="w-full max-w-3xl">
         {ribbons}
@@ -485,7 +519,7 @@ export async function FluxSourcesView({ supabase, rows, cats, scope }: ViewProps
       </svg>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[36rem] border-collapse text-sm">
-          <caption className="sr-only">Articles par famille de sources et par thème</caption>
+          <caption className="sr-only">Mentions par famille de sources et par thème</caption>
           <thead>
             <tr className="border-b border-line-strong text-left text-xs text-subtle">
               <th scope="col" className="py-2 pr-3 font-normal">
@@ -529,9 +563,11 @@ export async function SemaineSemaineView({ supabase, cats }: ViewProps) {
     const { count: n, error } = await q;
     return error ? null : n ?? 0;
   };
-  const data = await Promise.all(cats.map(async (c) => ({ c, prev: await count(c.slug, w0, w1), cur: await count(c.slug, w1) })));
+  const nowIso = new Date(now).toISOString();
+  const data = await Promise.all(cats.map(async (c) => ({ c, prev: await count(c.slug, w0, w1), cur: await count(c.slug, w1, nowIso) })));
   if (data.some((x) => x.prev == null || x.cur == null)) return <Failed />;
   const partialPrev = COLLECT_START > now - 14 * D;
+  const partialCur = COLLECT_START > now - 7 * D;
   const max = Math.max(1, ...data.flatMap((x) => [x.prev!, x.cur!]));
   const W = 420;
   const HT = 300;
@@ -540,7 +576,11 @@ export async function SemaineSemaineView({ supabase, cats }: ViewProps) {
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
         Le nombre de news notées par thème, des 7 jours d&apos;avant (à gauche) aux 7 derniers jours (à droite). La période et le thème choisis plus haut ne s&apos;appliquent pas ici.
-        {partialPrev ? " Attention : la collecte a commencé le 27/11, la semaine d'avant est incomplète et la pente monte forcément pour l'instant." : ""}
+        {partialCur
+          ? " Attention : la collecte a commencé le 27/11. La semaine d'avant est hors collecte et les 7 derniers jours sont partiels : les pentes ne veulent encore rien dire."
+          : partialPrev
+            ? " Attention : la collecte a commencé le 27/11, la semaine d'avant est incomplète et la pente monte forcément pour l'instant."
+            : ""}
       </p>
       <div className="flex flex-col gap-4 md:flex-row md:items-start">
         <svg viewBox={`0 0 ${W} ${HT}`} role="img" aria-label="Pentes par thème" className="w-full max-w-md">
@@ -624,7 +664,7 @@ export async function MoisPageView({ supabase, base }: ViewProps) {
         <p className="m-0 text-xs uppercase tracking-[0.2em] text-subtle">Sommaire</p>
         <h2 className="m-0 font-serif text-3xl font-bold first-letter:uppercase">{monthName}</h2>
         <p className="m-0 text-sm text-muted">
-          Les 10 affaires du mois les plus reprises (articles cumulés de leurs news), avec leur durée. La période choisie plus haut ne s&apos;applique pas ici.
+          Les 10 affaires du mois les plus reprises (sources cumulées de leurs épisodes parus ce mois-ci), avec l&apos;écart entre leur premier et leur dernier épisode. La période choisie plus haut ne s&apos;applique pas ici.
           {partial ? " La collecte a commencé le 27/11 : ce mois est incomplet." : ""}
         </p>
       </header>
@@ -642,8 +682,8 @@ export async function MoisPageView({ supabase, base }: ViewProps) {
                   <Dot slug={main.category} />
                   {plural(x.list.length, "épisode")}
                 </span>
-                <span>{plural(x.size, "article")}</span>
-                <span>{x.last - x.first < H ? "en quelques minutes" : `sur ${dur(x.last - x.first)}`}</span>
+                <span>{plural(x.size, "source")}</span>
+                {x.list.length > 1 && <span>{x.last - x.first < H ? "en moins d'une heure" : `épisodes étalés sur ${dur(x.last - x.first)}`}</span>}
               </span>
             </li>
           );
@@ -668,6 +708,7 @@ export async function AvantApresView({ supabase, rows, cats, scope, params, base
   const counts = await Promise.all(
     days.map(async (d) => {
       if (d.start > Date.now()) return { ...d, n: null as number | null, future: true };
+      if (d.start + D <= COLLECT_START) return { ...d, n: null as number | null, future: false };
       const { count, error } = await supabase
         .from("clusters")
         .select("id", { count: "exact", head: true })
@@ -699,7 +740,7 @@ export async function AvantApresView({ supabase, rows, cats, scope, params, base
       <ol className="m-0 grid list-none grid-cols-7 items-end gap-1.5 p-0" aria-label="News par jour">
         {counts.map((c) => (
           <li key={c.k} className="flex flex-col items-center gap-1">
-            <span className="text-xs tabular-nums text-subtle">{c.future ? "à venir" : c.start + D < COLLECT_START ? "–" : c.n}</span>
+            <span className="text-xs tabular-nums text-subtle">{c.future ? "à venir" : c.start + D <= COLLECT_START ? "–" : c.start + D > Date.now() ? `${c.n} (en cours)` : c.n}</span>
             <span
               aria-hidden="true"
               className={`w-full rounded-t ${c.k === 0 ? "bg-accent" : "bg-line-strong"}`}
@@ -720,12 +761,13 @@ export async function CeJourLaView({ supabase, rows, scope, params, base }: View
   if (d.error) return <Failed />;
   const days = [...new Set(rows.map((r) => dayOf(t(r))))].sort();
   const asked = params.date && days.includes(params.date) ? params.date : days[Math.max(0, days.length - 2)];
-  const cut = Date.parse(`${asked}T23:59:59+04:00`);
+  const cut = Date.parse(`${asked}T00:00:00+04:00`) + D;
   const known = [...d.rowsById.values()]
-    .filter((r) => t(r) <= cut)
+    .filter((r) => t(r) < cut)
     .map((r) => {
       const ps = d.byCluster.get(r.id) ?? [];
-      return { r, then: ps.filter((p) => p.published <= cut).length, now: ps.length };
+      // Connue ce soir-là : publiée ET déjà entrée dans Pulse avant minuit
+      return { r, then: ps.filter((p) => p.published < cut && p.seen < cut).length, now: ps.length };
     })
     .sort((a, b) => b.then - a.then || byImportance(a.r, b.r))
     .slice(0, 20);
@@ -733,7 +775,7 @@ export async function CeJourLaView({ supabase, rows, scope, params, base }: View
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
         Choisis un jour : la vue montre les news {scope} telles qu&apos;on les connaissait à minuit ce soir-là (heure locale), avec le nombre de rédactions à ce moment, et à côté celui d&apos;aujourd&apos;hui.
-        Tout ce qui est arrivé après est masqué.
+        Une reprise compte si elle était publiée et déjà entrée dans Pulse avant minuit. Les titres et le thème sont ceux d&apos;aujourd&apos;hui.
       </p>
       <nav aria-label="Jour de coupure" className="flex flex-wrap gap-1.5">
         {days.map((day) => (
