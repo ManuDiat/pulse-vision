@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
-import { CLUSTER_SELECT, CardFooter, MetaLine, describe, topicsOf, type Cluster } from "@/components/NewsCard";
-import { getTopics, topicMap, type TopicMap } from "@/lib/topics";
-import { CardText } from "@/components/CardText";
-import { IconEmpty, IconError } from "@/components/Icons";
+import { CLUSTER_SELECT, type Cluster } from "@/components/NewsCard";
+import { getTopics, topicMap } from "@/lib/topics";
+import { IconChevron, IconEmpty, IconError } from "@/components/Icons";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { formatWeek, getTrends } from "@/lib/trends";
 import { getBrief, paragraphs } from "@/lib/briefs";
@@ -13,9 +12,8 @@ import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { BubbleLegend, BubbleMap, colorOf } from "@/components/BubbleMap";
 import { toBubbles } from "@/lib/bubbles";
 import { viewHref } from "@/lib/viewdata";
-import { BriefRow, MagnitudeBadge, TierTitle } from "@/components/Magnitude";
-import { Dismissable } from "@/components/Dismissable";
-import { Suites } from "@/components/Suites";
+import { TierTitle } from "@/components/Magnitude";
+import { BriefList, Card, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
 import { LIGHT_SELECT, buildTiers, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
@@ -35,43 +33,6 @@ const BRIEF_SHOWN = 10;
 const BUBBLES_MAX = { short: 9, week: 12 };
 /** Pépites X : posts X sans article de presse, choisis d'abord selon tes goûts */
 const GEMS_COUNT = 5;
-
-/** Première phrase d'un texte, raccourcie, pour les brèves. */
-function firstSentence(text: string | null, max = 180): string | null {
-  if (!text) return null;
-  const m = text.match(/^.{20,}?[.!?](\s|$)/);
-  const s = (m ? m[0] : text).trim();
-  return s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, "")}…` : s;
-}
-
-/** Une brève : titre, infos, une phrase, puis scores et avis (toujours, pour pouvoir trier sur place). */
-function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolean; category?: string; full?: boolean; topics: TopicMap }) {
-  const d = describe(c);
-  // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
-  if (d.awaitingTranslation) return null;
-  return (
-    <Dismissable clusterId={c.id}>
-    <div data-cid={c.id}>
-    <CardText
-      href={d.href}
-      title={d.title}
-      excerpt={firstSentence(d.excerpt)}
-      titleFr={c.title_fr}
-      summaryFr={firstSentence(c.summary_fr, 220)}
-      originalIsFrench={d.originalIsFrench}
-      translatedFrom={d.foreignLang}
-      why={c.why_fr} longFr={c.long_fr}
-      whyMode={full ? "always" : "fr"}
-      size="sm"
-      as="h3"
-      meta={<MetaLine d={d} category={category} isNew={isNew} topics={topicsOf(c, topics)} />}
-    >
-      <CardFooter c={c} d={d} />
-    </CardText>
-    </div>
-    </Dismissable>
-  );
-}
 
 type Params = { periode?: string | string[]; theme?: string | string[] };
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
@@ -148,8 +109,8 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   const gems = (gemsRes.data ?? []) as unknown as Cluster[];
 
   const isNew = (c: Cluster) => prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit;
+  const ctx: CardCtx = { cats: catName, topics: tMap, isNew };
   const [lead, ...une] = tiers?.une ?? [];
-  const leadInfo = lead ? describe(lead) : null;
   const shownCount = main.rows.length;
   const newCount = prevVisit === null ? null : main.rows.filter((c) => new Date(c.first_at).getTime() > prevVisit).length;
 
@@ -276,112 +237,50 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
           </section>
         )}
 
-        {lead && leadInfo && (
+        {lead && (
           <section id="une" aria-labelledby="h-une" className="flex scroll-mt-24 flex-col gap-4">
             <TierTitle note={`les plus importantes ${scopeLabel}`}>
               <span id="h-une">À la une</span>
             </TierTitle>
-            <Dismissable clusterId={lead.id}>
-            <article id={`n-${lead.id}`} data-cid={lead.id} className="scroll-mt-24 rounded-xl border border-accent/40 bg-card p-6 md:p-8">
-              <div className="mb-2">
-                <MagnitudeBadge m="majeure" />
-              </div>
-              <CardText
-                href={leadInfo.href}
-                title={leadInfo.title}
-                excerpt={leadInfo.excerpt}
-                titleFr={lead.title_fr}
-                summaryFr={lead.summary_fr}
-                originalIsFrench={leadInfo.originalIsFrench}
-                translatedFrom={leadInfo.foreignLang}
-                why={lead.why_fr} longFr={lead.long_fr}
-                whyMode="always"
-                size="lg"
-                as="h3"
-                meta={<MetaLine d={leadInfo} category={lead.category ? catName.get(lead.category) : null} isNew={isNew(lead)} topics={topicsOf(lead, tMap)} />}
-              >
-                <CardFooter c={lead} d={leadInfo} />
-                <Suites items={tiers?.suites.get(lead.id)} />
-              </CardText>
-            </article>
-            </Dismissable>
-            {une.length > 0 && (
-              <div className="flex flex-col divide-y divide-line">
-                {une.map((c) => (
-                  <div key={c.id} id={`n-${c.id}`} className="scroll-mt-24 py-5">
-                    <div className="mb-1.5">
-                      <MagnitudeBadge m="majeure" />
-                    </div>
-                    <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} full />
-                    <Suites items={tiers?.suites.get(c.id)} />
-                  </div>
-                ))}
-              </div>
-            )}
+            <div className="flex flex-col">
+              <UneCard c={lead} ctx={ctx} suites={tiers?.suites.get(lead.id)} lead />
+              {une.map((c) => (
+                <UneCard key={c.id} c={c} ctx={ctx} suites={tiers?.suites.get(c.id)} />
+              ))}
+            </div>
           </section>
         )}
 
         {tiers && tiers.pourToi.length > 0 && (
           <section id="pour-toi" aria-label="Pour toi" className="flex scroll-mt-24 flex-col">
             <TierTitle note="dans tes goûts, tes « Intéressant » ou tes suivis">Pour toi</TierTitle>
-            <div className="flex flex-col divide-y divide-line">
-              {tiers.pourToi.map((c) => (
-                <div key={c.id} id={`n-${c.id}`} className="scroll-mt-24 py-5">
-                  <div className="mb-1.5">
-                    <MagnitudeBadge m={tiers.mag.get(c.id) ?? "mineure"} />
-                  </div>
-                  <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
-                  <Suites items={tiers.suites.get(c.id)} />
-                </div>
-              ))}
-            </div>
+            {tiers.pourToi.map((c) => (
+              <TierCard key={c.id} c={c} ctx={ctx} m={tiers.mag.get(c.id) ?? "mineure"} suites={tiers.suites.get(c.id)} />
+            ))}
           </section>
         )}
 
         {tiers && tiers.notables.length > 0 && (
           <section id="notables" aria-label="Notables" className="flex scroll-mt-24 flex-col">
             <TierTitle>Notables</TierTitle>
-            <div className="flex flex-col divide-y divide-line">
-              {tiers.notables.map((c) => (
-                <div key={c.id} id={`n-${c.id}`} className="scroll-mt-24 py-5">
-                  <div className="mb-1.5">
-                    <MagnitudeBadge m={tiers.mag.get(c.id) ?? "notable"} />
-                  </div>
-                  <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
-                  <Suites items={tiers.suites.get(c.id)} />
-                </div>
-              ))}
-            </div>
+            {tiers.notables.map((c) => (
+              <TierCard key={c.id} c={c} ctx={ctx} suites={tiers.suites.get(c.id)} />
+            ))}
           </section>
         )}
 
         {tiers && tiers.brief.length > 0 && (
           <section id="bref" aria-label="En bref" className="flex scroll-mt-24 flex-col">
             <TierTitle note={`${tiers.briefTotal} autres news, les plus récentes d'abord ; clique pour déplier`}>En bref</TierTitle>
-            <div className="flex flex-col">
-              {tiers.brief.slice(0, BRIEF_SHOWN).map((c) => (
-                <div key={c.id} id={`n-${c.id}`} className="scroll-mt-24">
-                  <BriefRow c={c}>
-                    <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
-                  </BriefRow>
-                </div>
-              ))}
-            </div>
+            <BriefList items={tiers.brief.slice(0, BRIEF_SHOWN)} ctx={ctx} />
             {tiers.brief.length > BRIEF_SHOWN && (
-              <details className="group">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm text-accent [&::-webkit-details-marker]:hidden">
+              <details className="group mt-2">
+                <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm text-accent-fg hover:text-accent [&::-webkit-details-marker]:hidden">
+                  <IconChevron size={15} className="transition group-open:rotate-180" />
                   <span className="group-open:hidden">Voir les {tiers.brief.length - BRIEF_SHOWN} suivantes</span>
-                  <span className="hidden group-open:inline">Masquer</span>
+                  <span className="hidden group-open:inline">Replier</span>
                 </summary>
-                <div className="flex flex-col">
-                  {tiers.brief.slice(BRIEF_SHOWN).map((c) => (
-                    <div key={c.id} id={`n-${c.id}`} className="scroll-mt-24">
-                      <BriefRow c={c}>
-                        <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
-                      </BriefRow>
-                    </div>
-                  ))}
-                </div>
+                <BriefList items={tiers.brief.slice(BRIEF_SHOWN)} ctx={ctx} className="mt-2" />
               </details>
             )}
             {tiers.briefTotal > tiers.brief.length && (
@@ -401,11 +300,9 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
               </Link>
             </div>
             <p className="m-0 text-sm text-muted">Posts X sans article de presse : tips et infos de première main, choisis selon tes goûts.</p>
-            <div className="flex flex-col divide-y divide-line">
+            <div>
               {gems.map((c) => (
-                <div key={c.id} className="py-5">
-                  <Brief topics={tMap} c={c} isNew={isNew(c)} category={c.category ? catName.get(c.category) : undefined} />
-                </div>
+                <Card key={c.id} c={c} ctx={ctx} />
               ))}
             </div>
           </section>
