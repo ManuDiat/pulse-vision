@@ -5,11 +5,12 @@
 //   npm run dossiers -- apply [ai-dossiers-results.json] [ai-dossiers.json]      envoie les dossiers de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 
 type Pending = { items: { id: number }[]; dossiers: { id: number }[]; earlier: { id: number }[] };
 
-async function prepare(out: string, token: string) {
+export async function prepare(out: string, token: string) {
   const data = must(await publicDb().rpc("dossier_pending", { p_token: token, p_limit: 150 }), "lecture des news à examiner") as Pending;
   writeFileSync(
     out,
@@ -28,13 +29,13 @@ async function prepare(out: string, token: string) {
   console.log(`${data.items.length} news à examiner, ${data.dossiers.length} dossiers actifs, ${data.earlier.length} news antérieures → ${out}`);
 }
 
-async function apply(resultsFile: string, pendingFile: string, token: string) {
+export async function apply(resultsFile: string, pendingFile: string, token: string) {
   const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as Pending;
   const items = new Set(pending.items.map((i) => i.id));
   const linkable = new Set([...items, ...pending.earlier.map((i) => i.id)]);
   const dossiers = new Set(pending.dossiers.map((d) => d.id));
   const raw = JSON.parse(readFileSync(resultsFile, "utf8")) as unknown;
-  if (!Array.isArray(raw)) throw new Error(`${resultsFile} doit contenir un tableau JSON (éventuellement vide).`);
+  if (!Array.isArray(raw)) throw new InputError(`${resultsFile} doit contenir un tableau JSON (éventuellement vide).`);
   const errors: string[] = [];
   const used = new Set<number>();
   const groups = raw.map((r, i) => {
@@ -55,7 +56,7 @@ async function apply(resultsFile: string, pendingFile: string, token: string) {
     if (!ids.some((id) => items.has(id as number))) errors.push(`groupe ${i} : doit contenir au moins une news de items`);
     return existing ? { dossier_id: o.dossier_id, ids } : { dossier_id: null, title_fr: title, ids };
   });
-  if (errors.length) throw new Error("Dossiers refusés :\n" + errors.join("\n"));
+  if (errors.length) throw new InputError("Dossiers refusés :\n" + errors.join("\n"));
   const res = must(
     await publicDb().rpc("dossier_apply", { p_token: token, p_examined: [...items], p_groups: groups }),
     "enregistrement des dossiers",
@@ -74,7 +75,7 @@ async function main() {
   throw new Error("Usage : npm run dossiers -- prepare|apply …");
 }
 
-main().catch((e) => {
+if (isMain(import.meta.url)) main().catch((e) => {
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });

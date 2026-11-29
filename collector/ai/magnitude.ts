@@ -7,11 +7,12 @@
 //   npm run magnitude -- apply [ai-magnitude-results.json] [ai-magnitude.json]   envoie les notes de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 
 type Item = { id: number; title_fr: string; summary_fr: string | null; why_fr: string | null; kind: string | null; category: string | null; editors: number; sources: string[] | null };
 
-async function prepare(out: string, limit: number, token: string) {
+export async function prepare(out: string, limit: number, token: string) {
   const items = must(await publicDb().rpc("magnitude_pending", { p_token: token, p_limit: limit }), "lecture des news à évaluer") as Item[];
   writeFileSync(
     out,
@@ -29,11 +30,11 @@ async function prepare(out: string, limit: number, token: string) {
   console.log(`${items.length} news à évaluer → ${out}`);
 }
 
-async function apply(resultsFile: string, pendingFile: string, token: string) {
+export async function apply(resultsFile: string, pendingFile: string, token: string) {
   const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as { items: { id: number }[] };
   const allowed = new Set(pending.items.map((i) => i.id));
   const raw = JSON.parse(readFileSync(resultsFile, "utf8")) as unknown;
-  if (!Array.isArray(raw)) throw new Error(`${resultsFile} doit contenir un tableau JSON.`);
+  if (!Array.isArray(raw)) throw new InputError(`${resultsFile} doit contenir un tableau JSON.`);
   const errors: string[] = [];
   const seen = new Set<number>();
   const note = (v: unknown) => v === 0 || v === 1 || v === 2;
@@ -46,7 +47,7 @@ async function apply(resultsFile: string, pendingFile: string, token: string) {
     if (!note(o.consequence)) errors.push(`entrée ${i} : consequence doit valoir 0, 1 ou 2`);
     return { id: o.id, scope: o.scope, consequence: o.consequence };
   });
-  if (errors.length) throw new Error("Notes refusées :\n" + errors.join("\n"));
+  if (errors.length) throw new InputError("Notes refusées :\n" + errors.join("\n"));
   const res = must(await publicDb().rpc("magnitude_apply", { p_token: token, p_results: results }), "enregistrement de l'ampleur") as {
     saved: number;
     rejected: { item: unknown; error: string }[];
@@ -65,7 +66,7 @@ async function main() {
   throw new Error("Usage : npm run magnitude -- prepare|apply …");
 }
 
-main().catch((e) => {
+if (isMain(import.meta.url)) main().catch((e) => {
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });

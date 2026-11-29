@@ -7,6 +7,7 @@
 //   npm run analysis -- apply [ai-analysis-results.json] [ai-analysis.json]      envoie les analyses de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import { arr, date, isNull, items, jsonbBytes, obj, objKeys, oneOf, str, withTimeout } from "./fields";
 
@@ -18,7 +19,7 @@ const MAX_ITEMS = 60;
 const RELATIONS = ["reponse", "suite", "decision", "contredit", "precise"];
 const TIMEOUT = 30_000;
 
-async function prepare(out: string, token: string) {
+export async function prepare(out: string, token: string) {
   const dossiers = must(
     await withTimeout(publicDb().rpc("dossier_analysis_pending", { p_token: token, p_limit: 40 }), TIMEOUT, "lecture des dossiers à analyser"),
     "lecture des dossiers à analyser",
@@ -95,11 +96,11 @@ function check(o: Record<string, unknown>, order: number[]): string[] {
   return e;
 }
 
-async function apply(resultsFile: string, pendingFile: string, token: string) {
+export async function apply(resultsFile: string, pendingFile: string, token: string) {
   const dossiers = readPending(pendingFile);
   const byId = new Map(dossiers.map((d) => [d.dossier_id, d]));
   const raw = JSON.parse(readFileSync(resultsFile, "utf8")) as unknown;
-  if (!Array.isArray(raw)) throw new Error(`${resultsFile} doit contenir UN tableau JSON (un objet par dossier).`);
+  if (!Array.isArray(raw)) throw new InputError(`${resultsFile} doit contenir UN tableau JSON (un objet par dossier).`);
   const errors: string[] = [];
   const seen = new Set<number>();
   const valid: { dossier_id: number; version: string; analysis: Record<string, unknown> }[] = [];
@@ -117,7 +118,6 @@ async function apply(resultsFile: string, pendingFile: string, token: string) {
   });
   const omitted = dossiers.filter((d) => !seen.has(d.dossier_id)).map((d) => d.dossier_id);
   if (omitted.length) console.warn(`Dossiers sans analyse (ils reviendront) : ${omitted.join(", ")}`);
-  if (errors.length) console.error("Analyses refusées par le script (à corriger puis renvoyer) :\n" + errors.join("\n"));
 
   let saved = 0;
   for (let k = 0; k < valid.length; k += MAX_ITEMS) {
@@ -134,7 +134,8 @@ async function apply(resultsFile: string, pendingFile: string, token: string) {
   }
   console.log(`${saved} dossiers analysés sur ${dossiers.length}.`);
   if (valid.length && !saved) throw new Error("Aucune analyse enregistrée alors que des analyses valides ont été envoyées.");
-  if (errors.length) process.exitCode = 2;
+  // Les analyses valides sont déjà enregistrées ; les autres sont à corriger puis renvoyer
+  if (errors.length) throw new InputError(`Analyses refusées par le script (${saved} autres enregistrées) :\n` + errors.join("\n"));
   return saved;
 }
 
@@ -150,7 +151,7 @@ async function main() {
   throw new Error("Usage : npm run analysis -- prepare|apply …");
 }
 
-main().catch((e) => {
+if (isMain(import.meta.url)) main().catch((e) => {
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });

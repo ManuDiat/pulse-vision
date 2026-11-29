@@ -8,10 +8,11 @@
 //   npm run regroup -- apply [ai-regroup-results.json] [ai-regroup.json]  envoie les décisions de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import { pairsToCheck, type RegroupRow } from "./regroup-match";
 
-async function prepare(out: string, token: string) {
+export async function prepare(out: string, token: string) {
   const data = must(await publicDb().rpc("regroup_recent", { p_token: token }), "lecture des news notées") as { as_of: string; news: RegroupRow[] };
   const { items, deferred } = pairsToCheck(data.news);
   const cands: Record<string, number[]> = {};
@@ -39,11 +40,11 @@ async function prepare(out: string, token: string) {
   );
 }
 
-async function apply(resultsFile: string, pendingFile: string, token: string) {
+export async function apply(resultsFile: string, pendingFile: string, token: string) {
   const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as { items: { id: number; candidates: { id: number }[] }[] };
   const allowed = new Map(pending.items.map((i) => [i.id, new Set(i.candidates.map((c) => c.id))]));
   const raw = JSON.parse(readFileSync(resultsFile, "utf8")) as unknown;
-  if (!Array.isArray(raw)) throw new Error(`${resultsFile} doit contenir un tableau JSON.`);
+  if (!Array.isArray(raw)) throw new InputError(`${resultsFile} doit contenir un tableau JSON.`);
   const errors: string[] = [];
   const pairs: Record<string, number | null> = {};
   raw.forEach((r, i) => {
@@ -56,7 +57,7 @@ async function apply(resultsFile: string, pendingFile: string, token: string) {
     pairs[String(o.id)] = same as number | null;
   });
   for (const id of allowed.keys()) if (!(String(id) in pairs)) errors.push(`news ${id} : décision manquante`);
-  if (errors.length) throw new Error("Décisions refusées :\n" + errors.join("\n"));
+  if (errors.length) throw new InputError("Décisions refusées :\n" + errors.join("\n"));
   const res = must(await publicDb().rpc("regroup_apply", { p_token: token, p_pairs: pairs }), "enregistrement des regroupements") as {
     merged: number;
     none: number;
@@ -76,7 +77,7 @@ async function main() {
   throw new Error("Usage : npm run regroup -- prepare|apply …");
 }
 
-main().catch((e) => {
+if (isMain(import.meta.url)) main().catch((e) => {
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });
