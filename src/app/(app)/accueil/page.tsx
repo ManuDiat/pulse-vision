@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
-import { CardFooter, MetaLine, describe, topicsOf, type Cluster } from "@/components/NewsCard";
+import { NewsCard, describe, type Cluster } from "@/components/NewsCard";
 import { getTopics, topicMap, type TopicMap } from "@/lib/topics";
-import { CardText } from "@/components/CardText";
 import { IconChevron, IconEmpty, IconError } from "@/components/Icons";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
@@ -66,30 +65,6 @@ function newSources(c: Cluster, since: number): string[] {
   return [...after].filter((n) => !before.has(n));
 }
 
-/** La carte complète, dépliée sous une ligne */
-function FullCard({ c, category, topics }: { c: Cluster; category?: string; topics: TopicMap }) {
-  const d = describe(c);
-  return (
-    <CardText
-      href={d.href}
-      title={d.title}
-      excerpt={firstSentence(d.excerpt, 180)}
-      titleFr={c.title_fr}
-      summaryFr={c.summary_fr}
-      originalIsFrench={d.originalIsFrench}
-      translatedFrom={d.foreignLang}
-      why={c.why_fr}
-      longFr={c.long_fr}
-      whyMode="fr"
-      size="sm"
-      as="h3"
-      meta={<MetaLine d={d} category={category} topics={topicsOf(c, topics)} />}
-    >
-      <CardFooter c={c} d={d} />
-    </CardText>
-  );
-}
-
 type Item = { c: Cluster; kind: "nouveau" | "bouge"; note: string };
 
 /** Une ligne de « À lire d'abord » : étiquette, titre, ce qui est neuf ; un clic déplie la carte */
@@ -115,8 +90,8 @@ function FirstRow({ item, category, topics }: { item: Item; category?: string; t
           </span>
           <IconChevron size={16} className="mt-1.5 shrink-0 text-subtle transition group-open/first:rotate-180 motion-reduce:transition-none" />
         </summary>
-        <div className="pb-4 pl-0 sm:pl-[92px]">
-          <FullCard c={c} category={category} topics={topics} />
+        <div className="pb-4 pl-0 sm:pl-[92px] [&>article]:border-b-0">
+          <NewsCard c={c} categoryName={category} topics={topics} />
         </div>
       </details>
     </Dismissable>
