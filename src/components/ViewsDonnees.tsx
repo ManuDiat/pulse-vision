@@ -207,14 +207,17 @@ function editorsOf(items: PressItem[]): PressItem[] {
 }
 
 // 1. Pays des rédactions : la répartition des articles de la période par pays de la rédaction
-export async function PaysView({ supabase, rows, scope }: ViewProps) {
+export async function PaysView({ supabase, rows, scope, base }: ViewProps) {
   const d = await pressData(supabase, rows);
+  const since = Date.parse(sinceOf(base));
   if (d.error) return <Failed />;
   type C = { code: string | null; articles: number; news: Set<number>; editors: Map<string, { name: string; n: number }>; estimated: number };
   const by = new Map<string, C>();
   let total = 0;
   for (const items of d.press.values()) {
     for (const it of items) {
+      // Seulement les articles publiés dans la période (une news de la période peut avoir des articles plus anciens)
+      if (it.at < since) continue;
       const pl = placeOf(d.pubs, it.key);
       const k = pl.country ?? "?";
       const c = by.get(k) ?? { code: pl.country, articles: 0, news: new Set(), editors: new Map(), estimated: 0 };
@@ -228,7 +231,13 @@ export async function PaysView({ supabase, rows, scope }: ViewProps) {
       total++;
     }
   }
-  if (!total) return <Empty>Aucun article de presse {scope}.</Empty>;
+  if (!total)
+    return (
+      <div className="flex flex-col gap-3">
+        <Empty>Aucun article de presse {scope}.</Empty>
+        <ReadNote d={d} rows={rows} />
+      </div>
+    );
   const list = [...by.values()].sort((a, b) => b.articles - a.articles);
   const max = list[0].articles;
   return (
@@ -242,7 +251,7 @@ export async function PaysView({ supabase, rows, scope }: ViewProps) {
             <div className="flex items-baseline justify-between gap-3 text-sm">
               <span className="font-semibold text-fg">
                 {countryName(c.code)}
-                {c.estimated === c.articles && c.code ? <span className="font-normal text-subtle"> (estimé)</span> : null}
+                {c.estimated && c.code ? <span className="font-normal text-subtle"> ({c.estimated === c.articles ? "estimé" : `dont ${c.estimated} estimé${c.estimated > 1 ? "s" : ""}`})</span> : null}
               </span>
               <span className="tabular-nums text-muted">
                 {plural(c.articles, "article")} · {pct(c.articles, total)} · {plural(c.news.size, "news")}
@@ -275,13 +284,20 @@ export async function ProvenanceView({ supabase, rows, scope, params, base }: Vi
     .map(([id, items]) => ({ r: d.rowsById.get(id), eds: editorsOf(items) }))
     .filter((x): x is { r: ViewRow; eds: PressItem[] } => !!x.r && x.eds.length >= 2)
     .sort((a, b) => byImportance(a.r, b.r));
-  if (!stories.length) return <Empty>Aucune news reprise par au moins deux rédactions {scope}.</Empty>;
+  if (!stories.length)
+    return (
+      <div className="flex flex-col gap-3">
+        <Empty>Aucune news reprise par au moins deux rédactions {scope}.</Empty>
+        <ReadNote d={d} rows={rows} />
+      </div>
+    );
   const countries = (eds: PressItem[]) => {
     const m = new Map<string, { code: string | null; names: string[] }>();
     for (const e of eds) {
-      const c = placeOf(d.pubs, e.key).country;
+      const pl = placeOf(d.pubs, e.key);
+      const c = pl.country;
       const g = m.get(c ?? "?") ?? { code: c, names: [] };
-      g.names.push(e.name);
+      g.names.push(pl.estimated && c ? `${e.name} (pays estimé)` : e.name);
       m.set(c ?? "?", g);
     }
     return [...m.values()].sort((a, b) => b.names.length - a.names.length);
@@ -364,13 +380,17 @@ export async function ProprietairesView({ supabase, rows, scope, base }: ViewPro
     .filter((x): x is { r: ViewRow; eds: PressItem[]; groups: Map<string, string[]> } => !!x.r && x.groups.size < x.eds.length)
     .sort((a, b) => b.eds.length - b.groups.size - (a.eds.length - a.groups.size) || byImportance(a.r, b.r));
   // Groupes présents sur la période, avec leurs titres
-  const owners = new Map<string, Set<string>>();
+  // Une rédaction par clé (un même média peut arriver sous deux noms)
+  const owners = new Map<string, Map<string, string>>();
   for (const items of d.press.values())
     for (const it of items) {
       const o = placeOf(d.pubs, it.key).owner;
-      if (o) owners.set(o, (owners.get(o) ?? new Set()).add(it.name));
+      if (!o) continue;
+      const m = owners.get(o) ?? new Map<string, string>();
+      if (!m.has(it.key)) m.set(it.key, it.name);
+      owners.set(o, m);
     }
-  const multi = [...owners.entries()].filter(([, s]) => s.size >= 2).sort((a, b) => b[1].size - a[1].size);
+  const multi = [...owners.entries()].map(([o, m]) => [o, new Set(m.values())] as const).filter(([, s]) => s.size >= 2).sort((a, b) => b[1].size - a[1].size);
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
@@ -387,7 +407,12 @@ export async function ProprietairesView({ supabase, rows, scope, base }: ViewPro
                 {title(r)}
               </Link>
               <p className="m-0 mt-1 text-xs text-subtle">
-                {plural(eds.length, "rédaction")}, {plural(groups.size, "propriétaire")} différent{groups.size > 1 ? "s" : ""}
+                {plural(eds.length, "rédaction")} :{" "}
+                {(() => {
+                  const known = [...groups.keys()].filter((k) => !k.startsWith("—")).length;
+                  const unknown = groups.size - known;
+                  return `${plural(known, "groupe")} identifié${known > 1 ? "s" : ""}${unknown ? `, ${unknown} au propriétaire inconnu` : ""}`;
+                })()}
               </p>
               <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0 text-sm">
                 {[...groups.entries()]
@@ -436,7 +461,7 @@ export async function FuitesView({ supabase, rows, scope, base }: ViewProps) {
     if (!offs.length) continue;
     withOfficial++;
     const official = offs[0];
-    const before = editorsOf(press.filter((p) => !p.official && p.dated && p.at < official.at - 5 * 60_000));
+    const before = editorsOf(press.filter((p) => !p.official && p.dated && p.at <= official.at - 5 * 60_000));
     if (before.length) out.push({ r, official, first: before[0], before });
   }
   out.sort((a, b) => b.official.at - b.first.at - (a.official.at - a.first.at));
@@ -465,7 +490,7 @@ export async function FuitesView({ supabase, rows, scope, base }: ViewProps) {
           ))}
         </ul>
       ) : (
-        <Empty>Aucune fuite repérée {scope} : la presse a suivi les annonces officielles.</Empty>
+        <Empty>Aucune publication de presse au moins 5 minutes avant une annonce officielle repérée {scope}.</Empty>
       )}
       <Note>Heure de publication déclarée par chaque flux, heure exacte des posts X. Les sources officielles se cochent dans Réglages.</Note>
       <ReadNote d={d} rows={rows} />
@@ -556,7 +581,7 @@ export async function PiecesView({ supabase, rows, scope }: ViewProps) {
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
-        Part des articles de chaque rédaction {scope} qui citent un document d&apos;origine : papier, dépôt, texte officiel, blog du labo. Rédactions avec au moins 3 articles lus en entier.
+        Part des articles de chaque rédaction {scope} qui ont un lien vers un site de référence : papier (arXiv, revues), dépôt de code ou de modèle, site officiel (institution, labo, entreprise suivie comme source officielle). Rédactions avec au moins 3 articles lus en entier.
       </p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {list.slice(0, 60).map((e) => (
@@ -568,7 +593,7 @@ export async function PiecesView({ supabase, rows, scope }: ViewProps) {
               </span>
             </div>
             <div className="h-2 rounded-full bg-line" aria-hidden="true">
-              <div className="h-2 rounded-full bg-accent" style={{ width: `${Math.max(1, (100 * e.withPrimary) / e.measured)}%` }} />
+              <div className="h-2 rounded-full bg-accent" style={{ width: `${(100 * e.withPrimary) / e.measured}%` }} />
             </div>
             {e.hosts.size > 0 && (
               <span className="text-xs text-subtle">
@@ -655,7 +680,8 @@ export async function RecruterView({ supabase, rows, dossiers, scope }: ViewProp
 
 // 8. Trous de collecte : pour chaque flux, ce qu'il a publié face à ce qui est entré dans Pulse
 export async function TrousView({ supabase }: ViewProps) {
-  const since = new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 10);
+  // 7 jours UTC, aujourd'hui compris
+  const since = new Date(Date.now() - 6 * 86400_000).toISOString().slice(0, 10);
   type Day = { source_id: number; day: string; passes: number; not_modified: number; errors: number; raw: number; too_old: number; over_max: number; ai_filtered: number; known: number; added: number; gap_passes: number; max_gap_min: number };
   const [{ data, error }, srcs] = await Promise.all([
     fetchPaged<Day>((from, to) => supabase.from("source_days").select("*").gte("day", since).order("source_id").order("day").range(from, to), 12000),
@@ -681,7 +707,7 @@ export async function TrousView({ supabase }: ViewProps) {
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
-        Sur les 7 derniers jours, {plural(suspects.length, "flux")} sur {list.length} ont pu laisser filer des articles : soit l&apos;article le plus ancien du flux était plus récent que le passage précédent (trou), soit la
+        Sur les 7 derniers jours (aujourd&apos;hui compris), {plural(suspects.length, "flux")} sur {list.length} ont pu laisser filer des articles : soit l&apos;article le plus ancien du flux était plus récent que le passage précédent (trou), soit la
         limite d&apos;articles par passage a coupé.
       </p>
       <div className="overflow-x-auto">
@@ -729,8 +755,16 @@ const FIRST_RANK_WINDOW = 3 * H;
 
 // 9. Score à parution : le rang actuel à côté du rang à la première apparition
 export async function ParutionView({ supabase, rows, scope, base }: ViewProps) {
-  const sorted = [...rows].sort(byPriority);
-  const nowRank = new Map(sorted.map((r, i) => [r.id, i + 1]));
+  // Rang actuel = dernière photo du classement (même base que le rang à parution : top 50 des 24 h)
+  const { data: lastShot, error: e0 } = await supabase.from("rank_snapshots").select("at").order("at", { ascending: false }).limit(1);
+  if (e0) return <Failed />;
+  const lastAt = (lastShot as { at: string }[] | null)?.[0]?.at;
+  const nowRank = new Map<number, number>();
+  if (lastAt) {
+    const { data: snap, error: e1 } = await supabase.from("rank_snapshots").select("cluster_id, rank").eq("at", lastAt);
+    if (e1) return <Failed />;
+    for (const x of (snap ?? []) as { cluster_id: number; rank: number }[]) nowRank.set(x.cluster_id, x.rank);
+  }
   const first = new Map<number, { rank: number; total: number; at: string }>();
   for (const part of chunks(rows.map((r) => r.id))) {
     const { data, error } = await supabase.from("cluster_first_rank").select("cluster_id, rank, total, at").in("cluster_id", part);
@@ -738,11 +772,17 @@ export async function ParutionView({ supabase, rows, scope, base }: ViewProps) {
     for (const f of (data ?? []) as { cluster_id: number; rank: number; total: number; at: string }[]) first.set(f.cluster_id, f);
   }
   const list = rows
-    .map((r) => ({ r, f: first.get(r.id), now: nowRank.get(r.id)! }))
-    .filter((x): x is { r: ViewRow; f: { rank: number; total: number; at: string }; now: number } => !!x.f && Date.parse(x.f.at) - Date.parse(x.r.first_at) <= FIRST_RANK_WINDOW);
+    .map((r) => ({ r, f: first.get(r.id), now: nowRank.get(r.id) ?? null }))
+    .filter((x): x is { r: ViewRow; f: { rank: number; total: number; at: string }; now: number | null } => {
+      if (!x.f) return false;
+      const delay = Date.parse(x.f.at) - Date.parse(x.r.first_at);
+      return delay >= 0 && delay <= FIRST_RANK_WINDOW;
+    });
   if (!list.length) return <Empty>Aucune news {scope} n&apos;a encore son rang à parution. {SINCE_NOTE}</Empty>;
-  const climbers = [...list].filter((x) => x.f.rank - x.now > 0).sort((a, b) => b.f.rank - b.now - (a.f.rank - a.now));
-  const fallers = [...list].filter((x) => x.now - x.f.rank > 0).sort((a, b) => b.now - b.f.rank - (a.now - a.f.rank));
+  // Hors top 50 maintenant : compté comme 51e pour mesurer la chute
+  const nowOf = (x: (typeof list)[number]) => x.now ?? 51;
+  const climbers = list.filter((x) => x.now != null && x.f.rank - x.now > 0).sort((a, b) => b.f.rank - nowOf(b) - (a.f.rank - nowOf(a)));
+  const fallers = list.filter((x) => nowOf(x) - x.f.rank > 0).sort((a, b) => nowOf(b) - b.f.rank - (nowOf(a) - a.f.rank));
   const Block = ({ label, items, up }: { label: string; items: typeof list; up: boolean }) => (
     <section className="flex flex-col gap-2">
       <h2 className="m-0 font-sans text-base font-semibold">{label}</h2>
@@ -753,7 +793,7 @@ export async function ParutionView({ supabase, rows, scope, base }: ViewProps) {
               key={x.r.id}
               r={x.r}
               base={base}
-              note={`${x.f.rank}e sur ${x.f.total} à parution → ${x.now}e sur ${rows.length} (${up ? "+" : "−"}${Math.abs(x.f.rank - x.now)})`}
+              note={x.now == null ? `${x.f.rank}e sur ${x.f.total} à parution → hors top 50 maintenant` : `${x.f.rank}e sur ${x.f.total} à parution → ${x.now}e maintenant (${up ? "+" : "−"}${Math.abs(x.f.rank - x.now)})`}
             />
           ))}
         </ul>
@@ -765,7 +805,7 @@ export async function ParutionView({ supabase, rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        {plural(list.length, "news")} {scope} ont un rang à parution (mesuré dans les 3 h après leur apparition, parmi les news des 24 h). Le rang actuel est celui de la période affichée.
+        {plural(list.length, "news")} {scope} ont un rang à parution (mesuré dans les 3 h après leur apparition, parmi les news des 24 h). Le rang actuel vient de la dernière photo du classement, sur la même base (top 50 des 24 h).
       </p>
       <Block label="Montées après coup" items={climbers} up />
       <Block label="Parties fort, retombées" items={fallers} up={false} />
@@ -795,8 +835,8 @@ export async function StabiliteView({ supabase, base }: ViewProps) {
     const inTop = (m: Map<number, number>) => new Set([...m].filter(([, r]) => r <= TOP).map(([id]) => id));
     const a = inTop(prev);
     const b = inTop(cur);
-    const moves = [...b].filter((id) => a.has(id)).map((id) => Math.abs(cur.get(id)! - prev.get(id)!));
-    return { t, entered: [...b].filter((id) => !a.has(id)).length, moved: moves.filter((x) => x > 0).length, avg: moves.length ? moves.reduce((s, x) => s + x, 0) / moves.length : 0 };
+    const moves = [...b].filter((id) => a.has(id)).map((id) => Math.abs(cur.get(id)! - prev.get(id)!)).filter((x) => x > 0);
+    return { t, entered: [...b].filter((id) => !a.has(id)).length, moved: moves.length, avg: moves.length ? moves.reduce((s, x) => s + x, 0) / moves.length : 0 };
   });
   const last = shots[shots.length - 1][1];
   const topIds = [...last].filter(([, r]) => r <= TOP).sort((a, b) => a[1] - b[1]).map(([id]) => id);
@@ -852,19 +892,24 @@ export async function StabiliteView({ supabase, base }: ViewProps) {
 export async function RectificationsView({ supabase, rows, scope, base }: ViewProps) {
   const since = sinceOf(base);
   const { data, error } = await fetchPaged<{ id: number; cluster_id: number; article_id: number | null; field: string; old_value: string; new_value: string; at: string }>((from, to) =>
-    supabase.from("revisions").select("id, cluster_id, article_id, field, old_value, new_value, at").gte("at", since).order("at", { ascending: false }).range(from, to),
+    supabase.from("revisions").select("id, cluster_id, article_id, field, old_value, new_value, at").gte("at", since).order("at", { ascending: false }).order("id", { ascending: false }).range(from, to),
   );
   if (error) return <Failed />;
   const inRows = new Map(rows.map((r) => [r.id, r]));
   const by = new Map<number, typeof data>();
-  for (const r of data) if (inRows.has(r.cluster_id)) by.set(r.cluster_id, [...(by.get(r.cluster_id) ?? []), r]);
+  for (const r of data) {
+    if (!inRows.has(r.cluster_id)) continue;
+    const l = by.get(r.cluster_id);
+    if (l) l.push(r);
+    else by.set(r.cluster_id, [r]);
+  }
   if (!by.size) return <Empty>Aucune rectification {scope}. {SINCE_NOTE}</Empty>;
   const LABEL: Record<string, string> = { article_title: "Titre corrigé par la rédaction", title_fr: "Titre Pulse réécrit", summary_fr: "Résumé Pulse réécrit", title_en: "Titre anglais réécrit", summary_en: "Résumé anglais réécrit" };
   const list = [...by.entries()].map(([id, revs]) => ({ r: inRows.get(id)!, revs })).sort((a, b) => Number(b.revs.some((x) => x.field === "article_title")) - Number(a.revs.some((x) => x.field === "article_title")) || byImportance(a.r, b.r));
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
-        {plural(list.length, "news")} {scope} ont changé depuis leur première version : titres corrigés par les rédactions d&apos;abord, puis titres et résumés réécrits par Pulse (regroupement, nouvelles infos).
+        {plural(list.length, "news")} {scope} ont au moins une modification enregistrée sur la période : titres corrigés par les rédactions d&apos;abord, puis titres et résumés réécrits par Pulse (regroupement, nouvelles infos).
       </p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {list.slice(0, 40).map(({ r, revs }) => (
@@ -879,8 +924,14 @@ export async function RectificationsView({ supabase, rows, scope, base }: ViewPr
                   <span className="text-xs text-accent-fg">
                     {at(x.at)} · {LABEL[x.field] ?? x.field}
                   </span>
-                  <span className="block text-muted line-through">{x.old_value.slice(0, 300)}</span>
-                  <span className="block text-body">{x.new_value.slice(0, 300)}</span>
+                  <span className="block text-muted">
+                    <span className="sr-only">Avant : </span>
+                    <span className="line-through">{x.old_value.slice(0, 300)}</span>
+                  </span>
+                  <span className="block text-body">
+                    <span className="sr-only">Après : </span>
+                    {x.new_value.slice(0, 300)}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -903,31 +954,47 @@ const words = (s: string) =>
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
 const SHARED_MIN = 7;
-/** Passages de l'article repris mot pour mot dans les posts (au moins 7 mots d'affilée), en positions de paragraphes */
-function sharedPassages(paragraphs: string[], posts: string[]): { para: number; start: number; end: number }[] {
-  const grams = new Set<string>();
-  for (const p of posts) {
-    const w = words(p);
-    for (let i = 0; i + SHARED_MIN <= w.length; i++) grams.add(w.slice(i, i + SHARED_MIN).join(" "));
-  }
-  if (!grams.size) return [];
-  const out: { para: number; start: number; end: number }[] = [];
-  paragraphs.forEach((para, pi) => {
+/** Passages de l'article repris mot pour mot dans les posts (au moins 7 mots d'affilée, dans un même post), en positions de paragraphes, et posts concernés */
+function sharedPassages(paragraphs: string[], posts: string[]): { hits: { para: number; start: number; end: number }[]; posts: Set<number> } {
+  const postWords = posts.map(words);
+  const grams = new Map<string, { post: number; pos: number }[]>();
+  postWords.forEach((w, pi) => {
+    for (let i = 0; i + SHARED_MIN <= w.length; i++) {
+      const g = w.slice(i, i + SHARED_MIN).join(" ");
+      const l = grams.get(g);
+      if (l) l.push({ post: pi, pos: i });
+      else grams.set(g, [{ post: pi, pos: i }]);
+    }
+  });
+  const hits: { para: number; start: number; end: number }[] = [];
+  const matched = new Set<number>();
+  if (!grams.size) return { hits, posts: matched };
+  paragraphs.forEach((para, pa) => {
     // Mots du paragraphe avec leur position dans le texte, pour surligner l'original
     const re = /[\p{L}\p{N}]+/gu;
     const toks: { w: string; s: number; e: number }[] = [];
     for (let m = re.exec(para); m; m = re.exec(para)) toks.push({ w: words(m[0])[0] ?? "", s: m.index, e: m.index + m[0].length });
     let i = 0;
     while (i + SHARED_MIN <= toks.length) {
-      if (grams.has(toks.slice(i, i + SHARED_MIN).map((t) => t.w).join(" "))) {
-        let j = i + SHARED_MIN;
-        while (j < toks.length && grams.has(toks.slice(j - SHARED_MIN + 1, j + 1).map((t) => t.w).join(" "))) j++;
-        out.push({ para: pi, start: toks[i].s, end: toks[j - 1].e });
-        i = j;
-      } else i++;
+      const occ = grams.get(toks.slice(i, i + SHARED_MIN).map((t) => t.w).join(" "));
+      if (!occ) {
+        i++;
+        continue;
+      }
+      // Prolonge seulement tant que la suite est contiguë dans le même post
+      let best = SHARED_MIN;
+      for (const o of occ) {
+        const pw = postWords[o.post];
+        let len = SHARED_MIN;
+        while (i + len < toks.length && o.pos + len < pw.length && toks[i + len].w === pw[o.pos + len]) len++;
+        best = Math.max(best, len);
+        matched.add(o.post);
+      }
+      hits.push({ para: pa, start: toks[i].s, end: toks[i + best - 1].e });
+      i += best;
     }
   });
-  return out;
+  return { hits, posts: matched };
 }
 
 // 12. Passages partagés : les passages de l'article cités sur X sont surlignés
@@ -947,12 +1014,15 @@ export async function PassagesView({ supabase, rows, scope, params, base }: View
   }
   const found = withText
     .map(([id, ps]) => {
-      const arts = (d.press.get(id) ?? []).filter((p) => texts.has(p.id)).sort((a, b) => texts.get(b.id)!.length - texts.get(a.id)!.length);
-      const art = arts[0];
-      if (!art) return null;
-      const paragraphs = texts.get(art.id)!.split(/\n\n+/);
-      const hits = sharedPassages(paragraphs, ps.map((p) => p.text ?? "").filter(Boolean));
-      return hits.length ? { r: d.rowsById.get(id)!, art, paragraphs, hits, posts: ps } : null;
+      const postTexts = ps.filter((p) => p.text);
+      // Cherche dans tous les articles de la news et garde celui qui a le plus de passages repris
+      let best: { art: PressItem; paragraphs: string[]; hits: { para: number; start: number; end: number }[]; matched: number } | null = null;
+      for (const art of (d.press.get(id) ?? []).filter((p) => texts.has(p.id))) {
+        const paragraphs = texts.get(art.id)!.split(/\n\n+/);
+        const r = sharedPassages(paragraphs, postTexts.map((p) => p.text!));
+        if (r.hits.length && (!best || r.hits.length > best.hits.length)) best = { art, paragraphs, hits: r.hits, matched: r.posts.size };
+      }
+      return best ? { r: d.rowsById.get(id)!, ...best } : null;
     })
     .filter((x): x is NonNullable<typeof x> => !!x && !!x.r)
     .sort((a, b) => byImportance(a.r, b.r));
@@ -975,7 +1045,7 @@ export async function PassagesView({ supabase, rows, scope, params, base }: View
       </nav>
       <TierTitle>{title(focus.r)}</TierTitle>
       <p className="m-0 text-sm text-muted">
-        {focus.art.name}, {plural(focus.hits.length, "passage")} repris mot pour mot dans les {plural(focus.posts.length, "post")} X de la news.
+        {focus.art.name}, {plural(focus.hits.length, "passage")} repris mot pour mot dans {plural(focus.matched, "post")} X de la news.
       </p>
       <div className="flex flex-col gap-3 rounded-xl border border-line bg-card p-4 text-sm/6 text-body">
         {paras.map((pi) => {
@@ -1016,12 +1086,19 @@ export async function AgeEgalView({ supabase, params, base, scope }: ViewProps) 
   const age = AGES.find((a) => params.tri === `h${a}`) ?? 6;
   const since = sinceOf(base);
   const { data, error } = await fetchPaged<{ tweet_id: string; age_h: number; age_min: number; views: number | null }>((from, to) =>
-    supabase.from("x_post_snapshots").select("tweet_id, age_h, age_min, views").gte("at", since).order("tweet_id").range(from, to),
+    supabase.from("x_post_snapshots").select("tweet_id, age_h, age_min, views").gte("at", since).order("tweet_id").order("age_h").range(from, to),
     12000,
   );
   if (error) return <Failed />;
   const by = new Map<string, Map<number, number>>();
-  for (const s of data) if (s.views != null) by.set(s.tweet_id, (by.get(s.tweet_id) ?? new Map()).set(s.age_h, s.views));
+  const ageMin = new Map<string, number>();
+  for (const s of data) {
+    if (s.views == null) continue;
+    let m = by.get(s.tweet_id);
+    if (!m) by.set(s.tweet_id, (m = new Map()));
+    m.set(s.age_h, s.views);
+    if (s.age_h === age) ageMin.set(s.tweet_id, s.age_min);
+  }
   const ids = [...by.keys()].filter((id) => by.get(id)!.has(age));
   if (!ids.length) return <Empty>Aucun post {scope} relevé à {age} h. {SINCE_NOTE}</Empty>;
   const posts = new Map<string, { source_id: number; text: string | null; posted_at: string; article_id: number | null }>();
@@ -1036,7 +1113,10 @@ export async function AgeEgalView({ supabase, params, base, scope }: ViewProps) 
   const perAccount = new Map<number, number[]>();
   for (const id of ids) {
     const p = posts.get(id);
-    if (p) perAccount.set(p.source_id, [...(perAccount.get(p.source_id) ?? []), by.get(id)!.get(age)!]);
+    if (!p) continue;
+    const l = perAccount.get(p.source_id);
+    if (l) l.push(by.get(id)!.get(age)!);
+    else perAccount.set(p.source_id, [by.get(id)!.get(age)!]);
   }
   const list = ids
     .map((id) => ({ id, p: posts.get(id), v: by.get(id)! }))
@@ -1063,7 +1143,10 @@ export async function AgeEgalView({ supabase, params, base, scope }: ViewProps) 
             <li key={id} className="flex flex-col gap-1 border-b border-line py-2 last:border-b-0">
               <span className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="font-semibold text-fg">{src ? src.name.replace(/^X\s*·\s*/, "") : "Compte X"}</span>
-                <span className="tabular-nums text-accent-fg">{fmtViews(v.get(age)!)} vues</span>
+                <span className="tabular-nums text-accent-fg">
+                  {fmtViews(v.get(age)!)} vues
+                  {ageMin.has(id) ? <span className="text-subtle"> (relevé à {gap(ageMin.get(id)! * 60_000)})</span> : null}
+                </span>
               </span>
               <span className="text-sm text-body">{(p!.text ?? "").slice(0, 200) || "(texte pas encore relevé)"}</span>
               <span className="text-xs tabular-nums text-subtle">
@@ -1076,50 +1159,95 @@ export async function AgeEgalView({ supabase, params, base, scope }: ViewProps) 
           );
         })}
       </ul>
-      <Note>Vues relevées à chaque collecte ; à chaque âge, le dernier relevé fait avant cet âge. {SINCE_NOTE}</Note>
+      <Note>Vues relevées à chaque collecte. Pour chaque âge, le classement utilise le dernier relevé fait avant ce seuil (son âge exact est indiqué entre parenthèses). {SINCE_NOTE}</Note>
     </div>
   );
 }
 
 // 14. Fil reconstitué : depuis un post, ses suites dans l'ordre (le compte qui se répond à lui-même)
+type ThreadPart = { tweet_id: string; conversation_id: string; parent_id: string | null; source_id: number; posted_at: string; text: string | null; views: number | null };
 export async function FilXView({ supabase, scope, base }: ViewProps) {
   const since = sinceOf(base);
-  const { data: parts, error } = await fetchPaged<{ tweet_id: string; conversation_id: string; parent_id: string | null; source_id: number; posted_at: string; text: string | null; views: number | null }>((from, to) =>
-    supabase.from("x_thread_parts").select("tweet_id, conversation_id, parent_id, source_id, posted_at, text, views").gte("posted_at", since).order("posted_at").range(from, to),
+  // Fils actifs sur la période, puis tous leurs maillons (même ceux d'avant la période)
+  const { data: recent, error } = await fetchPaged<{ conversation_id: string }>((from, to) =>
+    supabase.from("x_thread_parts").select("conversation_id").gte("posted_at", since).order("posted_at").order("tweet_id").range(from, to),
   );
   if (error) return <Failed />;
-  const convs = new Map<string, typeof parts>();
-  for (const p of parts) convs.set(p.conversation_id, [...(convs.get(p.conversation_id) ?? []), p]);
-  if (!convs.size) return <Empty>Aucun fil {scope} : les suites apparaissent quand un compte suivi se répond à lui-même. {SINCE_NOTE}</Empty>;
-  const roots = new Map<string, { tweet_id: string; source_id: number; posted_at: string; text: string | null; views: number | null; article_id: number | null }>();
-  for (const part of chunks([...convs.keys()], 200)) {
-    const { data, error: e } = await supabase.from("x_posts").select("tweet_id, source_id, posted_at, text, views, article_id").in("tweet_id", part);
+  const convIds = [...new Set(recent.map((p) => p.conversation_id))];
+  if (!convIds.length) return <Empty>Aucun fil {scope} : les suites apparaissent quand un compte suivi se répond à lui-même. {SINCE_NOTE}</Empty>;
+  const convs = new Map<string, ThreadPart[]>();
+  for (const part of chunks(convIds, 200)) {
+    const { data, error: e } = await supabase.from("x_thread_parts").select("tweet_id, conversation_id, parent_id, source_id, posted_at, text, views").in("conversation_id", part).order("posted_at").order("tweet_id");
     if (e) return <Failed />;
-    for (const r of (data ?? []) as { tweet_id: string; source_id: number; posted_at: string; text: string | null; views: number | null; article_id: number | null }[]) roots.set(r.tweet_id, r);
+    for (const p of (data ?? []) as ThreadPart[]) {
+      const l = convs.get(p.conversation_id);
+      if (l) l.push(p);
+      else convs.set(p.conversation_id, [p]);
+    }
+  }
+  const roots = new Map<string, { tweet_id: string; source_id: number; posted_at: string; text: string | null; views: number | null }>();
+  for (const part of chunks([...convs.keys()], 200)) {
+    const { data, error: e } = await supabase.from("x_posts").select("tweet_id, source_id, posted_at, text, views").in("tweet_id", part);
+    if (e) return <Failed />;
+    for (const r of (data ?? []) as { tweet_id: string; source_id: number; posted_at: string; text: string | null; views: number | null }[]) roots.set(r.tweet_id, r);
   }
   const { data: srcs } = await supabase.from("sources").select("id, name, url").eq("kind", "x");
   const names = new Map(((srcs ?? []) as { id: number; name: string; url: string }[]).map((s) => [s.id, s]));
+  const byTime = (a: { posted_at: string; tweet_id: string }, b: { posted_at: string; tweet_id: string }) => Date.parse(a.posted_at) - Date.parse(b.posted_at) || a.tweet_id.length - b.tweet_id.length || a.tweet_id.localeCompare(b.tweet_id);
+  type Node = { tweet_id: string; posted_at: string; text: string | null; views: number | null; depth: number; orphan: boolean };
+  // Arbre des réponses : chaque maillon sous son parent (parent_id), en profondeur d'abord, dans l'ordre chronologique
+  const ordered = (id: string, ps: ThreadPart[]): Node[] => {
+    const root = roots.get(id);
+    const known = new Set([...(root ? [id] : []), ...ps.map((p) => p.tweet_id)]);
+    const kids = new Map<string, ThreadPart[]>();
+    const loose: ThreadPart[] = [];
+    for (const p of ps) {
+      const parent = p.parent_id && known.has(p.parent_id) && p.parent_id !== p.tweet_id ? p.parent_id : null;
+      if (!parent) loose.push(p);
+      else {
+        const l = kids.get(parent);
+        if (l) l.push(p);
+        else kids.set(parent, [p]);
+      }
+    }
+    const out: Node[] = [];
+    const seen = new Set<string>();
+    const walk = (p: ThreadPart, depth: number, orphan: boolean) => {
+      if (seen.has(p.tweet_id)) return;
+      seen.add(p.tweet_id);
+      out.push({ ...p, depth, orphan });
+      for (const k of (kids.get(p.tweet_id) ?? []).sort(byTime)) walk(k, depth + 1, false);
+    };
+    if (root) {
+      seen.add(id);
+      out.push({ ...root, depth: 0, orphan: false });
+      for (const k of (kids.get(id) ?? []).sort(byTime)) walk(k, 1, false);
+    }
+    // Maillons dont le parent n'a pas été lu : rattachés au niveau 1, signalés
+    for (const p of loose.sort(byTime)) walk(p, root ? 1 : 0, p.parent_id !== id || !root);
+    return out;
+  };
   const list = [...convs.entries()]
-    .map(([id, ps]) => ({ id, root: roots.get(id) ?? null, ps: [...ps].sort((a, b) => Date.parse(a.posted_at) - Date.parse(b.posted_at)) }))
-    .sort((a, b) => b.ps.length - a.ps.length || Date.parse(b.ps[0].posted_at) - Date.parse(a.ps[0].posted_at));
+    .map(([id, ps]) => ({ id, root: roots.get(id) ?? null, ps, items: ordered(id, ps) }))
+    .sort((a, b) => b.items.length - a.items.length || Date.parse(b.ps[b.ps.length - 1].posted_at) - Date.parse(a.ps[a.ps.length - 1].posted_at));
   const Thread = ({ x }: { x: (typeof list)[number] }) => {
     const src = names.get(x.root?.source_id ?? x.ps[0].source_id);
     const handle = src?.url && /^[A-Za-z0-9_]{1,15}$/.test(src.url) ? src.url : null;
-    const items = [...(x.root ? [{ ...x.root, parent_id: null, isRoot: true }] : []), ...x.ps.map((p) => ({ ...p, isRoot: false }))];
     return (
       <li className="rounded-xl border border-line bg-card p-4">
         <p className="m-0 text-sm font-semibold text-fg">
-          {src ? src.name.replace(/^X\s*·\s*/, "") : "Compte X"} · {plural(items.length, "post")}
+          {src ? src.name.replace(/^X\s*·\s*/, "") : "Compte X"} · {plural(x.items.length, "post")}
           {!x.root ? <span className="font-normal text-subtle"> (début du fil non relevé)</span> : null}
         </p>
         <ol className="m-0 mt-2 flex list-none flex-col gap-2 border-l border-line-strong p-0 pl-3">
-          {items.map((p, i) => (
-            <li key={p.tweet_id} className="text-sm">
+          {x.items.map((p, i) => (
+            <li key={p.tweet_id} className="text-sm" style={{ marginLeft: `${Math.min(p.depth > 1 ? p.depth - 1 : 0, 4) * 0.75}rem` }}>
               <span className="text-xs text-subtle">
                 {i + 1}. {at(p.posted_at)}
                 {p.views != null ? ` · ${fmtViews(p.views)} vues` : ""}
+                {p.orphan && i > 0 ? " · maillon précédent non relevé" : ""}
               </span>
-              <span className="block whitespace-pre-line text-body">{(p.text ?? "").slice(0, 500) || "(sans texte)"}</span>
+              <span className="block whitespace-pre-line break-words text-body">{p.text || "(sans texte)"}</span>
               {handle && (
                 <a href={`https://x.com/${handle}/status/${p.tweet_id}`} target="_blank" rel="noopener noreferrer" className="text-xs text-accent underline decoration-accent/40 underline-offset-4">
                   Voir sur X
@@ -1149,13 +1277,18 @@ export async function AuteursView({ supabase, scope, base }: ViewProps) {
   const since = sinceOf(base);
   const week = new Date(Date.now() - 7 * 86400_000).toISOString();
   const { data, error } = await fetchPaged<{ id: number; cluster_id: number; title: string; url: string | null; authors: string[]; first_seen_at: string }>((from, to) =>
-    supabase.from("articles").select("id, cluster_id, title, url, authors, first_seen_at").not("authors", "is", null).gte("first_seen_at", week).order("first_seen_at", { ascending: false }).range(from, to),
+    supabase.from("articles").select("id, cluster_id, title, url, authors, first_seen_at").not("authors", "is", null).gte("first_seen_at", week).order("first_seen_at", { ascending: false }).order("id", { ascending: false }).range(from, to),
   );
   if (error) return <Failed />;
   if (!data.length) return <Empty>Aucun papier avec ses auteurs cette semaine. Ils sont relevés depuis le 29 novembre, à la collecte de Hugging Face.</Empty>;
   const norm = (n: string) => n.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   const papersOf = new Map<string, typeof data>();
-  for (const p of data) for (const a of new Set(p.authors.map(norm))) papersOf.set(a, [...(papersOf.get(a) ?? []), p]);
+  for (const p of data)
+    for (const a of new Set(p.authors.map(norm))) {
+      const l = papersOf.get(a);
+      if (l) l.push(p);
+      else papersOf.set(a, [p]);
+    }
   const inPeriod = data.filter((p) => p.first_seen_at >= since);
   if (!inPeriod.length) return <Empty>Aucun papier {scope}. Élargis la période.</Empty>;
   const prolific = [...papersOf.entries()].filter(([, ps]) => ps.length >= 2).sort((a, b) => b[1].length - a[1].length);
@@ -1166,7 +1299,7 @@ export async function AuteursView({ supabase, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        {plural(inPeriod.length, "papier")} {scope}. Les auteurs qui signent d&apos;autres papiers de la semaine sont signalés.
+        {plural(inPeriod.length, "papier")} {scope}. Les auteurs qui signent d&apos;autres papiers collectés ces 7 derniers jours sont signalés.
       </p>
       <ul className="m-0 flex list-none flex-col p-0">
         {inPeriod.slice(0, 50).map((p) => {
@@ -1180,7 +1313,7 @@ export async function AuteursView({ supabase, scope, base }: ViewProps) {
               <span className="text-xs text-muted">{display(p)}</span>
               {otherPapers.length > 0 && (
                 <span className="text-xs text-accent-fg">
-                  Aussi cette semaine : {otherPapers.slice(0, 3).map((q) => q.title.slice(0, 80)).join(" · ")}
+                  Aussi ces 7 derniers jours : {otherPapers.slice(0, 3).map((q) => q.title.slice(0, 80)).join(" · ")}
                   {otherPapers.length > 3 ? ` et ${otherPapers.length - 3} autres` : ""}
                 </span>
               )}
@@ -1190,7 +1323,7 @@ export async function AuteursView({ supabase, scope, base }: ViewProps) {
       </ul>
       {prolific.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="m-0 font-sans text-base font-semibold">Les plus présents de la semaine</h2>
+          <h2 className="m-0 font-sans text-base font-semibold">Les plus présents ces 7 derniers jours</h2>
           <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-muted">
             {prolific.slice(0, 12).map(([a, ps]) => {
               const name = ps[0].authors.find((x) => norm(x) === a) ?? a;
@@ -1203,7 +1336,7 @@ export async function AuteursView({ supabase, scope, base }: ViewProps) {
           </ul>
         </section>
       )}
-      <Note>Auteurs lus dans la fiche Hugging Face du papier, dans l&apos;ordre de signature (le dernier est souvent le chef d&apos;équipe).</Note>
+      <Note>Auteurs lus dans la fiche Hugging Face du papier, dans l&apos;ordre de signature.</Note>
     </div>
   );
 }

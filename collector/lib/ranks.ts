@@ -41,9 +41,9 @@ export async function snapshotRanks(supabase: SupabaseClient): Promise<string> {
   const followed = new Set<number>();
   for (let i = 0; i < ids.length; i += 250) {
     const part = ids.slice(i, i + 250);
-    const ed = await paged<{ cluster_id: number; editors: number }>((from, to) => supabase.from("cluster_editors").select("cluster_id, editors").in("cluster_id", part).range(from, to));
+    const ed = await paged<{ cluster_id: number; editors: number }>((from, to) => supabase.from("cluster_editors").select("cluster_id, editors").in("cluster_id", part).order("cluster_id").range(from, to));
     for (const e of ed) editors.set(e.cluster_id, e.editors);
-    const tp = await paged<{ cluster_id: number }>((from, to) => supabase.from("cluster_topics").select("cluster_id").in("cluster_id", part).range(from, to));
+    const tp = await paged<{ cluster_id: number }>((from, to) => supabase.from("cluster_topics").select("cluster_id, topic_id").in("cluster_id", part).order("cluster_id").order("topic_id").range(from, to));
     for (const t of tp) followed.add(t.cluster_id);
   }
   const now = Date.now();

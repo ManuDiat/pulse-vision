@@ -51,13 +51,14 @@ alter table source_days enable row level security;
 revoke all on source_days from public, anon, authenticated;
 
 -- p_rows : [{source_id, passes, not_modified, errors, raw, too_old, over_max, ai_filtered, known, added, gap_passes, gap_min}]
-create or replace function record_source_days(p_rows jsonb)
+create or replace function record_source_days(p_rows jsonb, p_at timestamptz default now())
 returns void
 language sql
 set search_path = public
 as $$
   insert into source_days as d (source_id, day, passes, not_modified, errors, raw, too_old, over_max, ai_filtered, known, added, gap_passes, max_gap_min)
-  select r.source_id, (now() at time zone 'UTC')::date,
+  -- Jour UTC du début du passage (un passage commencé avant minuit compte pour la veille)
+  select r.source_id, (p_at at time zone 'UTC')::date,
          coalesce(sum(r.passes), 0), coalesce(sum(r.not_modified), 0), coalesce(sum(r.errors), 0), coalesce(sum(r.raw), 0), coalesce(sum(r.too_old), 0), coalesce(sum(r.over_max), 0),
          coalesce(sum(r.ai_filtered), 0), coalesce(sum(r.known), 0), coalesce(sum(r.added), 0), coalesce(sum(r.gap_passes), 0), coalesce(max(r.gap_min), 0)
   from jsonb_to_recordset(p_rows) as r(source_id int, passes int, not_modified int, errors int, raw int, too_old int, over_max int,
@@ -77,8 +78,9 @@ as $$
     gap_passes = d.gap_passes + excluded.gap_passes,
     max_gap_min = greatest(d.max_gap_min, excluded.max_gap_min)
 $$;
-revoke execute on function record_source_days(jsonb) from public, anon, authenticated;
-grant execute on function record_source_days(jsonb) to service_role;
+revoke execute on function record_source_days(jsonb, timestamptz) from public, anon, authenticated;
+grant execute on function record_source_days(jsonb, timestamptz) to service_role;
+grant select, insert, update on source_days to service_role;
 
 -- ───────────── Photos du classement ─────────────
 -- Top 50 du Briefing (24 h) à chaque collecte, calculé par la collecte avec les mêmes formules que le site
@@ -137,7 +139,12 @@ begin
     n := to_jsonb(new)->>f;
     if o is not null and n is not null and btrim(o) <> '' and o is distinct from n
        and (select count(*) from revisions r where r.cluster_id = new.id and r.field = f) < 5 then
-      insert into revisions (cluster_id, field, old_value, new_value) values (new.id, f, left(o, 4000), left(n, 4000));
+      -- Un archivage raté ne doit jamais annuler la mise à jour de la news
+      begin
+        insert into revisions (cluster_id, field, old_value, new_value) values (new.id, f, left(o, 4000), left(n, 4000));
+      exception when others then
+        raise warning 'version non gardée pour la news % (%) : %', new.id, f, sqlerrm;
+      end;
     end if;
   end loop;
   return new;
@@ -254,15 +261,17 @@ begin
       if v_authors is not null then
         update articles set authors = v_authors where id = v_article_id and authors is null;
       end if;
-      -- Titre corrigé par la rédaction (flux RSS seulement, article de moins de 72 h, 3 versions au plus) : l'ancien est gardé
+      -- Titre corrigé par la rédaction (flux RSS seulement, article de moins de 72 h) : le titre suit toujours le flux,
+      -- l'ancien est gardé (3 versions au plus par article)
       if v_kind = 'rss' and coalesce((it->>'fuzzy')::boolean, true)
          and nullif(it->>'title_norm', '') is not null and it->>'title_norm' <> v_title_norm
          and v_first_seen > now() - interval '72 hours'
          -- le flux qui a apporté l'article (deux flux d'un même site peuvent donner deux titres)
-         and (select m.source_id from mentions m where m.article_id = v_article_id order by m.first_seen_at, m.id limit 1) = p_source_id
-         and (select count(*) from revisions r where r.article_id = v_article_id) < 3 then
-        insert into revisions (cluster_id, article_id, field, old_value, new_value)
-        values (v_cluster_id, v_article_id, 'article_title', v_title, left(it->>'title', 500));
+         and (select m.source_id from mentions m where m.article_id = v_article_id order by m.first_seen_at, m.id limit 1) = p_source_id then
+        if (select count(*) from revisions r where r.article_id = v_article_id) < 3 then
+          insert into revisions (cluster_id, article_id, field, old_value, new_value)
+          values (v_cluster_id, v_article_id, 'article_title', v_title, left(it->>'title', 500));
+        end if;
         update articles set title = left(it->>'title', 500), title_norm = it->>'title_norm' where id = v_article_id;
       end if;
     end if;

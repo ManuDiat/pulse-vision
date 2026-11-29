@@ -6,7 +6,6 @@ import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } fr
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
 import { articleText, htmlToText, linkHosts } from "./lib/fulltext";
 import { interactions, xAccountsReport, xFollowedNow, xReadsPaused, xScore, xThreadParts } from "./lib/x";
-import { snapshotRanks } from "./lib/ranks";
 
 const supabase = db();
 /** COLLECT_KIND=x : seulement les comptes X (job à part, plus lent à cause des délais entre requêtes) */
@@ -214,7 +213,11 @@ async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
   const noViews = rows.filter((r) => r.views == null).map(({ views: _v, ...r }) => r);
   if (withViews.length) must(await supabase.from("x_posts").upsert(withViews, { onConflict: "tweet_id" }), "compteurs des posts X");
   if (noViews.length) must(await supabase.from("x_posts").upsert(noViews, { onConflict: "tweet_id" }), "compteurs des posts X");
-  await saveXSnapshots(withViews);
+  try {
+    await saveXSnapshots(withViews);
+  } catch (e) {
+    console.warn(`Relevés des posts X : ${e instanceof Error ? e.message : e}`);
+  }
   for (const it of posts) {
     const a = arts.get(normalizeUrl(it.url));
     if (!a || (a.content_status && a.content_status !== "vide") || !it.x!.text) continue;
@@ -233,9 +236,10 @@ type XRow = { tweet_id: string; posted_at: string; views?: number | null; likes:
 async function saveXSnapshots(rows: XRow[]) {
   const now = Date.now();
   const snaps = rows.flatMap((r) => {
-    const ageMin = Math.floor((now - Date.parse(r.posted_at)) / 60_000);
-    const age = SNAPSHOT_AGES.find((h) => ageMin <= h * 60);
-    if (!Number.isFinite(ageMin) || ageMin < 0 || age == null || r.views == null) return [];
+    const ageMs = now - Date.parse(r.posted_at);
+    const age = SNAPSHOT_AGES.find((h) => ageMs <= h * 3600_000);
+    if (!Number.isFinite(ageMs) || ageMs < 0 || age == null || r.views == null) return [];
+    const ageMin = Math.floor(ageMs / 60_000);
     return [{ tweet_id: r.tweet_id, age_h: age, age_min: ageMin, views: r.views, likes: r.likes, reposts: r.reposts, quotes: r.quotes, replies: r.replies, at: new Date(now).toISOString() }];
   });
   if (!snaps.length) return;
@@ -431,6 +435,8 @@ async function main() {
   // Photo du classement (top 50 du Briefing), juste après la notation de la fin d'heure : non bloquant
   if (!ONLY_X) {
     try {
+      // Import à la demande : le job X ne récupère pas src/lib, il ne doit pas en dépendre
+      const { snapshotRanks } = await import("./lib/ranks");
       console.log(`Photo du classement : ${await snapshotRanks(supabase)}`);
     } catch (e) {
       console.warn(`Photo du classement non prise : ${e instanceof Error ? e.message : e}`);
@@ -488,7 +494,7 @@ async function main() {
       const r = await processSource(src, outcome, index, touched);
       if (src.kind === "x") await saveXPosts(src, outcome.items);
       report[src.name] = r.status === "not_modified" ? "inchangé" : `${r.added} nouveaux / ${r.fetched}`;
-      days.push(dayRow(src.id, r, outcome, prevAt));
+      const day = dayRow(src.id, r, outcome, prevAt);
       must(
         await supabase
           .from("sources")
@@ -502,6 +508,7 @@ async function main() {
           .eq("id", src.id),
         "statut de la source",
       );
+      days.push(day);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       // Refus de X qui vise le compte connecté, pas ce compte-là : simplement reporté au passage suivant
@@ -529,7 +536,7 @@ async function main() {
 
   // Compteurs du jour par flux (non bloquant)
   for (let i = 0; i < days.length; i += 300) {
-    const { error } = await supabase.rpc("record_source_days", { p_rows: days.slice(i, i + 300) });
+    const { error } = await supabase.rpc("record_source_days", { p_rows: days.slice(i, i + 300), p_at: started });
     if (error) {
       console.warn(`Compteurs des flux non enregistrés : ${error.message}`);
       break;
