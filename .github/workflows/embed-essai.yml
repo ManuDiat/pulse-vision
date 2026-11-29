@@ -1,0 +1,35 @@
+name: Essai des empreintes (temporaire)
+
+# Essai sans écriture du modèle d'empreintes sur la branche de travail ; fichier retiré avant la fusion.
+on:
+  push:
+    branches: [claude/project-thread-sfg053]
+    paths: ["collector/ai/embed.ts", ".github/workflows/embed-essai.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  essai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          sparse-checkout: collector
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: collector/package-lock.json
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npx tsx ai/embed.ts
+        env:
+          EMBED_DRY: "1"
+          EMBED_CACHE: /home/runner/.cache/pulse-embed
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
