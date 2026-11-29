@@ -152,3 +152,22 @@ export const IconClose = lucide(XMark);
 export const IconIdea = lucide(Lightbulb);
 export const IconUp = lucide(ArrowUp);
 export const IconDown = lucide(ArrowDown);
+
+/** Icônes du bloc « Vues utiles » d'un sujet suivi (même trait « Ligne claire ») */
+const TOPIC_VIEW_PATHS: Record<string, React.ReactNode> = {
+  metro: <><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /><path d="M7 12h3m4 0h3" /></>,
+  calendar: <><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M3.5 10h17M8 3v4m8-4v4" /><path d="M8 14h2m4 0h2m-8 3h2" /></>,
+  frise: <><path d="M3 18h18" /><path d="M6 18v-6m6 6V6m6 12v-9" /><circle cx="6" cy="10.5" r="1.5" /><circle cx="12" cy="4.5" r="1.5" /><circle cx="18" cy="7.5" r="1.5" /></>,
+  lines: <path d="M4 6h16M4 10h12M4 14h16M4 18h9" />,
+  graph: <><circle cx="12" cy="12" r="2.5" /><circle cx="5" cy="5" r="2" /><circle cx="19" cy="6" r="2" /><circle cx="6" cy="19" r="2" /><circle cx="18.5" cy="18" r="1.5" /><path d="m6.5 6.5 3.7 3.7m7.3-3-3.5 3.3m-6.6 6.6 3-3m3.3 1.3 2.6 2.6" /></>,
+  tree: <><circle cx="12" cy="4.5" r="1.5" /><path d="M12 6v4m0 0-6 5m6-5 6 5m-6-5v5" /><circle cx="6" cy="17" r="1.5" /><circle cx="12" cy="17" r="1.5" /><circle cx="18" cy="17" r="1.5" /></>,
+  split: <><rect x="3" y="4.5" width="7.5" height="15" rx="1.5" /><rect x="13.5" y="4.5" width="7.5" height="15" rx="1.5" /><path d="M5.5 9h2.5m-2.5 3h2.5m8-3h2.5m-2.5 3h2.5" /></>,
+  trend: <path d="m3 17 6-6 4 4 8-8m-6 0h6v6" />,
+  flag: <path d="M5 21V4m0 0h11l-2 4 2 4H5" />,
+  arrow: <><path d="M4 7h7a3 3 0 0 1 3 3v7" /><path d="m11 14 3 3 3-3" /><circle cx="4" cy="7" r="1" /></>,
+  play: <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="m10 9 5 3-5 3z" /></>,
+  number: <path d="M9 4 7 20M17 4l-2 16M4 9h16M3.5 15h16" />,
+};
+export function TopicViewIcon({ name, size = 18, className = "" }: { name: string; size?: number; className?: string }) {
+  return <Svg size={size} className={className}>{TOPIC_VIEW_PATHS[name] ?? TOPIC_VIEW_PATHS.lines}</Svg>;
+}
