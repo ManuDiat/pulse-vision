@@ -1,6 +1,6 @@
 /**
  * Vues du groupe C, paquet 1b, suite : ton, boussole, langue et certitude (clusters.ai_extra, voir ViewsStatut.tsx).
- * Composants serveur ; tout texte venu des flux ou de l'IA est affiché comme texte, jamais comme HTML.
+ * Composants serveur ; tout texte venu des flux ou de l'IA est affiché comme texte, jamais comme HTML.
  */
 import Link from "next/link";
 import { FeedbackButtons } from "@/components/FeedbackButtons";
@@ -10,7 +10,7 @@ import { dayLabel, dayOf, t, title } from "@/components/ViewsTime";
 import { sourceData } from "@/components/ViewsSources";
 import type { ViewProps } from "@/components/Views";
 import { viewHref, type ViewRow } from "@/lib/viewdata";
-import { Coverage, Dot, Empty, Failed, NewsLine, Note, Pending, byImportance, extrasOf, loupe, parseExtra, pct, plural, signed, withExtra, type Item } from "@/components/ViewsStatut";
+import { Coverage, Dot, Empty, Failed, NewsLine, NoRows, Note, Pending, SINCE, byImportance, extrasOf, loupe, parseExtra, pct, plural, signed, withExtra, type Item } from "@/components/ViewsStatut";
 
 const link = "text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent";
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);
@@ -45,18 +45,32 @@ const moodOf = (v: number) =>
 
 // 1. Humeur de la semaine : le ton des articles, jour par jour et thème par thème
 export async function HumeurView({ supabase, rows, cats, scope, base }: ViewProps) {
+  if (!rows.length) return <NoRows scope={scope} />;
   const d = await withExtra(supabase, rows);
   if (d.error) return <Failed />;
+  const pendingText = `Le ton de chaque article (critique à élogieux envers son sujet) est noté depuis le ${SINCE}.`;
+  if (!d.items.length) return <Pending>{pendingText}</Pending>;
   const toned = d.items.filter((i): i is Item & { x: { tone: number } } => i.x.tone != null);
-  if (!toned.length) return <Pending>Le ton de chaque article (critique à élogieux envers son sujet) est noté depuis le 29/11.</Pending>;
+  if (!toned.length)
+    return (
+      <div className="flex flex-col gap-4">
+        <Empty>Aucune des actualités {scope} déjà notées n&apos;a de ton relevé.</Empty>
+        <Coverage d={d} n={0} scope={scope} />
+      </div>
+    );
   const all = avg(toned.map((i) => i.x.tone));
   const mood = moodOf(all);
-  const days = new Map<string, number[]>();
+  // Somme et effectif par jour (date de Dubaï), sans recopier les notes
+  const days = new Map<string, { sum: number; n: number }>();
   for (const i of toned) {
     const k = dayOf(t(i.r));
-    days.set(k, [...(days.get(k) ?? []), i.x.tone]);
+    const a = days.get(k);
+    if (a) {
+      a.sum += i.x.tone;
+      a.n++;
+    } else days.set(k, { sum: i.x.tone, n: 1 });
   }
-  const dayList = [...days.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const dayList = [...days.entries()].map(([k, a]) => [k, a.sum / a.n, a.n] as const).sort((a, b) => a[0].localeCompare(b[0]));
   const themes = cats
     .map((c) => ({ ...c, tones: toned.filter((i) => i.r.category === c.slug).map((i) => i.x.tone) }))
     .filter((c) => c.tones.length)
@@ -71,7 +85,7 @@ export async function HumeurView({ supabase, rows, cats, scope, base }: ViewProp
         <div className="flex flex-col gap-1">
           <p className="m-0 font-serif text-2xl/8 font-semibold text-fg">Humeur {mood.name}</p>
           <p className="m-0 text-sm text-muted">
-            Ton moyen {signed(all)} sur une échelle de −2 (très critique) à +2 (élogieux) · {pct(crit.length, toned.length)} d&apos;articles critiques, {pct(fav.length, toned.length)} favorables {scope}
+            Ton moyen {signed(all)} sur une échelle de −2 (très critique) à +2 (élogieux) · sur les news notées {scope}, {pct(crit.length, toned.length)} sont critiques et {pct(fav.length, toned.length)} favorables
           </p>
         </div>
       </div>
@@ -92,12 +106,12 @@ export async function HumeurView({ supabase, rows, cats, scope, base }: ViewProp
         <section className="flex flex-col gap-2">
           <TierTitle>Jour par jour</TierTitle>
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {dayList.map(([k, ts]) => (
+            {dayList.map(([k, mean, count]) => (
               <li key={k} className="grid grid-cols-[4.5rem_1fr_6.5rem] items-center gap-3 text-sm">
                 <span className="text-muted">{dayLabel(k)}</span>
-                <ToneBar v={avg(ts)} label={`${dayLabel(k)} : ton moyen ${signed(avg(ts))}`} />
+                <ToneBar v={mean} label={`${dayLabel(k)} : ton moyen ${signed(mean)}`} />
                 <span className="text-right text-xs tabular-nums text-subtle">
-                  {signed(avg(ts))} · {plural(ts.length, "news")}
+                  {signed(mean)} · {plural(count, "news")}
                 </span>
               </li>
             ))}
@@ -139,6 +153,7 @@ export async function HumeurView({ supabase, rows, cats, scope, base }: ViewProp
             ) : (
               <p className="m-0 py-2 text-sm text-muted">Aucune.</p>
             )}
+            {s.list.length > 6 && <Note>6 affichées sur {s.list.length}.</Note>}
           </section>
         ))}
       </div>
@@ -149,6 +164,7 @@ export async function HumeurView({ supabase, rows, cats, scope, base }: ViewProp
 
 // 2. Tonalité par source : quelles rédactions couvrent leurs sujets avec le plus de sévérité ou d'enthousiasme
 export async function TonaliteView({ supabase, rows, scope, base }: ViewProps) {
+  if (!rows.length) return <NoRows scope={scope} />;
   const s = await sourceData(supabase, rows);
   if (s.error) return <Failed />;
   const { map, error } = await extrasOf(supabase, [...s.rowsById.keys()]);
@@ -168,9 +184,10 @@ export async function TonaliteView({ supabase, rows, scope, base }: ViewProps) {
     return (
       <div className="flex flex-col gap-4">
         <Empty>Pas encore assez de news notées par rédaction {scope} (il en faut au moins deux par rédaction).</Empty>
-        <Note>{plural(tones.size, "news")} ont déjà un ton.</Note>
+        <Note>{tonedNote(tones.size)}.</Note>
       </div>
     );
+  const neutralOnly = (e: { ts: number[] }) => e.ts.every((v) => v === 0);
   const top = eds.sort((a, b) => b.ts.length - a.ts.length).slice(0, 30).sort((a, b) => a.mean - b.mean || b.ts.length - a.ts.length);
   const rowsById = s.rowsById;
   const pick = (e: (typeof top)[number], dir: 1 | -1) =>
@@ -181,7 +198,7 @@ export async function TonaliteView({ supabase, rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Le ton moyen des news reprises par chaque rédaction {scope}, de la plus sévère à la plus enthousiaste (au moins deux news chacune, les 30 rédactions les plus actives). Le ton est noté une fois par news, sur l&apos;ensemble de ses articles : il dit quelles affaires une rédaction choisit de couvrir, plus que la manière dont elle les écrit. Moyenne générale : {signed(all)}.
+        Le ton moyen des news reprises par chaque rédaction {scope}, des sujets couverts au ton moyen le plus critique à ceux au ton moyen le plus favorable (au moins deux news chacune, les 30 rédactions les plus actives). Le ton est noté une fois par news, sur l&apos;ensemble de ses articles : il dit quelles affaires une rédaction choisit de couvrir, plus que la manière dont elle les écrit. Moyenne générale : {signed(all)}.
       </p>
       <ul className="m-0 flex list-none flex-col p-0">
         {top.map((e) => {
@@ -197,7 +214,7 @@ export async function TonaliteView({ supabase, rows, scope, base }: ViewProps) {
               </span>
               {sample && (
                 <Link href={loupe(base, sample.id)} className="truncate text-xs text-subtle hover:text-fg">
-                  {e.mean < 0 ? "La plus critique" : "La plus favorable"} : {title(sample)}
+                  {neutralOnly(e) ? "Exemple de news au ton neutre" : e.mean < 0 ? "La plus critique" : "La plus favorable"} : {title(sample)}
                 </Link>
               )}
             </li>
@@ -205,14 +222,19 @@ export async function TonaliteView({ supabase, rows, scope, base }: ViewProps) {
         })}
       </ul>
       {s.read < rows.length && <Note>Calcul sur les {s.read} news les plus importantes, sur {rows.length}.</Note>}
-      <Note>{plural(tones.size, "news")} de la période ont déjà un ton (notées depuis le 29/11).</Note>
+      <Note>
+        {tonedNote(tones.size)} (notées depuis le {SINCE}).
+      </Note>
     </div>
   );
 }
 
+const tonedNote = (n: number) => `${plural(n, "news")} de la période ${n > 1 ? "ont" : "a"} déjà un ton`;
+
 // ───────────── Boussole ─────────────
 
 const AXIS = [-2, -1, 0, 1, 2];
+const VOTES_MAX = 600;
 type Point = { ouvert: number; prudence: number };
 const center = (ps: Point[]): Point | null => (ps.length ? { ouvert: avg(ps.map((p) => p.ouvert)), prudence: avg(ps.map((p) => p.prudence)) } : null);
 const neutral = (p: Point) => p.ouvert === 0 && p.prudence === 0;
@@ -223,20 +245,29 @@ export async function BoussoleView({ supabase, rows, scope, base }: ViewProps) {
   const d = await withExtra(supabase, rows);
   if (d.error) return <Failed />;
   const since = new Date(Date.now() - 90 * 86400_000).toISOString();
+  // Seuls les avis sur des news dont la position est renseignée sont lus : le plafond ne se remplit pas de lignes inutiles
   const { data, error } = await supabase
     .from("clusters")
-    .select("id, verdict, ai_extra")
+    .select("verdict, ai_extra")
     .not("verdict", "is", null)
-    .not("ai_extra", "is", null)
+    .not("ai_extra->>compass", "is", null)
     .gte("verdict_at", since)
     .order("verdict_at", { ascending: false })
-    .limit(600);
+    .limit(VOTES_MAX);
   if (error) return <Failed />;
-  const votes = ((data ?? []) as { id: number; verdict: number; ai_extra: unknown }[]).flatMap((v) => {
+  const votesCapped = (data ?? []).length >= VOTES_MAX;
+  const votes = ((data ?? []) as { verdict: number; ai_extra: unknown }[]).flatMap((v) => {
     const c = parseExtra(v.ai_extra)?.compass;
-    return c ? [{ id: v.id, verdict: v.verdict, c }] : [];
+    return c ? [{ verdict: v.verdict, c }] : [];
   });
   const placed = d.items.filter((i): i is Item & { x: { compass: Point } } => i.x.compass != null);
+  if (!placed.length && !votes.length && d.items.length)
+    return (
+      <div className="flex flex-col gap-4">
+        <Empty>Aucune des actualités {scope} déjà notées n&apos;a de position relevée, et aucun de tes avis récents ne porte sur une news placée.</Empty>
+        <Coverage d={d} n={0} scope={scope} />
+      </div>
+    );
   if (!placed.length && !votes.length) return <Pending>La boussole place chaque news entre fermé et ouvert (poids publiés, code libre), et entre accélération et prudence (sécurité, encadrement).</Pending>;
   const liked = votes.filter((v) => v.verdict === 1 && !neutral(v.c)).map((v) => v.c);
   const disliked = votes.filter((v) => v.verdict === -1 && !neutral(v.c)).map((v) => v.c);
@@ -252,16 +283,19 @@ export async function BoussoleView({ supabase, rows, scope, base }: ViewProps) {
   const unvoted = placed.filter((i) => i.r.verdict == null && !neutral(i.x.compass));
   const dist = (p: Point, q: Point) => Math.hypot(p.ouvert - q.ouvert, p.prudence - q.prudence);
   const near = me ? [...unvoted].sort((a, b) => dist(a.x.compass, me) - dist(b.x.compass, me) || byImportance(a.r, b.r)).slice(0, 6) : [];
-  const far = me ? [...unvoted].sort((a, b) => dist(b.x.compass, me) - dist(a.x.compass, me) || byImportance(a.r, b.r)).slice(0, 4) : [];
+  // Deux sélections disjointes : une news proposée « dans ta direction » ne revient pas parmi les plus éloignées
+  const nearIds = new Set(near.map((i) => i.r.id));
+  const far = me ? unvoted.filter((i) => !nearIds.has(i.r.id)).sort((a, b) => dist(b.x.compass, me) - dist(a.x.compass, me) || byImportance(a.r, b.r)).slice(0, 4) : [];
+  const occupied = AXIS.flatMap((p) => AXIS.map((o) => ({ o, p, n: o === 0 && p === 0 ? 0 : cell(o, p), l: o === 0 && p === 0 ? 0 : likedCell(o, p) }))).filter((c) => c.n || c.l);
   const where = (p: Point) => [lean(p.ouvert, "vers le fermé", "vers l'ouvert"), lean(p.prudence, "vers l'accélération", "vers la prudence")].filter(Boolean).join(" et ") || "au centre";
   const posLabel = (c: Point) => `${c.ouvert > 0 ? "ouvert" : c.ouvert < 0 ? "fermé" : "neutre"} ${signed(c.ouvert)}, ${c.prudence > 0 ? "prudence" : c.prudence < 0 ? "accélération" : "neutre"} ${signed(c.prudence)}`;
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Chaque news {scope} est placée sur deux axes : de fermé (modèle propriétaire, accès restreint) à ouvert (poids publiés, code libre), et d&apos;accélération (aller vite, déréguler) à prudence (sécurité, encadrement). Les cercles gris comptent les news de la période ; les cercles dorés, tes avis « intéressant » des 90 derniers jours. {plural(neutralN, "news")} sans orientation (au centre) ne {neutralN > 1 ? "sont" : "est"} pas dessinée{neutralN > 1 ? "s" : ""}.
+        Chaque news {scope} est placée sur deux axes : de fermé (modèle propriétaire, accès restreint) à ouvert (poids publiés, code libre), et d&apos;accélération (aller vite, déréguler) à prudence (sécurité, encadrement). Les cercles gris comptent les news de la période ; les cercles dorés, tes avis « intéressant » des 90 derniers jours sur des news dont la position est renseignée.{neutralN > 0 && ` ${plural(neutralN, "news")} sans orientation (au centre) ${neutralN > 1 ? "ne sont pas dessinées" : "n'est pas dessinée"}.`}
       </p>
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
-        <svg viewBox="0 0 380 360" className="w-full max-w-md shrink-0" role="img" aria-label="Boussole : ouvert en abscisse, prudence en ordonnée">
+        <svg viewBox="0 0 380 360" className="w-full max-w-md shrink-0" role="img" aria-label="Boussole : ouvert en abscisse, prudence en ordonnée ; le détail des cases suit sous forme de tableau">
           {AXIS.map((o) =>
             AXIS.map((p) => (
               <rect key={`${o}${p}`} x={40 + (o + 2) * S} y={20 + (2 - p) * S} width={S} height={S} fill="none" stroke="var(--color-line)" strokeWidth="1" />
@@ -312,6 +346,27 @@ export async function BoussoleView({ supabase, rows, scope, base }: ViewProps) {
             Accélération
           </text>
         </svg>
+        <table className="sr-only">
+          <caption>Cases occupées de la boussole</caption>
+          <thead>
+            <tr>
+              <th scope="col">Ouvert</th>
+              <th scope="col">Prudence</th>
+              <th scope="col">News de la période</th>
+              <th scope="col">Tes avis « intéressant »</th>
+            </tr>
+          </thead>
+          <tbody>
+            {occupied.map((c) => (
+              <tr key={`t${c.o}${c.p}`}>
+                <td>{signed(c.o)}</td>
+                <td>{signed(c.p)}</td>
+                <td>{c.n}</td>
+                <td>{c.l}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <div className="flex min-w-0 flex-col gap-3 text-sm">
           <TierTitle>Ta position</TierTitle>
           {me ? (
@@ -321,9 +376,10 @@ export async function BoussoleView({ supabase, rows, scope, base }: ViewProps) {
             </p>
           ) : (
             <p className="m-0 text-muted">
-              Il faut au moins trois avis « intéressant » sur des news orientées et notées depuis le 29/11 pour placer ta position ({plural(liked.length, "avis")} pour l&apos;instant). En attendant, la boussole montre où se situent les news.
+              Il faut au moins trois avis « intéressant » sur des news orientées et notées depuis le {SINCE} pour placer ta position ({plural(liked.length, "avis")} pour l&apos;instant). En attendant, la boussole montre où se situent les news.
             </p>
           )}
+          {votesCapped && <Note>Ta position est calculée sur tes {VOTES_MAX} avis les plus récents des 90 derniers jours.</Note>}
           <ul className="m-0 flex list-none flex-col gap-1 p-0 text-xs text-subtle">
             <li className="flex items-center gap-2">
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
@@ -343,8 +399,8 @@ export async function BoussoleView({ supabase, rows, scope, base }: ViewProps) {
       {me && (
         <div className="grid gap-6 md:grid-cols-2">
           {[
-            { name: "Dans ta direction, sans avis", list: near },
-            { name: "À l'opposé de tes goûts", list: far },
+            { name: "Dans ta direction, sans avis", list: near, none: `Aucune news orientée sans avis ${scope}.` },
+            { name: "Les plus éloignées de ta position, sans avis", list: far, none: `Aucune autre news orientée sans avis ${scope}.` },
           ].map((s) => (
             <section key={s.name} className="flex min-w-0 flex-col">
               <TierTitle>{s.name}</TierTitle>
@@ -355,7 +411,7 @@ export async function BoussoleView({ supabase, rows, scope, base }: ViewProps) {
                   ))}
                 </ul>
               ) : (
-                <p className="m-0 py-2 text-sm text-muted">Aucune news orientée sans avis {scope}.</p>
+                <p className="m-0 py-2 text-sm text-muted">{s.none}</p>
               )}
             </section>
           ))}
@@ -375,25 +431,42 @@ const languages = (() => {
     return null;
   }
 })();
-const langName = (code: string) => {
+/** Nom français de la langue, ou null si le moteur ne la connaît pas (le code est alors affiché tel quel) */
+const knownLang = (code: string): string | null => {
   try {
-    const n = languages?.of(code) ?? code;
-    return n.charAt(0).toLocaleUpperCase("fr") + n.slice(1);
+    const n = languages?.of(code);
+    return n && n !== code ? n.charAt(0).toLocaleUpperCase("fr") + n.slice(1) : null;
   } catch {
-    return code;
+    return null;
   }
+};
+const langName = (code: string) => knownLang(code) ?? `Langue « ${code} »`;
+const langTitle = (code: string) => {
+  const n = knownLang(code);
+  return n ? `Nées en ${n.toLocaleLowerCase("fr")}` : `Langue du document (${code})`;
 };
 
 // 4. Langue du document : dans quelle langue l'info est-elle née ?
 export async function LangueDocumentView({ supabase, rows, scope, params, base }: ViewProps) {
+  if (!rows.length) return <NoRows scope={scope} />;
   const d = await withExtra(supabase, rows);
   if (d.error) return <Failed />;
-  const withLang = d.items.filter((i): i is Item & { x: { lang: string } } => i.x.lang != null);
-  if (!withLang.length) return <Pending>Chaque news dira dans quelle langue est écrit son document d&apos;origine.</Pending>;
+  const pendingText = "Chaque news dira dans quelle langue est écrit son document d'origine.";
+  if (!d.items.length) return <Pending>{pendingText}</Pending>;
+  // lang est déjà réduit au sous-code primaire par parseExtra (« en-US » compte comme « en ») ; la chaîne est revérifiée ici
+  const withLang = d.items.filter((i): i is Item & { x: { lang: string } } => typeof i.x.lang === "string" && /^[a-z]{2,3}$/.test(i.x.lang));
+  if (!withLang.length)
+    return (
+      <div className="flex flex-col gap-4">
+        <Empty>Aucune des actualités {scope} déjà notées n&apos;a de langue relevée.</Empty>
+        <Coverage d={d} n={0} scope={scope} />
+      </div>
+    );
   const by = new Map<string, Item[]>();
   for (const i of withLang) {
-    const k = i.x.lang.toLowerCase();
-    by.set(k, [...(by.get(k) ?? []), i]);
+    const l = by.get(i.x.lang);
+    if (l) l.push(i);
+    else by.set(i.x.lang, [i]);
   }
   const langs = [...by.entries()].map(([code, list]) => ({ code, list: list.sort((a, b) => byImportance(a.r, b.r)) })).sort((a, b) => b.list.length - a.list.length);
   const n = withLang.length;
@@ -404,7 +477,7 @@ export async function LangueDocumentView({ supabase, rows, scope, params, base }
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        La langue du document d&apos;origine de chaque news {scope} (article, billet, papier ou post), selon l&apos;IA qui l&apos;a lu. {pct(notEn, n)} des news naissent ailleurs qu&apos;en anglais. Les sources en japonais, chinois, coréen ou allemand te sont montrées traduites.
+        La langue du document d&apos;origine de chaque news {scope} (article, billet, papier ou post), selon l&apos;IA qui l&apos;a lu. Parmi les documents dont la langue est renseignée, {pct(notEn, n)} ne sont pas en anglais. Les sources en japonais, chinois, coréen ou allemand te sont montrées traduites.
       </p>
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
         {langs.map((l) => (
@@ -422,7 +495,7 @@ export async function LangueDocumentView({ supabase, rows, scope, params, base }
         ))}
       </ul>
       <section className="flex flex-col">
-        <TierTitle note={String(cur.list.length)}>{`Nées en ${langName(cur.code).toLocaleLowerCase("fr")}`}</TierTitle>
+        <TierTitle note={String(cur.list.length)}>{langTitle(cur.code)}</TierTitle>
         <ul className="m-0 flex list-none flex-col p-0">
           {cur.list.slice(0, 15).map((i) => (
             <NewsLine key={i.r.id} r={i.r} base={base} note={i.r.m !== "mineure" ? <MagnitudeBadge m={i.r.m} /> : undefined} />
@@ -438,6 +511,7 @@ export async function LangueDocumentView({ supabase, rows, scope, params, base }
               <NewsLine key={i.r.id} r={i.r} base={base} note={langName(i.x.lang)} />
             ))}
           </ul>
+          {bigAbroad.length > 8 && <Note>8 affichées sur {bigAbroad.length}.</Note>}
         </section>
       )}
       <Coverage d={d} n={n} scope={scope} />
@@ -457,15 +531,25 @@ const forMe = (r: ViewRow) => (r.relevance ?? 0) >= 58;
 
 // 5. Certitude du tri : où l'IA a hésité sur sa note, pour vérifier là où ça compte
 export async function CertitudeView({ supabase, rows, cats, scope, params, base }: ViewProps) {
+  if (!rows.length) return <NoRows scope={scope} />;
   const d = await withExtra(supabase, rows);
   if (d.error) return <Failed />;
-  const rated = d.items.filter((i): i is Item & { x: { certainty: number } } => i.x.certainty != null);
-  if (!rated.length) return <Pending>Pour chaque news, l&apos;IA dit de 0 à 3 à quel point elle est sûre de sa note.</Pending>;
+  const pendingText = "Pour chaque news, l'IA dit de 0 à 3 à quel point elle est sûre de sa note.";
+  if (!d.items.length) return <Pending>{pendingText}</Pending>;
+  // Entiers de 0 à 3 seulement (déjà vérifiés par parseExtra) : protège l'étiquette et le dénominateur des pourcentages
+  const rated = d.items.filter((i): i is Item & { x: { certainty: number } } => Number.isInteger(i.x.certainty) && (i.x.certainty as number) >= 0 && (i.x.certainty as number) <= 3);
+  if (!rated.length)
+    return (
+      <div className="flex flex-col gap-4">
+        <Empty>Aucune des actualités {scope} déjà notées n&apos;a de certitude relevée.</Empty>
+        <Coverage d={d} n={0} scope={scope} />
+      </div>
+    );
   const n = rated.length;
   const counts = CERTAINTY.map((c) => ({ ...c, n: rated.filter((i) => i.x.certainty === c.v).length }));
   const max = Math.max(1, ...counts.map((c) => c.n));
   const doubt = rated.filter((i) => i.x.certainty <= 1);
-  // Doutes qui comptent : en haut du tri (majeure, notable ou pertinente) ; doutes qui cachent : rangées bas
+  // Doutes qui comptent : en haut du tri (majeure, notable ou pertinente) ; doutes qui cachent : rangées bas
   const top = doubt.filter((i) => i.r.m !== "mineure" || forMe(i.r)).sort((a, b) => a.x.certainty - b.x.certainty || byImportance(a.r, b.r));
   const low = doubt.filter((i) => i.r.m === "mineure" && !forMe(i.r)).sort((a, b) => (b.r.relevance ?? -1) - (a.r.relevance ?? -1));
   const themes = cats
@@ -477,7 +561,7 @@ export async function CertitudeView({ supabase, rows, cats, scope, params, base 
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        À chaque tri, l&apos;IA dit à quel point elle est sûre de ses notes de pertinence et d&apos;apport (de 0, au jugé, à 3, sûre). Une note hésitante sur une news en haut du tri mérite ton avis : c&apos;est là qu&apos;il corrige le plus.
+        À chaque tri, l&apos;IA dit à quel point elle est sûre de ses notes de pertinence et d&apos;apport (de 0, au jugé, à 3, sûre). Tu peux donner ton avis sur les notes hésitantes en haut du tri.
       </p>
       <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-4">
         {counts.map((c) => (
@@ -521,7 +605,7 @@ export async function CertitudeView({ supabase, rows, cats, scope, params, base 
               </Link>
               <span className="flex flex-wrap items-center gap-3 md:shrink-0">
                 <span className="text-xs tabular-nums text-subtle">
-                  {CERTAINTY[i.x.certainty].name.toLocaleLowerCase("fr")} · {i.r.relevance != null ? `pertinence ${i.r.relevance}` : "pas notée"}
+                  {(CERTAINTY.find((c) => c.v === i.x.certainty)?.name ?? "certitude inconnue").toLocaleLowerCase("fr")} · {i.r.relevance != null ? `pertinence ${i.r.relevance}` : "pas notée"}
                 </span>
                 <FeedbackButtons clusterId={i.r.id} verdict={i.r.verdict} />
               </span>
