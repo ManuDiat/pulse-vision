@@ -41,6 +41,9 @@ import { BristolView, ChiffresView, CitationsView, ConcordanceView, ConsequenceV
 import { AgeEgalView, AuteursView, FilXView, FuitesView, ParutionView, PassagesView, PaysView, PiecesView, PostFoiView, ProprietairesView, ProvenanceView, RecruterView, RectificationsView, StabiliteView, TrousView } from "@/components/ViewsDonnees";
 // Groupe C, paquet 1c : argent et produits
 import { ArdoiseView, ArgentVerseView, BancView, CanauxView, CompatibilitesView, DoublesCasquettesView, NatureFondsView, RecusView, RetiresView, ValorisationView } from "@/components/ViewsArgent";
+// Groupe C, paquet 1a : acteurs et lieux
+import { CarnetView, ChaisesView, FaceAFaceView, InteretsView, MandatsView, OrganigrammeView, PositionsView, QuiDecideView, RachatsView, VaguesView } from "@/components/ViewsActeurs";
+import { AtlasCalculView, IciAilleursView, PaysSansRelaisView, TerrainsView, TerritoiresView } from "@/components/ViewsLieux";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 // Groupe C, paquet 2 : passe par dossier
 import { AnnuleesView, ApportView, BarreView, ConditionsView, DiffereesView, EnVigueurView, PapierUsageView, PrecedentsView, PromessesEchuesView, QuestionsView, RicochetsView, SuitesView } from "@/components/ViewsDossiers";
@@ -320,6 +323,22 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   tonalite: TonaliteView,
   "langue-document": LangueDocumentView,
   certitude: CertitudeView,
+  // Groupe C, paquet 1a : acteurs et lieux
+  "face-a-face": FaceAFaceView,
+  acteurs: CarnetView,
+  terrains: TerrainsView,
+  chaises: ChaisesView,
+  mandats: MandatsView,
+  "qui-decide": QuiDecideView,
+  positions: PositionsView,
+  interets: InteretsView,
+  organigramme: OrganigrammeView,
+  rachats: RachatsView,
+  vagues: VaguesView,
+  "ici-ailleurs": IciAilleursView,
+  territoires: TerritoiresView,
+  "atlas-calcul": AtlasCalculView,
+  "pays-sans-relais": PaysSansRelaisView,
 };
 const DEFAULT_PERIOD: ViewPeriod = "24h";
 const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", "3": "Galerie 3", "4": "Galerie 4", C: "Idée de Claude" };
