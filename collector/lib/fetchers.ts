@@ -33,7 +33,12 @@ export type RawItem = {
   fuzzy?: boolean;
   /** Post X : compteurs bruts et liens cités (pour rattacher le post à la news qu'il partage) */
   x?: XPost;
+  /** Papiers Hugging Face : auteurs, dans l'ordre */
+  authors?: string[] | null;
 };
+
+/** Ce que le flux a publié face à ce qui est gardé (trous de collecte) ; oldest : article daté le plus ancien du flux */
+export type FeedStats = { raw: number; too_old: number; over_max: number; oldest: string | null };
 
 export type FetchContext = {
   /** Renvoie les url_norm déjà connues parmi celles données. */
@@ -45,6 +50,7 @@ export type FetchOutcome = {
   notModified?: boolean;
   etag?: string | null;
   lastModified?: string | null;
+  stats?: FeedStats;
 };
 
 export type SourceWithCache = Source & { etag: string | null; last_modified: string | null };
@@ -119,7 +125,7 @@ async function fetchRss(src: SourceWithCache): Promise<FetchOutcome> {
   const res = await safeFetch(src.url, { headers });
   if (res.status === 304) return { items: [], notModified: true, etag: src.etag, lastModified: src.last_modified };
   const feed = await parseFeed(res.text);
-  const items = feed.items
+  const all = feed.items
     .filter((it) => it.link && it.title)
     .map((it) => ({
       url: it.link!,
@@ -128,10 +134,17 @@ async function fetchRss(src: SourceWithCache): Promise<FetchOutcome> {
       content_html: ((it as Record<string, unknown>)["content:encoded"] as string | undefined) || it.content || null,
       author: (it.creator as string | undefined) || (it.author as string | undefined) || null,
       published_at: iso(it.isoDate || it.pubDate),
-    }))
-    .filter((it) => recentEnough(it.published_at))
-    .slice(0, Number(src.config.max ?? 30));
-  return { items, etag: res.headers.get("etag"), lastModified: res.headers.get("last-modified") };
+    }));
+  const recent = all.filter((it) => recentEnough(it.published_at));
+  const items = recent.slice(0, Number(src.config.max ?? 30));
+  const dates = all.map((it) => (it.published_at ? Date.parse(it.published_at) : NaN)).filter(Number.isFinite);
+  const stats: FeedStats = {
+    raw: all.length,
+    too_old: all.length - recent.length,
+    over_max: recent.length - items.length,
+    oldest: dates.length ? new Date(Math.min(...dates)).toISOString() : null,
+  };
+  return { items, etag: res.headers.get("etag"), lastModified: res.headers.get("last-modified"), stats };
 }
 
 /** arXiv : pages de 50, jusqu'au premier papier déjà connu (ou la limite `max`). */
@@ -320,7 +333,7 @@ async function fetchHfModels(src: Source): Promise<RawItem[]> {
 }
 
 type HfPaper = {
-  paper: { id: string; title: string; summary?: string; upvotes?: number; publishedAt?: string };
+  paper: { id: string; title: string; summary?: string; upvotes?: number; publishedAt?: string; authors?: { name?: string }[] };
   numComments?: number;
   publishedAt?: string;
 };
@@ -336,6 +349,7 @@ async function fetchHfPapers(): Promise<RawItem[]> {
     comments: p.numComments ?? 0,
     published_at: iso(p.publishedAt || p.paper.publishedAt),
     discussion_url: `https://huggingface.co/papers/${p.paper.id}`,
+    authors: (p.paper.authors ?? []).map((a) => a?.name?.replace(/\s+/g, " ").trim() ?? "").filter(Boolean).slice(0, 20),
   }));
 }
 
@@ -406,7 +420,9 @@ export async function fetchSource(src: SourceWithCache, ctx: FetchContext): Prom
       throw new Error(`type de source inconnu : ${(src as Source).kind}`);
   }
   let items = clean(out.items);
+  const before = items.length;
   if (DATE_FROM_DETECTION.has(src.kind)) items = items.map((it) => ({ ...it, published_at: null }));
   else items = items.filter((it) => recentEnough(it.published_at));
-  return { ...out, items };
+  const stats: FeedStats = out.stats ?? { raw: before, too_old: before - items.length, over_max: 0, oldest: null };
+  return { ...out, items, stats };
 }

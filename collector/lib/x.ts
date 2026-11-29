@@ -20,7 +20,15 @@ export type XPost = {
   /** Liens externes cités dans le post (articles, dépôts…) */
   links: string[];
   method: "compte";
+  /** Fil auquel appartient le post (son propre identifiant s'il le commence) */
+  conversation_id?: string | null;
 };
+
+/** Suite de fil : un compte qui se répond à lui-même, vue dans une page déjà lue */
+export type XThreadPart = { id: string; handle: string; conversation_id: string; parent_id: string | null; posted_at: string; text: string; views: number | null; likes: number };
+const threadParts = new Map<string, XThreadPart>();
+/** Suites de fil rencontrées pendant ce passage (aucune requête de plus : elles viennent des pages lues pour les posts) */
+export const xThreadParts = (): XThreadPart[] => [...threadParts.values()];
 
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
@@ -180,6 +188,9 @@ type GqlTweet = {
     reply_count?: number;
     bookmark_count?: number;
     in_reply_to_status_id_str?: string;
+    in_reply_to_user_id_str?: string;
+    user_id_str?: string;
+    conversation_id_str?: string;
     retweeted_status_result?: unknown;
     entities?: { urls?: { expanded_url?: string }[] };
   };
@@ -220,10 +231,28 @@ function toPost(tw: GqlTweet): XPost | null {
   const l = tw.legacy;
   const author = tw.core?.user_results?.result?.legacy?.screen_name ?? tw.core?.user_results?.result?.core?.screen_name ?? "";
   if (!tw.rest_id || !l?.created_at || !author) return null;
-  if (l.retweeted_status_result || l.in_reply_to_status_id_str) return null;
+  if (l.retweeted_status_result) return null;
   const d = new Date(l.created_at);
   if (isNaN(d.getTime())) return null;
   const text = (tw.note_tweet?.note_tweet_results?.result?.text ?? l.full_text ?? "").replace(/\s*https:\/\/t\.co\/\w+\s*$/g, "").trim();
+  const idOk = (v: string | undefined) => (v && /^\d{1,25}$/.test(v) ? v : null);
+  if (l.in_reply_to_status_id_str) {
+    // Réponse : pas un post de plus, mais une suite de fil gardée à part quand le compte se répond à lui-même
+    const conv = idOk(l.conversation_id_str);
+    if (conv && l.user_id_str && l.in_reply_to_user_id_str === l.user_id_str && /^\d{1,25}$/.test(tw.rest_id)) {
+      threadParts.set(tw.rest_id, {
+        id: tw.rest_id,
+        handle: author,
+        conversation_id: conv,
+        parent_id: idOk(l.in_reply_to_status_id_str),
+        posted_at: d.toISOString(),
+        text,
+        views: tw.views?.count ? n(Number(tw.views.count)) : null,
+        likes: n(l.favorite_count),
+      });
+    }
+    return null;
+  }
   return {
     id: tw.rest_id,
     handle: author,
@@ -238,6 +267,7 @@ function toPost(tw: GqlTweet): XPost | null {
     bookmarks: n(l.bookmark_count),
     links: externalLinks((l.entities?.urls ?? []).map((x) => x.expanded_url)),
     method: "compte",
+    conversation_id: idOk(l.conversation_id_str),
   };
 }
 

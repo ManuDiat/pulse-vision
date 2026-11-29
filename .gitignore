@@ -65,6 +65,10 @@ ai-dossiers.json
 ai-dossiers-results.json
 collector/ai-dossiers.json
 collector/ai-dossiers-results.json
+ai-analysis.json
+ai-analysis-results.json
+collector/ai-analysis.json
+collector/ai-analysis-results.json
 ai-long.json
 ai-long-results.json
 collector/ai-long.json
@@ -73,3 +77,9 @@ ai-refit.json
 ai-refit-results.json
 collector/ai-refit.json
 collector/ai-refit-results.json
+ai-annexes*.json
+collector/ai-annexes*.json
+
+# Journal local du suivi de consommation de la notation
+ai-usage-log.jsonl
+collector/ai-usage-log.jsonl

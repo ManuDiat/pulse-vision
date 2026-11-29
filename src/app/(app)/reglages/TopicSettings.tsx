@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { db } from "@/lib/supabase";
 import { IconAdd, IconDelete, IconFollow } from "@/components/Icons";
+import { LangFlag } from "@/components/Flags";
 import { addTopic, deleteTopic, purgeTopic, restoreTopic, updateTopic } from "./actions";
 
 type TopicRow = {
@@ -68,6 +69,9 @@ function Fields({ t }: { t?: TopicRow }) {
  * (« Anthropic » et « Claude Code » peuvent coexister et partager des news).
  * L'aperçu montre ce que chaque sujet attrape, pour juger et ajuster les variantes.
  */
+/** Titre encore en écriture non latine : news étrangère pas encore traduite, on ne l'affiche pas. */
+const NON_LATIN = /[\u0400-\u04FF\u0590-\u05FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/;
+
 export async function TopicSettings() {
   const supabase = db();
   const since = new Date(Date.now() - PREVIEW_HOURS * 3600_000).toISOString();
@@ -75,7 +79,7 @@ export async function TopicSettings() {
     supabase.from("topics").select("*").order("position").order("name"),
     supabase
       .from("cluster_topics")
-      .select("topic_id, matched, clusters!inner(id, title, first_at)")
+      .select("topic_id, matched, clusters!inner(id, title, title_en, lang, first_at)")
       .gte("clusters.first_at", since)
       .limit(2000),
   ]);
@@ -83,7 +87,7 @@ export async function TopicSettings() {
   const all = (topics ?? []) as TopicRow[];
   const active = all.filter((t) => !t.archived_at);
   const archived = all.filter((t) => t.archived_at);
-  type Match = { topic_id: number; matched: string | null; clusters: { id: number; title: string; first_at: string } };
+  type Match = { topic_id: number; matched: string | null; clusters: { id: number; title: string; title_en: string | null; lang: string | null; first_at: string } };
   const byTopic = new Map<number, Match[]>();
   for (const m of (matches ?? []) as unknown as Match[]) {
     const list = byTopic.get(m.topic_id) ?? [];
@@ -107,6 +111,8 @@ export async function TopicSettings() {
       <div className="flex flex-col gap-4">
         {active.map((t) => {
           const found = (byTopic.get(t.id) ?? []).sort((a, b) => b.clusters.first_at.localeCompare(a.clusters.first_at));
+          // News étrangères : le titre anglais traduit, jamais le texte d'origine (choix d'Emmanuel)
+          const shown = found.filter((m) => (m.clusters.lang ? !!m.clusters.title_en : !NON_LATIN.test(m.clusters.title)));
           return (
             <details key={t.id} className="group rounded-xl border border-line bg-card">
               <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
@@ -126,9 +132,12 @@ export async function TopicSettings() {
                     <p className="m-0 text-sm text-muted">Aucune news sur {PREVIEW_HOURS} h. Ajoute des variantes si le sujet devrait en trouver.</p>
                   ) : (
                     <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
-                      {found.slice(0, 5).map((m) => (
+                      {shown.slice(0, 5).map((m) => (
                         <li key={m.clusters.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
-                          <span className="min-w-0 text-fg">{m.clusters.title}</span>
+                          <span className="inline-flex min-w-0 items-baseline gap-2 text-fg">
+                            {m.clusters.lang && <LangFlag lang={m.clusters.lang} className="self-center" />}
+                            <span lang={m.clusters.lang ? "en" : undefined}>{m.clusters.lang ? m.clusters.title_en : m.clusters.title}</span>
+                          </span>
                           {m.matched && <span className="text-xs text-subtle">via « {m.matched} »</span>}
                         </li>
                       ))}

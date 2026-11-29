@@ -36,6 +36,8 @@ export type Src = {
   default_category: string | null;
   needs_ai_filter: boolean;
   active: boolean;
+  /** Source qui fait foi : blog d'un labo, compte X d'une entreprise ou de son dirigeant */
+  official: boolean;
   last_status: string | null;
   last_error: string | null;
   last_fetched_at: string | null;
@@ -275,6 +277,7 @@ function EditPanel({
 
       <div className="flex flex-col gap-3 border-t border-line pt-4">
         <Toggle label="Garder seulement l'IA" hint="Ne garde que ses articles qui parlent d'IA. Utile pour un média généraliste qui parle aussi d'autre chose." checked={s.needs_ai_filter} onChange={(v) => onSave({ needs_ai_filter: v })} />
+        <Toggle label="Source officielle" hint="Blog d'un labo, compte X d'une entreprise ou de son dirigeant, institution : ce qu'elle publie fait foi. Sert aux vues Fuites avant l'annonce et Post faisant foi." checked={s.official} onChange={(v) => onSave({ official: v })} />
         <Toggle label={s.active ? "Collectée" : "En pause"} hint="Lue à chaque collecte. Décoche pour la mettre en pause : ses articles déjà lus restent." checked={s.active} onChange={(v) => onSave({ active: v })} />
       </div>
 
@@ -751,6 +754,7 @@ export function SourcesManager({
                         <span className={`block truncate text-xs ${isError(s) ? "text-rose-300" : "text-subtle"}`}>
                           {KIND_LABEL[s.kind]} · {status}
                           {s.needs_ai_filter ? " · seulement l'IA" : ""}
+                          {s.official ? " · officielle" : ""}
                         </span>
                       </span>
                       <span className="hidden w-44 truncate text-xs text-muted md:block">
