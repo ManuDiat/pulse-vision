@@ -2,8 +2,14 @@
 // alignés sur la migration 0040 (_check_ai_extra, _check_dossier_analysis). Voir docs/tache-notation.md.
 
 export const isNull = (v: unknown) => v === undefined || v === null;
+/** Nombre de caractères comme length() de Postgres : points de code, pas unités UTF-16 (un emoji compte pour un) */
+export const chars = (s: string) => {
+  let n = 0;
+  for (const _ of s) n++;
+  return n;
+};
 /** Texte d'au plus max caractères, avec au moins un caractère non blanc */
-export const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max && /\S/.test(v);
+export const str = (v: unknown, max: number) => typeof v === "string" && chars(v) <= max && /\S/.test(v);
 export const optStr = (v: unknown, max: number) => isNull(v) || str(v, max);
 export const oneOf = (v: unknown, vals: string[]) => typeof v === "string" && vals.includes(v);
 export const optOneOf = (v: unknown, vals: string[]) => isNull(v) || oneOf(v, vals);
@@ -73,10 +79,39 @@ export const EXTRA_RULES: Record<(typeof EXTRA_KEYS)[number], [(v: unknown) => b
     (v) => isNull(v) || (objKeys(v, ["name", "channels", "retired", "price", "benchmarks"]) && str(v.name, 120)
       && arr(v.channels, 10) && items(v.channels).every((c) => str(c, 40)) && arr(v.retired, 10) && items(v.retired).every((r) => str(r, 120))
       && optStr(v.price, 120) && arr(v.benchmarks, 10)
-      && items(v.benchmarks).every((b) => objKeys(b, ["name", "score"]) && str(b.name, 120) && (typeof b.score === "number" || str(b.score, 40)))),
+      && items(v.benchmarks).every((b) => objKeys(b, ["name", "score"]) && str(b.name, 120) && ((typeof b.score === "number" && Number.isFinite(b.score)) || str(b.score, 40)))),
     "{ name, channels: [..], retired: [..], price: texte ou null, benchmarks: [{ name, score }] } ou null",
   ],
 };
 
-/** Taille comptée comme la base (texte jsonb : espace après « : » et « , ») */
-export const jsonbBytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v, null, 1).replace(/\n\s*/g, " ").replace(/([[{]) /g, "$1").replace(/ ([\]}])/g, "$1"));
+/** Écriture décimale d'un nombre comme la sortie de numeric, sans exposant (1e21 : un 1 suivi de 21 zéros) */
+function numericText(n: number): string {
+  const s = String(n);
+  const m = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(s);
+  if (!m) return s;
+  const digits = m[2] + (m[3] ?? "");
+  const point = m[2].length + Number(m[4]);
+  if (point <= 0) return `${m[1]}0.${"0".repeat(-point)}${digits}`;
+  if (point >= digits.length) return m[1] + digits + "0".repeat(point - digits.length);
+  return `${m[1]}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+/** Octets du texte jsonb d'une valeur déjà passée par JSON */
+function jsonbText(v: unknown): number {
+  if (v === null) return 4;
+  if (typeof v === "boolean") return v ? 4 : 5;
+  if (typeof v === "number") return numericText(v).length;
+  // Chaîne : mêmes échappements que jsonb (\" \\ \n \u0001…), le reste en UTF-8 brut ; contenu jamais réécrit
+  if (typeof v === "string") return Buffer.byteLength(JSON.stringify(v));
+  if (Array.isArray(v)) return v.length ? 2 + v.reduce((s: number, x) => s + jsonbText(x), 0) + 2 * (v.length - 1) : 2;
+  // Objet : « "clé": valeur », séparés par « , »
+  const e = Object.entries(v as Record<string, unknown>);
+  return e.length ? 2 + e.reduce((s, [k, x]) => s + Buffer.byteLength(JSON.stringify(k)) + 2 + jsonbText(x), 0) + 2 * (e.length - 1) : 2;
+}
+/**
+ * Taille comptée comme la base : octet_length(valeur::jsonb::text), espace après « : » et « , », nombres sans exposant.
+ * La valeur est d'abord normalisée comme à l'envoi (JSON.stringify : undefined retiré, NaN et Infinity changés en null).
+ */
+export const jsonbBytes = (v: unknown) => {
+  const s = JSON.stringify(v);
+  return s === undefined ? 0 : jsonbText(JSON.parse(s));
+};
