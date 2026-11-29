@@ -34,6 +34,7 @@ jobs:
       - run: npx tsx ai/embed.ts
         env:
           EMBED_DRY: "1"
+          EMBED_MODELS: Xenova/multilingual-e5-small,Xenova/paraphrase-multilingual-MiniLM-L12-v2
           EMBED_CACHE: /home/runner/.cache/pulse-embed
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

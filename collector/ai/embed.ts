@@ -11,7 +11,8 @@ import { db, must } from "../lib/db";
 
 export const MODEL = "Xenova/multilingual-e5-small";
 /** Préfixe attendu par la famille e5 ; « query: » pour tous les textes, car on compare des news entre elles */
-const PREFIX = "query: ";
+let currentModel = MODEL;
+let currentPrefix = "query: ";
 const BATCH = 32;
 const SAVE_EVERY = 128;
 const MAX_PER_RUN = Number(process.env.EMBED_MAX ?? 3000);
@@ -23,7 +24,7 @@ let extractor: FeatureExtractionPipeline | null = null;
 async function model(): Promise<FeatureExtractionPipeline> {
   // Typage simplifié : la signature générique de pipeline() est trop lourde pour TypeScript
   const load = pipeline as unknown as (task: string, model: string, opts: { dtype: string }) => Promise<FeatureExtractionPipeline>;
-  if (!extractor) extractor = await load("feature-extraction", MODEL, { dtype: "q8" });
+  if (!extractor) extractor = await load("feature-extraction", currentModel, { dtype: "q8" });
   return extractor;
 }
 
@@ -32,7 +33,7 @@ export async function embed(texts: string[]): Promise<number[][]> {
   const m = await model();
   const out: number[][] = [];
   for (let i = 0; i < texts.length; i += BATCH) {
-    const t = await m(texts.slice(i, i + BATCH).map((s) => PREFIX + s), { pooling: "mean", normalize: true });
+    const t = await m(texts.slice(i, i + BATCH).map((s) => currentPrefix + s), { pooling: "mean", normalize: true });
     out.push(...(t.tolist() as number[][]));
   }
   return out;
@@ -42,32 +43,60 @@ const dot = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0)
 /** Format texte de pgvector, arrondi pour alléger l'envoi (la base stocke en demi-précision) */
 const toVector = (v: number[]) => `[${v.map((x) => x.toFixed(5)).join(",")}]`;
 
+/**
+ * Essai sans écriture : compare des modèles sur de vrais cas.
+ * - Paires « même événement » : deux articles de titres différents rangés dans la même news (souvent deux langues).
+ * - Paires au hasard : deux articles de news différentes.
+ * - Une question d'exemple : les 5 news les plus proches.
+ */
 async function dryRun() {
   const rows = must(
     await db()
       .from("clusters")
-      .select("id, title, title_full, articles(excerpt)")
-      .gt("source_count", 0)
+      .select("id, title, title_fr, articles(title, excerpt)")
+      .gt("source_count", 1)
       .order("first_seen_at", { ascending: false })
-      .limit(80),
+      .limit(400),
     "lecture des news",
-  ) as { id: number; title: string; title_full: string | null; articles: { excerpt: string | null }[] }[];
-  const texts = rows.map((r) => {
-    const ex = r.articles.find((a) => a.excerpt)?.excerpt?.slice(0, 400);
-    return ((r.title_full || r.title) + (ex ? ` — ${ex}` : "")).slice(0, 600);
-  });
-  const t0 = Date.now();
-  const vecs = await embed(texts);
-  console.log(`${vecs.length} empreintes de ${vecs[0]?.length} nombres en ${((Date.now() - t0) / 1000).toFixed(1)} s (modèle compris)`);
-  const pairs: [number, number, number][] = [];
-  for (let i = 0; i < vecs.length; i++) for (let j = i + 1; j < vecs.length; j++) pairs.push([dot(vecs[i], vecs[j]), i, j]);
-  pairs.sort((a, b) => b[0] - a[0]);
-  const show = (k: number) => (rows[k].title_full || rows[k].title).slice(0, 90);
-  console.log("Paires les plus proches :");
-  for (const [s, i, j] of pairs.slice(0, 15)) console.log(`${s.toFixed(3)}  #${rows[i].id} ${show(i)}\n       #${rows[j].id} ${show(j)}`);
-  const sims = pairs.map((p) => p[0]);
-  const q = (f: number) => sims[Math.floor(sims.length * f)].toFixed(3);
-  console.log(`Répartition des similarités : 1 % = ${q(0.01)}, 10 % = ${q(0.1)}, médiane = ${q(0.5)}`);
+  ) as { id: number; title: string; title_fr: string | null; articles: { title: string; excerpt: string | null }[] }[];
+  const same: [string, string][] = [];
+  for (const r of rows) {
+    const t = [...new Set(r.articles.map((a) => a.title.trim()))];
+    if (t.length >= 2) same.push([t[0], t[1]]);
+  }
+  const pick = same.slice(0, 120);
+  const rand: [string, string][] = pick.map((p, i) => [p[0], pick[(i + 37) % pick.length][1]]);
+  const corpus = rows.slice(0, 300).map((r) => r.title_fr || r.title);
+  const question = "Quand sort le prochain grand modèle d'OpenAI ?";
+  for (const name of (process.env.EMBED_MODELS ?? MODEL).split(",")) {
+    extractor = null;
+    currentModel = name;
+    currentPrefix = name.includes("e5") ? "query: " : "";
+    const t0 = Date.now();
+    const sim = async (pairs: [string, string][]) => {
+      const a = await embed(pairs.map((p) => p[0]));
+      const b = await embed(pairs.map((p) => p[1]));
+      return a.map((v, i) => dot(v, b[i]));
+    };
+    const s1 = await sim(pick);
+    const s0 = await sim(rand);
+    // Part des paires « même événement » mieux notées qu'une paire au hasard (1 = parfait, 0,5 = au hasard)
+    let win = 0;
+    for (const x of s1) for (const y of s0) win += x > y ? 1 : x === y ? 0.5 : 0;
+    const auc = win / (s1.length * s0.length);
+    const sorted0 = [...s0].sort((x, y) => y - x);
+    const cut = sorted0[Math.floor(sorted0.length * 0.02)];
+    const recall = s1.filter((x) => x > cut).length / s1.length;
+    const med = (v: number[]) => [...v].sort((x, y) => x - y)[Math.floor(v.length / 2)].toFixed(3);
+    console.log(`\n== ${name} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    console.log(`${pick.length} paires même événement, médiane ${med(s1)} ; au hasard, médiane ${med(s0)}`);
+    console.log(`Séparation (AUC) ${auc.toFixed(3)} ; au seuil qui laisse passer 2 % des paires au hasard (${cut.toFixed(3)}), ${(recall * 100).toFixed(0)} % des vraies paires trouvées`);
+    const [q] = await embed([question]);
+    const docs = await embed(corpus);
+    const top = docs.map((v, i) => [dot(q, v), i] as const).sort((x, y) => y[0] - x[0]).slice(0, 5);
+    console.log(`Question « ${question} » :`);
+    for (const [s, i] of top) console.log(`  ${s.toFixed(3)}  ${corpus[i].slice(0, 100)}`);
+  }
 }
 
 async function run() {
