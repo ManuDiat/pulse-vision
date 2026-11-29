@@ -48,6 +48,8 @@ const FAMILY_OF: Record<string, Family> = {
   "fil-continu": "naviguer", "par-date": "naviguer", facettes: "naviguer", phrases: "naviguer", "lecture-longue": "lire", "en-chiffres": "lire", kiosque: "objets", "carte-jour": "objets", "carte-mentale": "liens", integrations: "marche", contradictions: "liens", proximite: "naviguer", soustraction: "naviguer", "dans-ceux-ci": "naviguer", onglets: "naviguer", fenetre: "objets", volets: "objets", "index-miniature": "naviguer", plateau: "objets", kanban: "toi", voix: "liens", "hugging-face": "marche", papiers: "marche", langues: "monde", "ampleur-recurrente": "temps", provenance: "monde", "deux-panneaux": "lire", signets: "toi", palette: "naviguer", "themes-hesitants": "controle", "tri-aveugle": "toi", "premiere-page-bis": "comparer", escalier: "sources", "arbre-reprises": "sources", "ligne-courbe": "sources", "deux-rives": "monde", "flux-sources": "sources", "semaine-semaine": "temps", mois: "temps", "avant-apres": "temps", "ce-jour-la": "temps", "erreurs-pronostic": "toi", regrets: "toi", "raisons-score": "controle", "mon-journal": "toi", "lectures-monde": "toi", "zones-blanches": "toi", sablier: "toi", historique: "toi", "avis-exposition": "controle", "budget-defilement": "controle", "il-y-a-un-mois": "temps", "courbe-90-jours": "temps", "mots-qui-montent": "mots", "sujets-jumeaux": "liens", edition: "lire", chemins: "liens", "taille-modeles": "marche", "ligne-vie-produit": "marche", villes: "monde", saga: "liens", "reprise-paragraphe": "lire", "requetes-veille": "naviguer", "a-lire-plus-tard": "toi", "ecran-mural": "objets", "resume-ancre": "mots", eventail: "mots", telegramme: "lire", "cases-sans-mesure": "x", "fraicheur-compteurs": "x", "x-par-theme": "x", "rendement-source": "sources", "bruit-source": "sources", "effet-recrutement": "controle", "echelle-montants": "argent", "argent-theme": "argent", "compteur-milliards": "argent", investisseurs: "argent",
   pays: "monde", proprietaires: "sources", fuites: "x", "post-foi": "x", pieces: "sources", recruter: "sources", trous: "controle", parution: "controle", stabilite: "controle", rectifications: "lire", passages: "x", "age-egal": "x", "fil-x": "x", auteurs: "marche",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
+  // Groupe C, paquet 2 : passe par dossier (dossier_analysis)
+  questions: "liens", apport: "liens", "promesses-echues": "temps", precedents: "temps", conditions: "temps", annulees: "liens", "papier-usage": "liens", differees: "temps", "en-vigueur": "liens", suites: "liens", barre: "liens",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
 
@@ -297,17 +299,27 @@ export const VIEWS: ViewDef[] = [
   { slug: "depots", name: "Dépôts qui montent", question: "Quels dépôts gagnent le plus d'étoiles ?", from: "4", ready: false, needs: "GitHub, retiré exprès de la collecte le 28/11" },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
     { slug: "terrains", name: "Terrains d'effet", question: "Où cette annonce change-t-elle quelque chose ?", from: "2", ready: false, needs: "les pays concernés" },
-  { slug: "ricochets", name: "Ricochets", question: "Qu'est-ce qui a déclenché quoi ?", from: "2", ready: false, needs: "les liens de cause à effet" },
+  { slug: "ricochets", name: "Ricochets", question: "Qu'est-ce qui a déclenché quoi ?", from: "2", ready: true },
   { slug: "edition", name: "Édition pliée", question: "Quelle édition puis-je lire jusqu'au bout ?", from: "2", ready: true },
-  { slug: "barre", name: "À la barre", question: "Sur quel fait précis porte le désaccord ?", from: "2", ready: false, needs: "les affirmations et leurs auteurs" },
+  { slug: "barre", name: "À la barre", question: "Sur quel fait précis porte le désaccord ?", from: "2", ready: true },
   { slug: "habitude", name: "Hors habitude", question: "Qu'est-ce qui détonne ?", from: "2", ready: false, needs: "plusieurs semaines d'historique des rédactions par thème (possible vers le 27/12)" },
   { slug: "acteurs", name: "Carnet d'acteurs", question: "Qui agit sur plusieurs fronts ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "angles-morts", name: "Angles morts", question: "Que manquerais-je en suivant une seule source ?", from: "2", ready: true },
   { slug: "banc", name: "Banc d'essai", question: "Quelles annonces de modèles sont comparables ?", from: "2", ready: false, needs: "les scores revendiqués" },
   { slug: "agenda", name: "Agenda des suites", question: "Quand revenir sur cette affaire ?", from: "2", ready: false, needs: "les échéances annoncées" },
   { slug: "chemins", name: "Chemins de lecture", question: "Où poursuivre ma lecture ?", from: "2", ready: true },
-  { slug: "questions", name: "Questions ouvertes", question: "Quelle question reste en suspens dans chaque affaire ?", from: "C", ready: false, needs: "la question de chaque dossier" },
+  { slug: "questions", name: "Questions ouvertes", question: "Quelle question reste en suspens dans chaque affaire ?", from: "C", ready: true },
   { slug: "statut", name: "Confirmé, rapporté, rumeur", question: "Qu'est-ce qui est sûr, et qu'est-ce qui ne l'est pas encore ?", from: "C", ready: false, needs: "le degré de confirmation" },
+  // Groupe C, paquet 2 (29/11) : passe par dossier, lue dans dossier_analysis (remplie à la notation depuis le 29/11)
+  { slug: "apport", name: "Apport propre", question: "Qu'apporte de neuf chaque news d'une affaire ?", from: "C", ready: true },
+  { slug: "promesses-echues", name: "Promesses échues", question: "Qu'est-ce qui était promis pour une date déjà passée ?", from: "C", ready: true },
+  { slug: "precedents", name: "Précédents datés", question: "Quels faits plus anciens éclairent les affaires du moment ?", from: "C", ready: true },
+  { slug: "conditions", name: "Conditions remplies", question: "Quelles promesses ont été tenues ?", from: "C", ready: true },
+  { slug: "annulees", name: "Décisions annulées", question: "Qu'est-ce qui a été décidé, puis défait ?", from: "C", ready: true },
+  { slug: "papier-usage", name: "Du papier à l'usage", question: "Qu'est-ce qui n'est que proposé, et qu'est-ce qui s'applique déjà ?", from: "C", ready: true },
+  { slug: "differees", name: "Rencontres différées", question: "Quels rendez-vous annoncés attendent encore, et pour quand ?", from: "C", ready: true },
+  { slug: "en-vigueur", name: "Décision en vigueur", question: "Qu'est-ce qui s'applique aujourd'hui dans chaque affaire ?", from: "C", ready: true },
+  { slug: "suites", name: "Suites expérimentales", question: "De quoi sont faites les suites d'une affaire : précisions, réponses, décisions ?", from: "C", ready: true },
 ];
 
 export const viewBySlug = new Map(VIEWS.map((v) => [v.slug, v]));

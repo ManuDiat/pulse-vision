@@ -40,6 +40,8 @@ import { BinomesView, CarteSourceView, DuelsView, EndormiesView, ExclusivitesVie
 import { BristolView, ChiffresView, CitationsView, ConcordanceView, ConsequenceView, ExpressionsView, IncipitsView, LexiqueView, MargeView, OrphelinesView, SiglesView } from "@/components/ViewsWords";
 import { AgeEgalView, AuteursView, FilXView, FuitesView, ParutionView, PassagesView, PaysView, PiecesView, PostFoiView, ProprietairesView, ProvenanceView, RecruterView, RectificationsView, StabiliteView, TrousView } from "@/components/ViewsDonnees";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
+// Groupe C, paquet 2 : passe par dossier
+import { AnnuleesView, ApportView, BarreView, ConditionsView, DiffereesView, EnVigueurView, PapierUsageView, PrecedentsView, PromessesEchuesView, QuestionsView, RicochetsView, SuitesView } from "@/components/ViewsDossiers";
 
 export const dynamic = "force-dynamic";
 
@@ -277,6 +279,19 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   terminal: TerminalView,
   index: IndexView,
   entonnoir: EntonnoirView,
+  // Groupe C, paquet 2 : passe par dossier
+  ricochets: RicochetsView,
+  barre: BarreView,
+  questions: QuestionsView,
+  apport: ApportView,
+  "promesses-echues": PromessesEchuesView,
+  precedents: PrecedentsView,
+  conditions: ConditionsView,
+  annulees: AnnuleesView,
+  "papier-usage": PapierUsageView,
+  differees: DiffereesView,
+  "en-vigueur": EnVigueurView,
+  suites: SuitesView,
 };
 const DEFAULT_PERIOD: ViewPeriod = "24h";
 const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", "3": "Galerie 3", "4": "Galerie 4", C: "Idée de Claude" };
