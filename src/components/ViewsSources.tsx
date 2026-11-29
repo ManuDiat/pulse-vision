@@ -168,7 +168,7 @@ function peakOf(hours: number[]) {
 }
 
 /** Choix d'une rédaction par des pastilles (les plus actives) ; la rédaction active reste toujours affichée */
-function Picker({ label, list, current, href }: { label: string; list: Editor[]; current: Editor | undefined; href: (slug: string) => string }) {
+export function Picker({ label, list, current, href }: { label: string; list: Editor[]; current: Editor | undefined; href: (slug: string) => string }) {
   const shown = list.slice(0, 12);
   if (current && !shown.includes(current)) shown.unshift(current);
   return (
