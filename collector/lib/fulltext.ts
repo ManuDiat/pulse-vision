@@ -41,6 +41,39 @@ export function htmlToText(html: string | null | undefined): string | null {
   return cleanText(document.body?.textContent ?? "");
 }
 
+const MAX_LINK_HOSTS = 20;
+const bare = (h: string) => h.toLowerCase().replace(/^www\./, "");
+/**
+ * Sites cités par un texte HTML (liens du corps de l'article), sans le site de l'article lui-même.
+ * On ne garde que le nom du site, pas l'adresse : de quoi savoir à quoi l'article renvoie, sans alourdir la base.
+ */
+export function linkHosts(html: string | null | undefined, pageUrl: string): string[] {
+  if (!html) return [];
+  let own: string;
+  try {
+    own = bare(new URL(pageUrl).hostname);
+  } catch {
+    return [];
+  }
+  const { document } = parseHTML(`<!doctype html><html><body>${html.length > MAX_HTML_CHARS ? html.slice(0, MAX_HTML_CHARS) : html}</body></html>`);
+  const out = new Set<string>();
+  for (const a of document.querySelectorAll("a[href]")) {
+    let h: string;
+    try {
+      const u = new URL(a.getAttribute("href") ?? "", pageUrl);
+      if (u.protocol !== "http:" && u.protocol !== "https:") continue;
+      h = bare(u.hostname);
+    } catch {
+      continue;
+    }
+    // Le site lui-même et ses sous-domaines (newsletter, boutique) ne disent rien de ce que l'article cite
+    if (!h.includes(".") || h === own || h.endsWith(`.${own}`) || own.endsWith(`.${h}`)) continue;
+    out.add(h.slice(0, 120));
+    if (out.size >= MAX_LINK_HOSTS) break;
+  }
+  return [...out];
+}
+
 export function shouldSkip(url: string): boolean {
   try {
     const u = new URL(url);
@@ -52,6 +85,11 @@ export function shouldSkip(url: string): boolean {
 
 /** Contenu principal d'une page HTML, ou null. */
 export function extractFromHtml(html: string, url: string): string | null {
+  return extractPage(html, url).text;
+}
+
+/** Contenu principal d'une page HTML (ou null) et sites cités dans ce contenu */
+export function extractPage(html: string, url: string): { text: string | null; hosts: string[] } {
   const { document } = parseHTML(html.length > MAX_HTML_CHARS ? html.slice(0, MAX_HTML_CHARS) : html);
   // Readability a besoin de l'adresse pour résoudre les liens relatifs
   try {
@@ -61,15 +99,23 @@ export function extractFromHtml(html: string, url: string): string | null {
   }
   const article = new Readability(document as unknown as Document, { charThreshold: 300 }).parse();
   const text = htmlToText(article?.content ?? null) ?? cleanText(article?.textContent ?? null);
-  return text && text.length >= MIN_PAGE_CHARS ? text : null;
+  return { text: text && text.length >= MIN_PAGE_CHARS ? text : null, hosts: linkHosts(article?.content ?? null, url) };
 }
 
 export type TextResult =
-  | { status: "ok"; text: string; source: "flux" | "page" }
-  | { status: "vide" | "erreur" | "ignore"; error?: string };
+  | { status: "ok"; text: string; source: "flux" | "page"; hosts?: string[] }
+  | { status: "vide" | "erreur" | "ignore"; error?: string; hosts?: string[] };
 
-/** Texte complet d'un article : celui du flux s'il est assez long, sinon celui de la page. */
-export async function articleText(url: string, feedText?: string | null): Promise<TextResult> {
+/**
+ * Texte complet d'un article : celui du flux s'il est assez long, sinon celui de la page.
+ * hosts : sites cités dans le contenu retenu (feedHosts pour le contenu du flux).
+ */
+export async function articleText(url: string, feedText?: string | null, feedHosts: string[] = []): Promise<TextResult> {
+  const r = await articleTextOnly(url, feedText);
+  return r.hosts ? r : { ...r, hosts: feedHosts };
+}
+
+async function articleTextOnly(url: string, feedText?: string | null): Promise<TextResult> {
   const fromFeed = cleanText(feedText);
   if (fromFeed && fromFeed.length >= MIN_FEED_CHARS) return { status: "ok", text: fromFeed, source: "flux" };
   // À défaut de mieux, le début donné par le flux, s'il dit quelque chose
@@ -80,9 +126,9 @@ export async function articleText(url: string, feedText?: string | null): Promis
     const res = await safeFetch(url, { headers: { Accept: "text/html,application/xhtml+xml" } });
     const type = res.headers.get("content-type") ?? "";
     if (type && !/text\/html|application\/xhtml\+xml/i.test(type)) return fallback ?? { status: "ignore" };
-    const text = extractFromHtml(res.text, url);
+    const { text, hosts } = extractPage(res.text, url);
     // Le texte de la page, sauf s'il est plus court que celui du flux (page de blocage, consentement)
-    if (text && (!fallback || text.length >= (fromFeed?.length ?? 0))) return { status: "ok", text, source: "page" };
+    if (text && (!fallback || text.length >= (fromFeed?.length ?? 0))) return { status: "ok", text, source: "page", hosts };
     return fallback ?? { status: "vide" };
   } catch (e) {
     return fallback ?? { status: "erreur", error: e instanceof Error ? e.message : String(e) };
