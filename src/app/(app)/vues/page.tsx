@@ -39,6 +39,8 @@ import { BenchmarksView, CalendrierSortiesView, ConcurrentsView, CouverturesView
 import { BinomesView, CarteSourceView, DuelsView, EndormiesView, ExclusivitesView, HorairesView, MurSourcesView, PremiersView, SansElleView, SourceSujetView, SuiveursView, TableauSourcesView, TicketView } from "@/components/ViewsSources";
 import { BristolView, ChiffresView, CitationsView, ConcordanceView, ConsequenceView, ExpressionsView, IncipitsView, LexiqueView, MargeView, OrphelinesView, SiglesView } from "@/components/ViewsWords";
 import { AgeEgalView, AuteursView, FilXView, FuitesView, ParutionView, PassagesView, PaysView, PiecesView, PostFoiView, ProprietairesView, ProvenanceView, RecruterView, RectificationsView, StabiliteView, TrousView } from "@/components/ViewsDonnees";
+// Groupe C, paquet 1c : argent et produits
+import { ArdoiseView, ArgentVerseView, BancView, CanauxView, CompatibilitesView, DoublesCasquettesView, NatureFondsView, RecusView, RetiresView, ValorisationView } from "@/components/ViewsArgent";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 
 export const dynamic = "force-dynamic";
@@ -277,6 +279,17 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   terminal: TerminalView,
   index: IndexView,
   entonnoir: EntonnoirView,
+  // Groupe C, paquet 1c : argent et produits
+  banc: BancView,
+  "argent-verse": ArgentVerseView,
+  "nature-fonds": NatureFondsView,
+  "doubles-casquettes": DoublesCasquettesView,
+  valorisation: ValorisationView,
+  canaux: CanauxView,
+  retires: RetiresView,
+  compatibilites: CompatibilitesView,
+  recus: RecusView,
+  ardoise: ArdoiseView,
 };
 const DEFAULT_PERIOD: ViewPeriod = "24h";
 const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", "3": "Galerie 3", "4": "Galerie 4", C: "Idée de Claude" };
