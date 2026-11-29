@@ -5,6 +5,7 @@
 //   npm run xlink -- apply [ai-xlink-results.json] [ai-xlink.json]  envoie les décisions de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { logStep } from "../lib/steplog";
 import { matchPosts, type NewsRow, type XRow } from "./xlink-match";
 
 async function prepare(out: string, token: string) {
@@ -67,8 +68,8 @@ async function main() {
   const token = process.env.SCORER_TOKEN;
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
   const [mode, a, b] = process.argv.slice(2);
-  if (mode === "prepare") return prepare(a ?? "ai-xlink.json", token);
-  if (mode === "apply") return apply(a ?? "ai-xlink-results.json", b ?? "ai-xlink.json", token);
+  if (mode === "prepare") return prepare(a ?? "ai-xlink.json", token).then(() => logStep("xlink", "in", a ?? "ai-xlink.json"));
+  if (mode === "apply") return apply(a ?? "ai-xlink-results.json", b ?? "ai-xlink.json", token).then(() => logStep("xlink", "out", a ?? "ai-xlink-results.json"));
   throw new Error("Usage : npm run xlink -- prepare|apply …");
 }
 

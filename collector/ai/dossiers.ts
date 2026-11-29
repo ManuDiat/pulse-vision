@@ -5,6 +5,7 @@
 //   npm run dossiers -- apply [ai-dossiers-results.json] [ai-dossiers.json]      envoie les dossiers de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { logStep } from "../lib/steplog";
 
 type Pending = { items: { id: number }[]; dossiers: { id: number }[]; earlier: { id: number }[] };
 
@@ -68,8 +69,8 @@ async function main() {
   const token = process.env.SCORER_TOKEN;
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
   const [mode, a, b] = process.argv.slice(2);
-  if (mode === "prepare") return prepare(a ?? "ai-dossiers.json", token);
-  if (mode === "apply") return apply(a ?? "ai-dossiers-results.json", b ?? "ai-dossiers.json", token);
+  if (mode === "prepare") return prepare(a ?? "ai-dossiers.json", token).then(() => logStep("dossiers", "in", a ?? "ai-dossiers.json"));
+  if (mode === "apply") return apply(a ?? "ai-dossiers-results.json", b ?? "ai-dossiers.json", token).then(() => logStep("dossiers", "out", a ?? "ai-dossiers-results.json"));
   throw new Error("Usage : npm run dossiers -- prepare|apply …");
 }
 

@@ -17,6 +17,7 @@ const TABS = [
   { key: "outils", label: "Outils de l'algo" },
   { key: "vues", label: "Usage des vues" },
   { key: "apprentissage", label: "Apprentissage" },
+  { key: "conso", label: "Consommation IA" },
   { key: "base", label: "Base" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -60,6 +61,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
       {tab === "outils" && <ToolsTab />}
       {tab === "vues" && <UsageTab />}
       {tab === "apprentissage" && <LearningTab />}
+      {tab === "conso" && <ConsoTab />}
       {tab === "base" && <BaseTab />}
     </div>
   );
@@ -143,6 +145,159 @@ function ToolsTab() {
       ) : (
         <p className="m-0 text-sm text-muted">Aucun outil de réglage pour l&apos;instant.</p>
       )}
+    </section>
+  );
+}
+
+type Run = {
+  session: string;
+  label: string;
+  started_at: string;
+  finished_at: string;
+  model: string | null;
+  turns: number;
+  input_tokens: number;
+  cache_write_tokens: number;
+  cache_read_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  cost_complete: boolean;
+  steps: Record<string, { items: number; done?: number; in_kb: number; out_kb: number; lots: number }>;
+};
+
+const STEP_NAMES: [string, string][] = [
+  ["notation", "Notation"],
+  ["xlink", "Posts X"],
+  ["regroup", "Doublons"],
+  ["magnitude", "Ampleur"],
+  ["dossiers", "Dossiers"],
+  ["refit", "Renotation"],
+  ["long", "Versions longues"],
+];
+
+/** Consommation de la tâche de notation, passage par passage (relevé en fin de passage, npm run usage -- record) */
+async function ConsoTab() {
+  const since = new Date(Date.now() - 7 * 86400_000).toISOString();
+  const cols = "session, label, started_at, finished_at, model, turns, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, cost_usd, cost_complete, steps";
+  // Production et tests à part : les totaux portent sur toute la période, seules les listes sont limitées
+  const [prodRes, testRes] = await Promise.all([
+    db().from("scoring_runs").select(cols).eq("label", "notation").gte("started_at", since).order("started_at", { ascending: false }).limit(2000),
+    db().from("scoring_runs").select(cols).neq("label", "notation").gte("started_at", since).order("started_at", { ascending: false }).limit(50),
+  ]);
+  const error = prodRes.error ?? testRes.error;
+  if (error) return <LoadError what="la consommation" message={error.message} />;
+  const norm = (rows: unknown) => ((rows ?? []) as Run[]).map((r) => ({ ...r, cost_usd: Number(r.cost_usd) }));
+  const prod = norm(prodRes.data);
+  const tests = norm(testRes.data);
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });
+  const days = new Map<string, { runs: number; cost: number; scored: number; out: number; min: number }>();
+  for (const r of prod) {
+    const d = days.get(day(r.started_at)) ?? { runs: 0, cost: 0, scored: 0, out: 0, min: 0 };
+    d.runs += 1;
+    d.cost += r.cost_usd;
+    d.scored += r.steps?.notation?.done ?? r.steps?.notation?.items ?? 0;
+    d.out += r.output_tokens;
+    d.min += (Date.parse(r.finished_at) - Date.parse(r.started_at)) / 60000;
+    days.set(day(r.started_at), d);
+  }
+  const fmt = (iso: string) => new Date(iso).toLocaleString("fr-FR", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const nf = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
+  const k = (n: number) => (n >= 1e6 ? `${nf.format(n / 1e6)} M` : n >= 1000 ? `${nf.format(Math.round(n / 1000))} k` : nf.format(n));
+  const usd = (n: number, complete = true) =>
+    `${complete ? "" : "≥ "}${new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)} $`;
+  const stepText = (r: Run) => {
+    if (!r.steps || Object.keys(r.steps).length === 0) return "étapes non relevées";
+    return (
+      STEP_NAMES.filter(([key]) => r.steps[key]?.items)
+        .map(([key, name]) => `${name} ${r.steps[key].done ?? r.steps[key].items}`)
+        .join(" · ") || "rien à traiter"
+    );
+  };
+  const cell = "py-2 pr-3 align-top";
+  return (
+    <section className="flex flex-col gap-6">
+      <div>
+        <h2 className="m-0 mb-1 text-lg font-semibold text-fg">Consommation de la notation</h2>
+        <p className="m-0 max-w-prose text-sm text-muted">
+          Relevé de chaque passage de la tâche de notation : jetons lus et écrits par l&apos;IA, durée, news traitées par étape. Le coût est un équivalent au tarif public de l&apos;API : la tâche tourne sur
+          l&apos;abonnement, ce chiffre sert à comparer les passages entre eux. Heures de Dubaï, 7 derniers jours.
+        </p>
+      </div>
+      {prod.length === 0 && <p className="m-0 text-sm text-muted">Aucun passage relevé pour l&apos;instant. Le premier relevé arrive à la fin du prochain passage.</p>}
+      {days.size > 0 && (
+        <div className="max-w-3xl overflow-x-auto" tabIndex={0} role="region" aria-label="Consommation par jour">
+          <table className="w-full min-w-[520px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-subtle">
+                <th className={cell}>Jour</th>
+                <th className={cell}>Passages</th>
+                <th className={cell}>News notées (acceptées)</th>
+                <th className={cell}>Jetons écrits par l&apos;IA</th>
+                <th className={cell}>Durée totale</th>
+                <th className={cell}>Coût équivalent</th>
+                <th className={cell}>Par news</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...days.entries()].map(([d, v]) => (
+                <tr key={d} className="border-b border-line/60">
+                  <td className={cell}>{new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}</td>
+                  <td className={cell}>{v.runs}</td>
+                  <td className={cell}>{v.scored}</td>
+                  <td className={cell}>{k(v.out)}</td>
+                  <td className={cell}>{Math.round(v.min)} min</td>
+                  <td className={`${cell} font-semibold text-fg`}>{usd(v.cost)}</td>
+                  <td className={cell}>{v.scored ? `${nf.format((v.cost / v.scored) * 100)} cents` : "–"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {[
+        { title: "Passages", list: prod.slice(0, 48) },
+        { title: "Mesures de test", list: tests },
+      ]
+        .filter((g) => g.list.length)
+        .map((g) => (
+          <div key={g.title}>
+            <h3 className="m-0 mb-2 text-base font-semibold text-fg">{g.title}</h3>
+            <div className="max-w-4xl overflow-x-auto" tabIndex={0} role="region" aria-label={g.title}>
+              <table className="w-full min-w-[760px] border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-line text-left text-subtle">
+                    <th className={cell}>Début</th>
+                    {g.title !== "Passages" && <th className={cell}>Mesure</th>}
+                    <th className={cell}>Traité</th>
+                    <th className={cell}>Durée</th>
+                    <th className={cell}>Échanges</th>
+                    <th className={cell}>Jetons lus en cache</th>
+                    <th className={cell}>Jetons mis en cache</th>
+                    <th className={cell}>Jetons lus hors cache</th>
+                    <th className={cell}>Jetons écrits</th>
+                    <th className={cell}>Coût</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.list.map((r) => (
+                    <tr key={r.session} className="border-b border-line/60">
+                      <td className={cell}>{fmt(r.started_at)}</td>
+                      {g.title !== "Passages" && <td className={cell}>{r.label}</td>}
+                      <td className={`${cell} text-muted`}>{stepText(r)}</td>
+                      <td className={cell}>{Math.max(1, Math.round((Date.parse(r.finished_at) - Date.parse(r.started_at)) / 60000))} min</td>
+                      <td className={cell}>{r.turns}</td>
+                      <td className={cell}>{k(r.cache_read_tokens)}</td>
+                      <td className={cell}>{k(r.cache_write_tokens)}</td>
+                      <td className={cell}>{k(r.input_tokens)}</td>
+                      <td className={cell}>{k(r.output_tokens)}</td>
+                      <td className={`${cell} font-semibold text-fg`}>{usd(r.cost_usd, r.cost_complete)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ))}
     </section>
   );
 }

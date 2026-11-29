@@ -8,6 +8,7 @@
 //   npm run regroup -- apply [ai-regroup-results.json] [ai-regroup.json]  envoie les décisions de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { logStep } from "../lib/steplog";
 import { pairsToCheck, type RegroupRow } from "./regroup-match";
 
 async function prepare(out: string, token: string) {
@@ -70,8 +71,8 @@ async function main() {
   const token = process.env.SCORER_TOKEN;
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
   const [mode, a, b] = process.argv.slice(2);
-  if (mode === "prepare") return prepare(a ?? "ai-regroup.json", token);
-  if (mode === "apply") return apply(a ?? "ai-regroup-results.json", b ?? "ai-regroup.json", token);
+  if (mode === "prepare") return prepare(a ?? "ai-regroup.json", token).then(() => logStep("regroup", "in", a ?? "ai-regroup.json"));
+  if (mode === "apply") return apply(a ?? "ai-regroup-results.json", b ?? "ai-regroup.json", token).then(() => logStep("regroup", "out", a ?? "ai-regroup-results.json"));
   throw new Error("Usage : npm run regroup -- prepare|apply …");
 }
 

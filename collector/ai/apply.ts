@@ -5,6 +5,7 @@
 // ex. npm run apply -- ai-results-1.json,ai-results-2.json ai-pending.json
 import { readFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { logStep } from "../lib/steplog";
 
 const resultsFile = process.argv[2] ?? "ai-results.json";
 const pendingFile = process.argv[3] ?? "ai-pending.json";
@@ -122,6 +123,7 @@ async function main() {
     "enregistrement des notes",
   ) as { scored: number; merged?: number; merge_refused?: [number, number][]; rejected: { item: string; error: string }[]; remaining_in_batch: number };
 
+  logStep("notation", "out", resultsFile, res.scored);
   console.log(`${res.scored} news notées, ${res.merged ?? 0} rattachées à une news existante, ${res.remaining_in_batch} restantes dans le lot.`);
   // Une fusion refusée n'est pas une erreur : la news reste à part (avis déjà donné, trop éloignée…)
   if (res.merge_refused?.length) console.log(`Fusions laissées de côté : ${res.merge_refused.map(([a, b]) => `${a}→${b}`).join(", ")}`);

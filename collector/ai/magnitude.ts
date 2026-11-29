@@ -7,6 +7,7 @@
 //   npm run magnitude -- apply [ai-magnitude-results.json] [ai-magnitude.json]   envoie les notes de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { logStep } from "../lib/steplog";
 
 type Item = { id: number; title_fr: string; summary_fr: string | null; why_fr: string | null; kind: string | null; category: string | null; editors: number; sources: string[] | null };
 
@@ -59,8 +60,8 @@ async function main() {
   const token = process.env.SCORER_TOKEN;
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
   const [mode, a, b] = process.argv.slice(2);
-  if (mode === "prepare") return prepare(a ?? "ai-magnitude.json", Number.parseInt(b ?? "300", 10) || 300, token);
-  if (mode === "apply") return apply(a ?? "ai-magnitude-results.json", b ?? "ai-magnitude.json", token);
+  if (mode === "prepare") return prepare(a ?? "ai-magnitude.json", Number.parseInt(b ?? "300", 10) || 300, token).then(() => logStep("magnitude", "in", a ?? "ai-magnitude.json"));
+  if (mode === "apply") return apply(a ?? "ai-magnitude-results.json", b ?? "ai-magnitude.json", token).then(() => logStep("magnitude", "out", a ?? "ai-magnitude-results.json"));
   throw new Error("Usage : npm run magnitude -- prepare|apply …");
 }
 

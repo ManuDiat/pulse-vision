@@ -8,6 +8,7 @@
 //   npm run refit -- apply [ai-refit-results.json] [ai-refit.json]   envoie les sous-notes de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { logStep } from "../lib/steplog";
 
 async function prepare(out: string, limit: number, token: string) {
   const data = must(await publicDb().rpc("refit_pending", { p_token: token, p_limit: limit }), "lecture des news à renoter") as {
@@ -63,8 +64,8 @@ async function main() {
   const token = process.env.SCORER_TOKEN;
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
   const [mode, a, b] = process.argv.slice(2);
-  if (mode === "prepare") return prepare(a ?? "ai-refit.json", Number.parseInt(b ?? "200", 10) || 200, token);
-  if (mode === "apply") return apply(a ?? "ai-refit-results.json", b ?? "ai-refit.json", token);
+  if (mode === "prepare") return prepare(a ?? "ai-refit.json", Number.parseInt(b ?? "200", 10) || 200, token).then(() => logStep("refit", "in", a ?? "ai-refit.json"));
+  if (mode === "apply") return apply(a ?? "ai-refit-results.json", b ?? "ai-refit.json", token).then(() => logStep("refit", "out", a ?? "ai-refit-results.json"));
   throw new Error("Usage : npm run refit -- prepare|apply …");
 }
 
