@@ -66,33 +66,51 @@ function Picker({ list, current, slug, base, label }: { list: ViewRow[]; current
 /** Paragraphes : séparés par une ligne vide, sinon par les retours simples */
 const paragraphs = (text: string) => {
   const blocks = /\n\s*\n/.test(text) ? text.split(/\n\s*\n/) : text.split(/\n/);
-  return blocks.map((p) => p.replace(/\s+/g, " ").trim()).filter((p) => p.length >= 40);
+  return blocks.map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
 };
-const sentences = (text: string) =>
-  text
-    .replace(/\s+/g, " ")
-    .split(/(?<=[.!?…])\s+(?=[\p{Lu}«"0-9])/u)
-    .map((s) => s.trim())
+// Découpage en phrases du français (abréviations, citations) ; découpage simple si le moteur ne le permet pas
+const sentences = (text: string) => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    return [...new Intl.Segmenter("fr", { granularity: "sentence" }).segment(flat)].map((x) => x.segment.trim()).filter(Boolean);
+  }
+  return flat
+    .split(/(?<=[.!?…»"])\s+(?=[\p{Lu}«"0-9])/u)
+    .map((x) => x.trim())
     .filter(Boolean);
+};
 /**
  * Repères communs à une phrase française et un paragraphe peut-être anglais : nombres, noms propres (mot à majuscule
  * hors début de phrase), sigles, et mots longs (8 lettres ou plus, souvent proches d'une langue à l'autre).
  */
 function anchors(s: string) {
   const out = new Set<string>();
-  for (const m of s.matchAll(/\d+(?:[.,]\d+)?/g)) out.add(m[0].replace(",", "."));
-  const words = s.match(/[\p{L}][\p{L}\p{N}'’-]*/gu) ?? [];
-  words.forEach((w, i) => {
-    if (/^\p{Lu}/u.test(w) && (i > 0 || /^\p{Lu}{2,}/u.test(w))) out.add(w.toLowerCase());
-    else if (w.length >= 8) out.add(w.toLowerCase().slice(0, 7));
-  });
+  // « 1 200 », « 1,200 » et « 1200 » donnent le même repère ; « 1,5 » et « 1.5 » aussi
+  for (const m of s.matchAll(/\d{1,3}(?:[ \u00a0\u202f,.]\d{3})+(?![\d])|\d+(?:[.,]\d+)?/g)) {
+    const raw = m[0];
+    out.add(/^\d{1,3}(?:[ \u00a0\u202f,.]\d{3})+$/.test(raw) ? raw.replace(/[ \u00a0\u202f,.]/g, "") : raw.replace(",", "."));
+  }
+  for (const part of sentences(s)) {
+    const words = part.match(/[\p{L}][\p{L}\p{N}'’-]*/gu) ?? [];
+    words.forEach((w, i) => {
+      if (/^\p{Lu}/u.test(w) && (i > 0 || /^\p{Lu}{2,}/u.test(w))) out.add(w.toLowerCase());
+      else if (w.length >= 8) out.add(w.toLowerCase().slice(0, 7));
+    });
+  }
   return out;
 }
-const scoreOf = (a: Set<string>, p: string) => {
-  const b = anchors(p);
-  let n = 0;
-  for (const x of a) if (b.has(x)) n += /^\d/.test(x) ? 2 : 1;
-  return n;
+/**
+ * Score d'un paragraphe : chaque repère commun pèse d'autant plus qu'il est rare dans l'article ; une année seule
+ * (19xx ou 20xx) pèse peu, un autre nombre pèse double.
+ */
+const scoreOf = (a: Set<string>, b: Set<string>, df: Map<string, number>, n: number) => {
+  let k = 0;
+  for (const x of a) {
+    if (!b.has(x)) continue;
+    const rare = Math.log(1 + n / (df.get(x) ?? 1));
+    k += (/^(?:19|20)\d\d$/.test(x) ? 0.3 : /^\d/.test(x) ? 2 : 1) * rare;
+  }
+  return k;
 };
 /** Texte complet le plus long de chaque news demandée (lots de 10 news, 400 articles au plus) */
 async function contentsOf(supabase: ViewProps["supabase"], ids: number[]) {
@@ -139,23 +157,24 @@ export async function ResumeAncreView({ supabase, rows, scope, params, base }: V
   if (!usable.length) return <Empty>Aucune des news les plus importantes {scope} n&apos;a à la fois un résumé et un texte complet collecté.</Empty>;
   const r = usable.find((x) => x.id === asked) ?? usable[0];
   const ps = paragraphs(contents.get(r.id)!);
+  const pa = ps.map(anchors);
+  const df = new Map<string, number>();
+  for (const b of pa) for (const x of b) df.set(x, (df.get(x) ?? 0) + 1);
+  // Un passage n'est proposé que s'il est assez proche et nettement devant le deuxième
   const lines = sentences(sums.get(r.id)!).map((s) => {
     const a = anchors(s);
-    let best = -1;
-    let score = 0;
-    ps.forEach((p, i) => {
-      const k = scoreOf(a, p);
-      if (k > score) [best, score] = [i, k];
-    });
-    return { s, best: score >= 2 ? best : -1, score };
+    const scored = pa.map((b, i) => ({ i, k: scoreOf(a, b, df, ps.length) })).sort((x, y) => y.k - x.k);
+    const [first, second] = scored;
+    const ok = first && first.k >= 1.5 && (!second || first.k >= second.k * 1.25);
+    return { s, best: ok ? first.i : -1 };
   });
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
-        Touche une phrase du résumé pour lire le passage du texte complet qui lui correspond le mieux (noms, chiffres et mots longs en commun ; le texte est dans la langue de l&apos;article). Une phrase sans
-        passage assez proche le dit. News choisies parmi les plus importantes {scope} qui ont un résumé et un texte complet.
+        Ouvre une phrase du résumé pour lire le passage du texte complet qui lui correspond le mieux (noms, chiffres et mots longs en commun ; le texte est dans la langue de l&apos;article). Quand aucun
+        passage ne se détache nettement, la phrase le dit. News choisies parmi les plus importantes {scope} qui ont un résumé et un texte complet.
       </p>
-      {asked != null && r.id !== asked && <p className="m-0 text-xs text-subtle">La news demandée n&apos;a pas de résumé ou de texte complet : voici la plus importante à la place.</p>}
+      {asked != null && r.id !== asked && <p className="m-0 text-xs text-subtle">La news demandée est indisponible dans cette sélection : voici la plus importante à la place.</p>}
       <Picker list={usable} current={r} slug="resume-ancre" base={base} label={`Choisir une autre news (${usable.length})`} />
       <h2 className="m-0 flex flex-wrap items-center gap-2 font-serif text-xl font-bold [overflow-wrap:anywhere]">
         <MagnitudeBadge m={r.m} />
@@ -176,7 +195,7 @@ export async function ResumeAncreView({ supabase, rows, scope, params, base }: V
                   {ps[l.best]}
                 </blockquote>
               ) : (
-                <p className="m-0 mt-2 text-sm text-subtle">Aucun passage assez proche dans le texte collecté.</p>
+                <p className="m-0 mt-2 text-sm text-subtle">Aucun passage identifié avec assez de certitude dans le texte collecté.</p>
               )}
             </details>
           </li>
@@ -211,30 +230,34 @@ export async function EventailView({ supabase, rows, scope, base }: ViewProps) {
   const items = top
     .map((r) => {
       const eds = (byCluster.get(r.id) ?? [])
-        .filter((a) => a.title?.trim() && !(a.mentions ?? []).every((m) => m.sources?.kind === "x"))
+        // Les posts X ne sont pas des éditions : un article dont toutes les mentions viennent de X est écarté
+        .filter((a) => a.title?.trim() && !((a.mentions ?? []).length && (a.mentions ?? []).every((m) => m.sources?.kind === "x")))
         .map((a) => {
-          const seen = Math.min(...(a.mentions ?? []).map((m) => Date.parse(m.first_seen_at)), Date.parse(a.first_seen_at));
+          const seens = [...(a.mentions ?? []).map((m) => Date.parse(m.first_seen_at)), Date.parse(a.first_seen_at)].filter(Number.isFinite);
+          const seen = seens.length ? Math.min(...seens) : NaN;
           const pub = a.published_at ? Date.parse(a.published_at) : NaN;
-          const when = Number.isFinite(pub) && pub <= seen ? pub : seen;
-          return { title: a.title!.replace(/\s+/g, " ").trim(), who: a.origin_name ?? a.mentions?.[0]?.sources?.name ?? "Rédaction inconnue", when, dated: Number.isFinite(pub) && pub <= seen };
+          const dated = Number.isFinite(pub) && (!Number.isFinite(seen) || pub <= seen);
+          const press = (a.mentions ?? []).find((m) => m.sources && m.sources.kind !== "x")?.sources?.name;
+          return { title: a.title!.replace(/\s+/g, " ").trim(), who: a.origin_name?.trim() || press || "Rédaction inconnue", when: dated ? pub : seen, dated };
         })
-        .sort((x, y) => x.when - y.when);
-      // Un titre identique repris tel quel n'est montré qu'une fois, avec le nombre de reprises
-      const uniq = new Map<string, { title: string; who: string; when: number; dated: boolean; n: number }>();
+        .sort((x, y) => (Number.isFinite(x.when) ? x.when : Infinity) - (Number.isFinite(y.when) ? y.when : Infinity));
+      // Un titre identique n'est montré qu'une fois, avec les autres rédactions qui l'ont repris tel quel
+      const uniq = new Map<string, { title: string; who: string; when: number; dated: boolean; others: Set<string> }>();
       for (const e of eds) {
         const k = e.title.toLowerCase();
         const cur = uniq.get(k);
-        if (cur) cur.n++;
-        else uniq.set(k, { ...e, n: 1 });
+        if (!cur) uniq.set(k, { ...e, others: new Set() });
+        else if (e.who !== cur.who) cur.others.add(e.who);
       }
-      return { r, eds: [...uniq.values()] };
+      const editors = new Set(eds.map((e) => e.who).filter((w) => w !== "Rédaction inconnue"));
+      return { r, eds: [...uniq.values()], editors: editors.size };
     })
-    .filter((x) => x.eds.length >= 2);
-  if (!items.length) return <Empty>Les news reprises {scope} portent toutes le même titre d&apos;une rédaction à l&apos;autre.</Empty>;
+    .filter((x) => x.eds.length >= 2 && x.editors >= 2);
+  if (!items.length) return <Empty>Aucune news de la sélection {scope} ne présente deux titres distincts attribuables à deux rédactions.</Empty>;
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Sous le titre retenu par Pulse Vision, les titres des rédactions qui ont couvert la news, du premier au dernier paru (heure de publication, sinon heure de repérage, notée « vu »). Les {top.length} news les
+        Sous le titre retenu par Pulse Vision, les titres des rédactions qui ont couvert la news, classés par heure de publication ou, à défaut, de premier repérage (notée « vu »), heure de Dubaï. Les {top.length} news les
         plus importantes reprises par deux rédactions au moins {scope} ; seules celles dont les titres diffèrent sont montrées. Les titres restent dans leur langue.
       </p>
       {items.map(({ r, eds }) => (
@@ -250,8 +273,7 @@ export async function EventailView({ supabase, rows, scope, base }: ViewProps) {
                 <span className="text-sm text-body [overflow-wrap:anywhere]">{e.title}</span>
                 <span className="text-xs text-subtle">
                   {e.who}
-                  {e.n > 1 ? ` et ${e.n - 1} autre${e.n > 2 ? "s" : ""}` : ""} · {e.dated ? "" : "vu "}
-                  {hm(e.when)}
+                  {e.others.size ? ` et ${e.others.size} autre${e.others.size > 1 ? "s" : ""}` : ""} · {Number.isFinite(e.when) ? `${e.dated ? "" : "vu "}${hm(e.when)}` : "date inconnue"}
                 </span>
               </li>
             ))}
@@ -263,19 +285,20 @@ export async function EventailView({ supabase, rows, scope, base }: ViewProps) {
   );
 }
 
-// G3 18. Télégramme : chaque news réduite à sept mots au plus, sans article ni mot-outil, comme une dépêche
+// G3 18. Télégramme : chaque news réduite à sept mots au plus, sans article ni mot-outil, comme une dépêche.
+// Les négations (ne, n', pas, plus, sans, jamais) sont gardées : elles portent le sens.
 const TG_STOP = new Set(
-  "le la les l un une des du de d au aux et ou à a en pour par sur sous dans avec sans son sa ses leur leurs ce cet cette ces qui que quoi dont où est sont été être va vont se s y ne pas plus très the a an of to in for on and with by is are its as at from".split(" "),
+  "le la les l un une des du de d au aux et ou à a en pour par sur sous dans avec son sa ses leur leurs ce cet cette ces qui que quoi dont où est sont été être va vont se s y très the a an of to in for on and with by is are its as at from".split(" "),
 );
 const telegram = (s: string) => {
   const words = s
     .replace(/[«»"“”]/g, "")
-    .replace(/\b([ldjmnst]|qu)['’]/giu, "")
+    .replace(/(?<![\p{L}])(?:[ldjmst]|qu)['’](?=\p{L})/gu, "")
     .split(/\s+/)
     .map((w) => w.replace(/^[,;:.!?()]+|[,;:.!?()]+$/g, ""))
-    .filter((w) => w && !TG_STOP.has(w.toLowerCase()) && w !== "-" && w !== "–");
-  const cut = words.length > 7;
-  return `${words.slice(0, 7).join(" ").toLocaleUpperCase("fr-FR")}${cut ? " …" : ""} STOP`;
+    .filter((w) => /[\p{L}\p{N}]/u.test(w) && !TG_STOP.has(w.toLowerCase()));
+  if (!words.length) return { text: s.toLocaleUpperCase("fr-FR"), cut: false };
+  return { text: words.slice(0, 7).join(" ").toLocaleUpperCase("fr-FR"), cut: words.length > 7 };
 };
 export function TelegrammeView({ rows, scope, base }: ViewProps) {
   if (!rows.length) return <Empty>Aucune news {scope}.</Empty>;
@@ -283,15 +306,19 @@ export function TelegrammeView({ rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Les {list.length} news les plus importantes {scope}, en dépêche : le titre sans articles ni mots-outils, sept mots au plus (« … » quand il est coupé). Calculé sur le titre, sans IA.
+        Les {list.length} news les plus importantes {scope}, en dépêche : jusqu&apos;à sept mots retenus du titre, sans articles ni mots-outils (les négations restent), « … » quand il est coupé. Calculé
+        sur le titre, sans IA ; le titre complet est lu par les lecteurs d&apos;écran et s&apos;affiche au survol.
       </p>
       <ol className="m-0 flex list-none flex-col p-0 font-mono text-sm">
         {list.map((r) => (
           <li key={r.id} className="border-b border-dashed border-line last:border-b-0">
             <Link href={loupe(base, r.id)} className="flex min-h-11 items-baseline gap-3 py-2 tracking-wide text-body hover:text-fg" title={title(r)}>
               <span className="w-12 shrink-0 text-xs text-subtle">{new Date(t(r)).toLocaleTimeString("fr-FR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })}</span>
-              <span className="min-w-0 [overflow-wrap:anywhere]">{telegram(title(r))}</span>
-              <span className="sr-only">, titre complet : {title(r)}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]" aria-hidden="true">
+                {telegram(title(r)).text}
+                {telegram(title(r)).cut ? " …" : ""} <span className="text-subtle">STOP</span>
+              </span>
+              <span className="sr-only">{title(r)}</span>
             </Link>
           </li>
         ))}
@@ -320,7 +347,7 @@ export function CasesSansMesureView({ rows, cats, scope }: ViewProps) {
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
         Les vues X ne se comparent que là où elles existent. Par thème, la part des news {scope} qui ont des vues X relevées (ambre), des posts X sans compteur de vues ou à zéro (gris clair), ou aucun post
-        X (gris foncé). Au total, {pctText(all.withViews, all.n)} des news ont des vues X comparables.
+        X (gris foncé). Au total, {pctText(all.withViews, all.n)} des news ont des vues positives relevées.
       </p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {groups.map((g) => (
@@ -429,15 +456,15 @@ export function XParThemeView({ rows, cats, scope }: ViewProps) {
       return { ...g, press: rs.reduce((s, r) => s + r.editors, 0), x: rs.reduce((s, r) => s + (r.x_count ?? 0), 0) };
     })
     .filter((g) => g.press || g.x)
-    .sort((a, b) => b.x / xs - b.press / press - (a.x / xs - a.press / press));
+    .sort((a, b) => (press ? b.x / xs - b.press / press - (a.x / xs - a.press / press) : b.x - a.x));
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Pour chaque thème, sa part des {plural(xs, "post")} X rattachés aux news {scope} et sa part des {plural(press, "reprise")} par les rédactions. Les thèmes que X pousse plus que la presse sont en haut.
+        Pour chaque thème, sa part des {plural(xs, "post")} X rattachés aux news {scope} et sa part des {plural(press, "reprise")} par les rédactions. Les thèmes surreprésentés dans les posts X collectés, par rapport à la presse, sont en haut.
       </p>
       <ul className="m-0 flex list-none flex-col gap-4 p-0">
         {lines.map((g) => {
-          const dx = pct(g.x, xs) - pct(g.press, press);
+          const dx = press ? Math.round((100 * g.x) / xs - (100 * g.press) / press) : null;
           return (
             <li key={g.key} className="flex flex-col gap-1">
               <span className="flex items-baseline justify-between gap-2 text-sm">
@@ -445,10 +472,7 @@ export function XParThemeView({ rows, cats, scope }: ViewProps) {
                   <Dot slug={g.slug} />
                   {g.name}
                 </span>
-                <span className={`text-xs tabular-nums ${dx > 0 ? "text-accent-fg" : "text-subtle"}`}>
-                  {dx > 0 ? "+" : ""}
-                  {dx} pts sur X
-                </span>
+                <span className={`text-xs tabular-nums ${dx != null && dx > 0 ? "text-accent-fg" : "text-subtle"}`}>{dx == null ? "–" : `${dx > 0 ? "+" : ""}${dx} pts dans les posts X`}</span>
               </span>
               {(
                 [
@@ -514,7 +538,7 @@ async function yieldBySource(supabase: ViewProps["supabase"], since: number) {
       per.set(sid, cur);
     }
   }
-  return { per: [...per.values()], capped: arts.data.length >= ART_MAX };
+  return { per: [...per.values()], capped: arts.data.length >= ART_MAX || cls.data.length >= ART_MAX };
 }
 const WHY = [
   ["promo", "promo", "bg-accent"],
@@ -532,8 +556,8 @@ export async function RendementSourceView({ supabase, scope, base }: ViewProps) 
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Pour chaque source qui a au moins 3 articles repérés {scope}, la part qui finit dans des news gardées, contre celles que l&apos;IA a masquées (promo, spam, vide). Les sources qui rendent le moins sont en
-        bas. Le thème choisi ne s&apos;applique pas.{y.capped ? ` Calcul sur les ${ART_MAX} articles les plus récents.` : ""}
+        Pour chaque source qui a au moins 3 articles repérés {scope}, la part sans masquage identifié (vert), contre celle que l&apos;IA a masquée (promo, spam, vide). Une news masquée puis gardée par toi compte comme gardée ; un article compte pour chaque source qui l&apos;a apporté. Les sources qui rendent le moins sont en
+        bas. Le thème choisi ne s&apos;applique pas.{y.capped ? ` Calcul plafonné à ${ART_MAX} lignes : résultats partiels.` : ""}
       </p>
       <SourceTable rows={list} mode="rendement" />
     </div>
@@ -546,12 +570,12 @@ export async function BruitSourceView({ supabase, scope, base }: ViewProps) {
   const y = await yieldBySource(supabase, since);
   if (!y) return <Failed />;
   const noisy = y.per.filter((p) => p.total >= 3 && p.promo + p.spam + p.vide > 0).sort((a, b) => (b.promo + b.spam + b.vide) / b.total - (a.promo + a.spam + a.vide) / a.total || b.total - a.total);
-  if (!noisy.length) return <Empty>Aucun article masqué par l&apos;IA parmi les sources actives {scope}.</Empty>;
+  if (!noisy.length) return <Empty>Aucun article masqué par l&apos;IA {scope} parmi les sources qui ont au moins 3 articles.</Empty>;
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
         Les sources dont l&apos;IA a masqué des articles {scope}, de la plus bruyante à la moins bruyante, avec la raison : promo (ambre), spam (rouge), vide (gris). Au moins 3 articles repérés. Le thème choisi
-        ne s&apos;applique pas.{y.capped ? ` Calcul sur les ${ART_MAX} articles les plus récents.` : ""}
+        ne s&apos;applique pas.{y.capped ? ` Calcul plafonné à ${ART_MAX} lignes : résultats partiels.` : ""}
       </p>
       <SourceTable rows={noisy} mode="bruit" />
     </div>
@@ -569,7 +593,7 @@ function SourceTable({ rows, mode }: { rows: { s: Src; total: number; promo: num
               <span className="flex items-baseline justify-between gap-3 text-sm">
                 <span className="min-w-0 text-body [overflow-wrap:anywhere]">{p.s.name}</span>
                 <span className="shrink-0 text-xs tabular-nums text-subtle">
-                  {mode === "rendement" ? `${pctText(p.total - masked, p.total)} gardés` : `${pctText(masked, p.total)} masqués`} sur {p.total}
+                  {mode === "rendement" ? `${pctText(p.total - masked, p.total)} sans masquage` : `${pctText(masked, p.total)} masqués`} sur {p.total}
                 </span>
               </span>
               <span className="flex h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
@@ -598,7 +622,7 @@ export async function EffetRecrutementView({ supabase, scope, base }: ViewProps)
   const since = Date.now() - hours * H;
   const [srcs, ms] = await Promise.all([
     sourcesList(supabase),
-    fetchPaged<{ source_id: number; first_seen_at: string }>((from, to) => supabase.from("mentions").select("source_id, first_seen_at").gte("first_seen_at", new Date(since).toISOString()).order("first_seen_at").range(from, to), ART_MAX),
+    fetchPaged<{ source_id: number; first_seen_at: string }>((from, to) => supabase.from("mentions").select("source_id, first_seen_at").gte("first_seen_at", new Date(since).toISOString()).order("first_seen_at", { ascending: false }).range(from, to), ART_MAX),
   ]);
   if (srcs.error || ms.error) return <Failed />;
   const dated = srcs.data.filter((s) => s.created_at).map((s) => Date.parse(s.created_at!));
@@ -626,13 +650,14 @@ export async function EffetRecrutementView({ supabase, scope, base }: ViewProps)
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Le nombre d&apos;articles repérés {scope}, par {step === H ? "heure" : "jour"} : la barre entière compte toutes les sources, la partie ambre seulement les {founders.size} sources présentes dès le premier
-        jour ({dayLabel(firstDay)}). Si la courbe ambre est plate alors que la barre monte, la hausse vient des sources ajoutées depuis, pas de l&apos;actualité. Sur la période :{" "}
-        {pctText(totals.all - totals.base, totals.all)} des articles viennent des sources ajoutées.{ms.data.length >= ART_MAX ? ` Calcul plafonné à ${ART_MAX} articles.` : ""}
+        Le nombre de mentions (un article repéré par une source) {scope}, par {step === H ? "heure" : "jour"} : la barre entière compte toutes les sources, la partie ambre seulement les {founders.size} sources
+        présentes dès le premier jour de la collecte ({dayLabel(firstDay)}). Si l&apos;ambre reste stable alors que la barre monte, la hausse vient des sources ajoutées depuis (qui peuvent aussi suivre une
+        actualité plus forte). Sur la période : {pctText(totals.all - totals.base, totals.all)} des mentions viennent des sources ajoutées.
+        {ms.data.length >= ART_MAX ? ` Calcul plafonné aux ${ART_MAX} mentions les plus récentes : le début de période est incomplet.` : ""}
       </p>
       <figure className="m-0 flex flex-col gap-2">
         <div className="w-full overflow-x-auto" tabIndex={0} role="region" aria-label="Graphique défilable">
-          <svg viewBox={`0 0 ${W} ${HGT + 20}`} className="block h-auto w-full min-w-[480px]" role="img" aria-label={`Articles par ${step === H ? "heure" : "jour"} : ${totals.all} au total, dont ${totals.base} des sources du départ`}>
+          <svg viewBox={`0 0 ${W} ${HGT + 20}`} className="block h-auto w-full min-w-[480px]" role="img" aria-label={`Mentions par ${step === H ? "heure" : "jour"} : ${totals.all} au total, dont ${totals.base} des sources du départ`}>
             {list.map(([k, b], i) => {
               const ha = (HGT * b.all) / max;
               const hb = (HGT * b.base) / max;
@@ -640,7 +665,7 @@ export async function EffetRecrutementView({ supabase, scope, base }: ViewProps)
                 <g key={k}>
                   <rect x={i * bw + 1} y={HGT - ha} width={Math.max(1, bw - 2)} height={ha} fill="var(--color-line-strong)" />
                   <rect x={i * bw + 1} y={HGT - hb} width={Math.max(1, bw - 2)} height={hb} fill="var(--color-accent)" />
-                  <title>{`${label(k)} : ${b.all} articles, dont ${b.base} des sources du départ`}</title>
+                  <title>{`${label(k)} : ${b.all} mentions, dont ${b.base} des sources du départ`}</title>
                   {(list.length <= 14 || i % Math.ceil(list.length / 12) === 0) && (
                     <text x={i * bw + bw / 2} y={HGT + 14} textAnchor="middle" fontSize="10" fill="var(--color-subtle)">
                       {label(k)}
@@ -787,14 +812,14 @@ export async function ArgentParThemeView({ supabase, cats, base }: ViewProps) {
       return { ...g, list, usd: sum("$"), eur: sum("€") };
     })
     .filter((g) => g.list.length)
-    .sort((a, b) => b.usd + b.eur - (a.usd + a.eur) || b.list.length - a.list.length);
+    .sort((a, b) => b.usd - a.usd || b.eur - a.eur || b.list.length - a.list.length);
   const maxUsd = Math.max(1, ...groups.map((g) => g.usd));
   const maxEur = Math.max(1, ...groups.map((g) => g.eur));
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
         Les levées de fonds repérées dans les titres des 30 derniers jours ({plural(raises.length, "news")}), réparties par thème : total des montants levés en dollars et en euros, sans conversion et sans
-        dédoublonner une même levée reprise par plusieurs news. Les valorisations ne comptent pas. La période choisie plus haut ne s&apos;applique pas ici ; le thème, oui.
+        dédoublonner une même levée reprise par plusieurs news. Thèmes rangés par montant en dollars, puis en euros ; les barres se comparent dans une même devise. Les valorisations ne comptent pas. La période choisie plus haut ne s&apos;applique pas ici ; le thème, oui.
       </p>
       <ul className="m-0 flex list-none flex-col gap-4 p-0">
         {groups.map((g) => (
@@ -806,7 +831,9 @@ export async function ArgentParThemeView({ supabase, cats, base }: ViewProps) {
                     <Dot slug={g.slug} />
                     {g.name}
                   </span>
-                  <span className="text-xs tabular-nums text-subtle">{plural(g.list.length, "levée")}</span>
+                  <span className="text-xs tabular-nums text-subtle">
+                    {plural(g.list.length, "titre")}, {g.list.filter((x) => x.a).length} chiffrés
+                  </span>
                 </span>
                 {(
                   [
@@ -840,7 +867,7 @@ export async function ArgentParThemeView({ supabase, cats, base }: ViewProps) {
 const COMPUTE = word(
   "centres? de données|data ?centers?|datacenters?|supercalculateurs?|supercalcul|GPU|puces|semi-conducteurs?|capacité de calcul|puissance de calcul|infrastructures? (?:IA|d['’]IA|de calcul)|Stargate|gigawatts?|GW|campus IA|usine d['’]IA|fonderie",
 );
-const INVEST = word("investit|investissent|investir|investira|investissement|investissements|injecte|dépense|dépenser|dépenses|construit|construire|construira|plan de|programme de|enveloppe|engage|s'engage|milliards");
+const INVEST = word("investit|investissent|investir|investira|investissement|investissements|injecte|dépense|dépenser|dépenses|construit|construire|construira|plan de|programme de|enveloppe|engage|s'engage");
 export async function CompteurMilliardsView({ supabase, cats, base }: ViewProps) {
   const { data, error } = await monthRows(supabase, base.theme);
   if (error) return <Failed />;
@@ -849,8 +876,8 @@ export async function CompteurMilliardsView({ supabase, cats, base }: ViewProps)
       const s = r.title_fr ?? "";
       return COMPUTE.test(s) && INVEST.test(s) && !isRaise(s);
     })
-    .map((r) => ({ r, a: amountsOf(r.title_fr ?? "").sort((x, y) => y.value - x.value)[0] ?? null }))
-    .filter((x) => x.a && x.a.cur !== "autre" && x.a.value >= 1e8)
+    .map((r) => ({ r, a: amountsOf(r.title_fr ?? "").filter((x) => x.cur !== "autre").sort((x, y) => y.value - x.value)[0] ?? null }))
+    .filter((x) => x.a && x.a.value >= 1e8)
     .sort((x, y) => Date.parse(x.r.first_at) - Date.parse(y.r.first_at));
   if (!list.length) return <Empty>Aucun investissement chiffré dans le calcul repéré dans les titres des 30 derniers jours.</Empty>;
   const total = (cur: string) => list.filter((x) => x.a!.cur === cur).reduce((s, x) => s + x.a!.value, 0);
@@ -905,8 +932,9 @@ export async function InvestisseursView({ supabase, cats, base }: ViewProps) {
     if (!isRaise(s)) continue;
     const m = LEAD_RE.exec(s);
     if (!m) continue;
-    // Plusieurs fonds cités ensemble (« X et Y ») : chacun compte
-    for (const raw of (m[1] ?? m[2] ?? m[3]).split(/\s+(?:et|and|&)\s+|,\s*/)) {
+    // Plusieurs fonds cités ensemble (« X et Y », « X, Y ») : chacun compte
+    const rest = s.slice((m.index ?? 0) + m[0].length).match(/^(?:\s*(?:,|et|and|&)\s+[\p{Lu}][\p{L}\d&'’.-]*(?:\s+[\p{Lu}][\p{L}\d&'’.-]*){0,3})+/u)?.[0] ?? "";
+    for (const raw of `${m[1] ?? m[2] ?? m[3]}${rest}`.split(/\s*(?:,|\s(?:et|and|&)\s)\s*/)) {
       const name = raw.replace(/[.,;:]+$/, "").trim();
       if (name.length < 2) continue;
       const k = name.toLowerCase();
@@ -920,7 +948,7 @@ export async function InvestisseursView({ supabase, cats, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Les investisseurs que les titres nomment comme meneurs d&apos;une levée (« mené par… », « auprès de… ») sur les 30 derniers jours, classés par nombre d&apos;opérations. Une même levée reprise par
+        Les investisseurs cités dans les titres de levées (« mené par… », « auprès de… » ; « auprès de » ne dit pas toujours qui mène le tour) sur les 30 derniers jours, classés par nombre d&apos;opérations. Une même levée reprise par
         plusieurs news ne compte qu&apos;une fois par news ; les titres qui ne nomment personne ne sont pas comptés. Touche un nom pour ses opérations.
       </p>
       <ul className="m-0 flex list-none flex-col p-0">

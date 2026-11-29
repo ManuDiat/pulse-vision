@@ -64,7 +64,9 @@ export function amountsOf(raw: string): Amount[] {
   return out;
 }
 /** Le montant levé : le premier montant qui ne suit pas « valorisée à » ou « valorisation de » */
-export const raisedOf = (s: string) => amountsOf(s).find((a) => !/valoris[\p{L}]*\s+(?:à|de|d['’])?\s*(?:plus de\s+|près de\s+)?$/iu.test(norm(s).slice(Math.max(0, a.index - 40), a.index))) ?? null;
+// « valorisation estimée à », « valorisée cette fois à » : jusqu'à trois mots entre le mot et le montant
+export const raisedOf = (s: string) =>
+  amountsOf(s).find((a) => !/valoris[\p{L}]*(?:\s+[\p{L}'’]+){0,3}\s+(?:à|de|d['’])?\s*(?:plus de\s+|près de\s+)?$/iu.test(norm(s).slice(Math.max(0, a.index - 60), a.index))) ?? null;
 export const short = (v: number, cur: string) => (v >= 1e9 ? `${fmt(v / 1e9)} Md${cur}` : v >= 1e6 ? `${fmt(v / 1e6)} M${cur}` : `${fmt(v)} ${cur}`);
 
 // 93. Levées de la semaine : montant, investisseur principal et thème
