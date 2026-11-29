@@ -171,6 +171,7 @@ const STEP_NAMES: [string, string][] = [
   ["regroup", "Doublons"],
   ["magnitude", "Ampleur"],
   ["dossiers", "Dossiers"],
+  ["analyse", "Analyse des dossiers"],
   ["refit", "Renotation"],
   ["long", "Versions longues"],
 ];
