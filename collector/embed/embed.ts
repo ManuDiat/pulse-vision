@@ -3,7 +3,7 @@
 // Modèle open source multilingue intfloat/multilingual-e5-small (port ONNX Xenova, quantifié 8 bits, ~120 Mo),
 // exécuté sur le processeur du runner : aucun appel IA payant, aucune clé externe.
 // Chaque news reçoit 384 nombres ; deux news proches par le sens ont des empreintes proches (similarité cosinus),
-// quelle que soit leur langue. Texte : titre + début de l'extrait (fonction SQL _embedding_text, migration 0044).
+// quelle que soit leur langue. Texte : titre + début de l'extrait (fonction SQL _embedding_text, migration 0045).
 // Usage :
 //   npx tsx embed/embed.ts         calcule les empreintes manquantes (3 000 au plus par passage), puis purge > 30 jours
 //   EMBED_DRY=1 [EMBED_MODELS=a,b] npx tsx embed/embed.ts   essai sans écriture : compare des modèles sur de vraies paires

@@ -74,7 +74,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
-  # Empreintes de sens (socle 13, migration 0044) : modèle open source sur le processeur du runner, gratuit
+  # Empreintes de sens (socle 13, migration 0045) : modèle open source sur le processeur du runner, gratuit
   # (repo public). En parallèle des comptes X, juste après la collecte ; un échec ne touche pas la collecte.
   embed:
     needs: collect
