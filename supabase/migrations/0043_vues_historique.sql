@@ -136,3 +136,146 @@ begin
   return jsonb_build_object('clusters_deleted', v_clusters, 'runs_deleted', v_runs);
 end;
 $function$;
+
+-- Titres corrigés par les rédactions (vue « Index des rectifications ») : le 29/11, la plupart des relevés montraient
+-- deux titres identiques (seule la forme normalisée avait changé) ou un titre Google News coupé à deux longueurs.
+-- Forme de comparaison : sans espaces en trop, casse, variantes de tiret ni points de suspension finaux.
+create or replace function _title_core(t text)
+returns text
+language sql
+immutable
+set search_path = public
+as $$
+  select lower(regexp_replace(regexp_replace(regexp_replace(btrim(coalesce(t, '')),
+    '[[:space:]\u00a0\u200b\u200c\u200d\ufeff]+', ' ', 'g'),
+    '[\u2010\u2011\u2012\u2013\u2014]', '-', 'g'),
+    '\s*(…|\.\.\.)\s*$', ''))
+$$;
+revoke execute on function _title_core(text) from public, anon, authenticated;
+grant execute on function _title_core(text) to service_role;
+
+create or replace function ingest_batch(p_source_id integer, p_items jsonb)
+returns jsonb
+language plpgsql
+set search_path to 'public'
+as $function$
+declare
+  it jsonb;
+  v_article_id bigint;
+  v_cluster_id bigint;
+  v_title text;
+  v_title_norm text;
+  v_first_seen timestamptz;
+  v_new boolean;
+  v_category text;
+  v_kind text;
+  v_authors text[];
+  v_old_core text;
+  v_new_core text;
+  v_added jsonb := '[]'::jsonb;
+  v_touched bigint[] := '{}';
+begin
+  if jsonb_typeof(p_items) <> 'array' then
+    raise exception 'p_items doit être un tableau JSON';
+  end if;
+  select default_category, kind into v_category, v_kind from sources where id = p_source_id;
+  if not found then
+    raise exception 'source % inconnue', p_source_id;
+  end if;
+
+  for it in select * from jsonb_array_elements(p_items) loop
+    v_new := false;
+    v_authors := case when jsonb_typeof(it->'authors') = 'array'
+                      then (select array_agg(left(a, 120)) from (select jsonb_array_elements_text(it->'authors') a limit 20) x where btrim(a) <> '')
+                      else null end;
+    select id, cluster_id, title, title_norm, first_seen_at into v_article_id, v_cluster_id, v_title, v_title_norm, v_first_seen
+      from articles where url_norm = it->>'url_norm';
+
+    if v_article_id is null then
+      v_cluster_id := nullif(it->>'cluster_id', '')::bigint;
+      if v_cluster_id is not null and not exists (select 1 from clusters where id = v_cluster_id) then
+        v_cluster_id := null;
+      end if;
+      if v_cluster_id is null then
+        insert into clusters (title, published_at, category)
+        values (left(it->>'title', 500), nullif(it->>'published_at', '')::timestamptz, v_category)
+        returning id into v_cluster_id;
+      end if;
+      insert into articles (cluster_id, url, url_norm, title, title_norm, fuzzy, excerpt, author, published_at, origin_host, origin_name, authors)
+      values (
+        v_cluster_id, it->>'url', it->>'url_norm', left(it->>'title', 500), it->>'title_norm',
+        coalesce((it->>'fuzzy')::boolean, true), left(it->>'excerpt', 1000), left(it->>'author', 200),
+        nullif(it->>'published_at', '')::timestamptz,
+        left(nullif(regexp_replace(lower(it->>'origin_host'), '^www\.', ''), ''), 200), left(nullif(it->>'origin_name', ''), 200),
+        v_authors
+      )
+      returning id into v_article_id;
+      v_new := true;
+    else
+      if nullif(it->>'origin_host', '') is not null then
+        -- Article d'agrégateur déjà connu : on note son vrai média s'il manquait
+        update articles set origin_host = left(regexp_replace(lower(it->>'origin_host'), '^www\.', ''), 200), origin_name = left(nullif(it->>'origin_name', ''), 200)
+        where id = v_article_id and origin_host is null;
+      end if;
+      if v_authors is not null then
+        update articles set authors = v_authors where id = v_article_id and authors is null;
+      end if;
+      -- Titre corrigé par la rédaction (flux RSS seulement, article de moins de 72 h) : le titre suit toujours le flux,
+      -- l'ancien est gardé (3 versions au plus par article)
+      if v_kind = 'rss' and coalesce((it->>'fuzzy')::boolean, true)
+         and nullif(it->>'title_norm', '') is not null and it->>'title_norm' <> v_title_norm
+         and v_first_seen > now() - interval '72 hours'
+         -- le flux qui a apporté l'article (deux flux d'un même site peuvent donner deux titres)
+         and (select m.source_id from mentions m where m.article_id = v_article_id order by m.first_seen_at, m.id limit 1) = p_source_id then
+        v_old_core := _title_core(v_title);
+        v_new_core := _title_core(it->>'title');
+        if v_new_core <> v_old_core and left(v_old_core, length(v_new_core)) = v_new_core then
+          -- Simple coupe d'un titre tronqué (Google News coupe à des longueurs variables) : on garde le titre le plus long
+          update articles set title_norm = it->>'title_norm' where id = v_article_id;
+        else
+          -- Ne garder que les vraies corrections : ni espaces, casse ou tirets, ni titre complété, ni retour à une version déjà vue
+          if v_new_core <> v_old_core and left(v_new_core, length(v_old_core)) <> v_old_core
+             and not exists (select 1 from revisions r where r.article_id = v_article_id and _title_core(r.old_value) = v_new_core)
+             and (select count(*) from revisions r where r.article_id = v_article_id) < 3 then
+            insert into revisions (cluster_id, article_id, field, old_value, new_value)
+            values (v_cluster_id, v_article_id, 'article_title', v_title, left(it->>'title', 500));
+          end if;
+          update articles set title = left(it->>'title', 500), title_norm = it->>'title_norm' where id = v_article_id;
+        end if;
+      end if;
+    end if;
+
+    insert into mentions (article_id, source_id, points, comments, discussion_url)
+    values (
+      v_article_id, p_source_id,
+      greatest(0, coalesce((it->>'points')::int, 0)),
+      greatest(0, coalesce((it->>'comments')::int, 0)),
+      nullif(it->>'discussion_url', '')
+    )
+    on conflict (article_id, source_id) do update
+      set points = excluded.points,
+          comments = excluded.comments,
+          discussion_url = coalesce(excluded.discussion_url, mentions.discussion_url),
+          last_seen_at = now();
+
+    if v_new then
+      v_added := v_added || jsonb_build_object('url_norm', it->>'url_norm', 'cluster_id', v_cluster_id);
+    end if;
+    v_touched := array_append(v_touched, v_cluster_id);
+    v_article_id := null;
+  end loop;
+
+  return jsonb_build_object(
+    'added', v_added,
+    'clusters', (select coalesce(jsonb_agg(distinct x), '[]'::jsonb) from unnest(v_touched) x)
+  );
+end;
+$function$;
+
+
+-- Nettoyage des relevés déjà faits : changements invisibles, titres seulement coupés ou complétés
+delete from revisions
+where field = 'article_title'
+  and (_title_core(old_value) = _title_core(new_value)
+       or left(_title_core(old_value), length(_title_core(new_value))) = _title_core(new_value)
+       or left(_title_core(new_value), length(_title_core(old_value))) = _title_core(old_value));
