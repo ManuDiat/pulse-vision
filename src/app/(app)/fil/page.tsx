@@ -11,10 +11,10 @@ import { TopicViews } from "@/components/TopicViews";
 import { getSeries } from "@/lib/trends";
 import { Sparkline } from "@/components/Trends";
 import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
-import { BriefRow, MagnitudeBadge, TierTitle } from "@/components/Magnitude";
+import { TierTitle } from "@/components/Magnitude";
 import { LIGHT_SELECT, buildTiers, fetchPaged, forMeScore, loadFull, rankRows, type LightRow, type Tiers } from "@/lib/tiers";
 import { WEIGHT_MIN } from "@/lib/priority";
-import { Suites } from "@/components/Suites";
+import { BriefList, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
 
 export const dynamic = "force-dynamic";
 
@@ -267,6 +267,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const tMap = topicMap(topics);
   const topicWeek = topicWeekP ? (await topicWeekP).count ?? null : null;
   const isNew = (c: Cluster) => prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit;
+  const ctx: CardCtx = { cats: catName, topics: tMap, isNew };
   const chip = (active: boolean) =>
     `flex min-h-9 items-center whitespace-nowrap rounded-full border px-3.5 text-sm transition ${
       active ? "border-accent/50 bg-accent-soft font-semibold text-accent-fg" : "border-line text-muted hover:border-line-strong hover:text-fg"
@@ -474,11 +475,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
               <section aria-label="À la une" className="mt-10 first:mt-2">
                 <TierTitle note={`les plus importantes, ${scope.replace(/^sur /, "")}`}>À la une</TierTitle>
                 {tiers.une.map((c) => (
-                  <div key={c.id} className="relative mb-3 rounded-xl border border-line-strong border-l-[3px] border-l-accent bg-card px-4 sm:px-5 [&>article]:border-b-0 [&>article]:pb-4 [&>article]:pt-4">
-                    <div className="pt-4"><MagnitudeBadge m="majeure" /></div>
-                    <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
-                    <Suites items={tiers.suites.get(c.id)} />
-                  </div>
+                  <UneCard key={c.id} c={c} ctx={ctx} suites={tiers.suites.get(c.id)} />
                 ))}
               </section>
             )}
@@ -486,13 +483,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
               <section aria-label="Pour toi" className="mt-10 first:mt-2">
                 <TierTitle note="dans tes goûts, tes « Intéressant » ou tes suivis">Pour toi</TierTitle>
                 {tiers.pourToi.map((c) => (
-                  <div key={c.id}>
-                    <div className="pt-5"><MagnitudeBadge m={tiers.mag.get(c.id) ?? "mineure"} /></div>
-                    <div className="[&>article]:pt-2">
-                      <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
-                    </div>
-                    <Suites items={tiers.suites.get(c.id)} />
-                  </div>
+                  <TierCard key={c.id} c={c} ctx={ctx} m={tiers.mag.get(c.id) ?? "mineure"} suites={tiers.suites.get(c.id)} />
                 ))}
               </section>
             )}
@@ -500,23 +491,14 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
               <section aria-label="Notables" className="mt-10 first:mt-2">
                 <TierTitle>Notables</TierTitle>
                 {tiers.notables.map((c) => (
-                  <div key={c.id}>
-                    <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
-                    <Suites items={tiers.suites.get(c.id)} />
-                  </div>
+                  <TierCard key={c.id} c={c} ctx={ctx} suites={tiers.suites.get(c.id)} />
                 ))}
               </section>
             )}
             {tiers.brief.length > 0 && (
               <section aria-label="En bref" className="mt-10 first:mt-2">
                 <TierTitle note={`${tiers.briefTotal} autres news, les plus récentes d'abord ; clique pour déplier`}>En bref</TierTitle>
-                <div className="rounded-xl border border-line bg-card px-4">
-                  {tiers.brief.slice(0, BRIEF_SHOWN).map((c) => (
-                    <BriefRow key={c.id} c={c}>
-                      <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
-                    </BriefRow>
-                  ))}
-                </div>
+                <BriefList items={tiers.brief.slice(0, BRIEF_SHOWN)} ctx={ctx} />
                 {tiers.brief.length > BRIEF_SHOWN && (
                   <details className="group mt-2">
                     <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm text-accent-fg hover:text-accent">
@@ -524,13 +506,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
                       <span className="group-open:hidden">Voir les {tiers.brief.length - BRIEF_SHOWN} suivantes</span>
                       <span className="hidden group-open:inline">Replier</span>
                     </summary>
-                    <div className="mt-2 rounded-xl border border-line bg-card px-4">
-                      {tiers.brief.slice(BRIEF_SHOWN).map((c) => (
-                    <BriefRow key={c.id} c={c}>
-                      <NewsCard c={c} categoryName={c.category ? catName.get(c.category) : undefined} isNew={isNew(c)} topics={tMap} />
-                    </BriefRow>
-                  ))}
-                    </div>
+                    <BriefList items={tiers.brief.slice(BRIEF_SHOWN)} ctx={ctx} className="mt-2" />
                   </details>
                 )}
                 {tiers.briefTotal > tiers.brief.length && (

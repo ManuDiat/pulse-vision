@@ -6,6 +6,7 @@ import { isFrench } from "@/lib/lang";
 import Link from "next/link";
 import { IconAccount, IconArticle, IconChevron, IconClock, IconFollow, IconHot, IconKeyDate, IconNew, IconSocial, IconSources } from "./Icons";
 import type { TopicMap } from "@/lib/topics";
+import type { ReactNode } from "react";
 
 type Mention = {
   discussion_url: string | null;
@@ -544,7 +545,26 @@ export function topicsOf(c: Cluster, map?: TopicMap) {
   return (c.cluster_topics ?? []).map((x) => map.get(x.topic_id)).filter((t): t is NonNullable<typeof t> => !!t);
 }
 
-export function NewsCard({ c, categoryName, isNew, topics }: { c: Cluster; categoryName?: string; isNew?: boolean; topics?: TopicMap }) {
+/**
+ * LA carte de news du site : la même partout (Fil, Briefing, Archives, sujets suivis, vues).
+ * `size="lg"` : la news n°1 d'« À la une », texte complet d'emblée ; sinon carte compacte avec « Lire la suite ».
+ * `children` : ce qui suit la carte (autres épisodes de l'affaire…).
+ */
+export function NewsCard({
+  c,
+  categoryName,
+  isNew,
+  topics,
+  size = "md",
+  children,
+}: {
+  c: Cluster;
+  categoryName?: string;
+  isNew?: boolean;
+  topics?: TopicMap;
+  size?: "lg" | "md";
+  children?: ReactNode;
+}) {
   const d = describe(c);
   if (d.awaitingTranslation) return null;
   return (
@@ -561,10 +581,13 @@ export function NewsCard({ c, categoryName, isNew, topics }: { c: Cluster; categ
         why={c.why_fr}
         longFr={c.long_fr}
         whyMode="fr"
-        compact
+        size={size}
+        as={size === "lg" ? "h3" : "h2"}
+        compact={size !== "lg"}
         meta={<MetaLine d={d} category={categoryName} isNew={isNew} topics={topicsOf(c, topics)} />}
       >
         <CardFooter c={c} d={d} />
+        {children}
       </CardText>
     </article>
     </Dismissable>

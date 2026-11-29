@@ -39,7 +39,9 @@ export function TierTitle({ children, note }: { children: React.ReactNode; note?
  * Une ligne d'« En bref » : heure, titre, source principale.
  * Avec children (la carte complète), un clic sur la ligne la déplie : votes, scores, sources.
  */
-export function BriefRow({ c, children }: { c: Cluster; children?: ReactNode }) {
+/** `anchor` : pose l'ancre #n-<id> (liens de la carte en ronds vers la news) */
+export function BriefRow({ c, children, anchor }: { c: Cluster; children?: ReactNode; anchor?: boolean }) {
+  const id = anchor ? `n-${c.id}` : undefined;
   const d = describe(c);
   // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
   if (d.awaitingTranslation) return null;
@@ -59,7 +61,7 @@ export function BriefRow({ c, children }: { c: Cluster; children?: ReactNode }) 
   if (children)
     return (
       <Dismissable clusterId={c.id} className="last:border-b-0">
-      <details data-cid={c.id} className="group/brief border-b border-line last:border-b-0">
+      <details id={id} data-cid={c.id} className="group/brief scroll-mt-24 border-b border-line last:border-b-0">
         <summary className="flex cursor-pointer list-none items-baseline gap-3 py-2.5 [&::-webkit-details-marker]:hidden">
           {label}
           <IconChevron size={14} className="shrink-0 self-center text-subtle transition group-open/brief:rotate-180" />
@@ -69,11 +71,11 @@ export function BriefRow({ c, children }: { c: Cluster; children?: ReactNode }) 
       </Dismissable>
     );
   return href ? (
-    <a href={href} data-cid={c.id} target="_blank" rel="noopener noreferrer" className="group flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">
+    <a id={id} href={href} data-cid={c.id} target="_blank" rel="noopener noreferrer" className="group flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">
       {label}
       <span className="sr-only">(nouvel onglet)</span>
     </a>
   ) : (
-    <div data-cid={c.id} className="flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">{label}</div>
+    <div id={id} data-cid={c.id} className="flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">{label}</div>
   );
 }
