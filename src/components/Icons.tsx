@@ -87,6 +87,8 @@ export const IconFeed = (p: P) => <Svg {...p}><path d="M5 11a8 8 0 0 1 8 8M5 5a1
 export const IconSettings = (p: P) => <Svg {...p}><path d="M3 7h4m6 0h8M3 17h10m6 0h2" /><circle cx="10" cy="7" r="3" /><circle cx="16" cy="17" r="3" /></Svg>;
 export const IconSources = (p: P) => <Svg {...p}><path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5" /></Svg>;
 export const IconExternal = (p: P) => <Svg {...p}><path d="M14 4h6v6m0-6-10 10m0-8H5v13h13v-5" /></Svg>;
+/** Accueil : une maison, même trait */
+export const IconHome = (p: P) => <Svg {...p}><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" /></Svg>;
 /** Marque « Œil de veille » */
 export const IconBrand = (p: P) => <Svg {...p}><path d="M2 12Q12-2 22 12Q12 26 2 12z" /><circle cx="12" cy="12" r="3" /></Svg>;
 
