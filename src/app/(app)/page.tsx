@@ -66,7 +66,7 @@ function Brief({ c, isNew, category, full, topics }: { c: Cluster; isNew: boolea
       as="h3"
       meta={<MetaLine d={d} category={category} isNew={isNew} topics={topicsOf(c, topics)} />}
     >
-      <CardFooter c={c} d={d} details={false} />
+      <CardFooter c={c} d={d} />
     </CardText>
     </div>
     </Dismissable>
