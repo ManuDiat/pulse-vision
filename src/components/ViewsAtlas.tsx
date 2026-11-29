@@ -137,7 +137,7 @@ export async function SujetView({ supabase, rows, dossiers, cats, scope, params,
   const actors = ACTORS.map(([name]) => ({ key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), slug: null as string | null, name, topic: null as number | null }));
   const choices = [...mine, ...actors];
   // Avec le filtre « Sujet suivi », la carte s'ouvre sur ce sujet
-  const pick = choices.find((c) => c.key === params.sujet) ?? (base.suivi ? choices.find((c) => c.slug === base.suivi) : undefined) ?? choices[0];
+  const pick = (base.suivi ? choices.find((c) => c.slug === base.suivi) : undefined) ?? choices.find((c) => c.key === params.sujet) ?? choices[0];
   let list: ViewRow[];
   if (pick.topic != null) {
     const ids = new Set<number>();

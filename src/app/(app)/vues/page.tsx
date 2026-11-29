@@ -369,8 +369,10 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const theme = cats.find((c) => c.slug === one(p.theme)) ?? null;
   // Filtre « Sujet suivi » : seulement pour les vues qui lisent les news de la période
   const topicFilterable = !NOT_TOPIC_FILTERABLE.has(view.slug);
-  const topics = await getTopics();
-  const followed = topicFilterable ? topics.find((t) => t.slug === one(p.suivi)) ?? null : null;
+  const topics = topicFilterable ? await getTopics() : [];
+  const askedTopic = one(p.suivi);
+  const followed = topics.find((t) => t.slug === askedTopic) ?? null;
+  const lostTopic = topicFilterable && !!askedTopic && !followed;
   const { rows, dossiers, error } = await loadViewData(supabase, hours, theme?.slug ?? null, followed?.id ?? null);
   // Seuls des paramètres validés arrivent aux vues : identifiants entiers, choix dans une liste fermée
   const id = (v: string | undefined) => (v && /^\d{1,12}$/.test(v) ? v : undefined);
@@ -397,7 +399,9 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   };
   const base = { periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug, suivi: followed?.slug };
   const scope = `${followed ? `sur ${followed.name}, ` : ""}${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${theme ? ` en ${theme.name}` : ""}`;
-  const href = (change: { periode?: string; theme?: string; suivi?: string }) => viewHref({ ...base, ...change }, view.slug, params);
+  // Changer de sujet suivi oublie le choix local de la carte d'un sujet (sinon il primerait)
+  const href = (change: { periode?: string; theme?: string; suivi?: string }) =>
+    viewHref({ ...base, ...change }, view.slug, "suivi" in change ? { ...params, sujet: undefined } : params);
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8">
@@ -428,7 +432,12 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
             </Link>
           ))}
         </nav>
-        {topics.length > 0 &&
+        {lostTopic && (
+          <p role="status" className="m-0 text-sm text-muted">
+            Sujet suivi introuvable (renommé ou retiré) : la vue montre tous les sujets.
+          </p>
+        )}
+        {(topics.length > 0 || !topicFilterable) &&
           (topicFilterable ? (
             <nav aria-label="Sujet suivi" className="flex flex-wrap gap-1.5">
               <Link href={href({ suivi: undefined })} aria-current={!followed ? "page" : undefined} className={chip(!followed)}>
@@ -467,6 +476,7 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
 async function Index({ suivi }: { suivi?: string }) {
   // Arrivée depuis la page d'un sujet : chaque vue s'ouvre filtrée sur lui, sur 7 jours
   const followed = suivi ? (await getTopics()).find((t) => t.slug === suivi) ?? null : null;
+  const lostTopic = !!suivi && !followed;
   const open = (slug: string) =>
     followed && !NOT_TOPIC_FILTERABLE.has(slug) ? viewHref({ periode: TOPIC_PERIOD, suivi: followed.slug }, slug) : `/vues?v=${slug}`;
   const ready = VIEWS.filter((v) => v.ready);
@@ -482,6 +492,11 @@ async function Index({ suivi }: { suivi?: string }) {
         <p className="m-0 max-w-2xl text-base text-muted">
           D&apos;autres façons de regarder les news, rangées par famille. Chaque vue a trois semaines pour faire ses preuves : celles qu&apos;on n&apos;ouvre presque pas te seront proposées au retrait.
         </p>
+        {lostTopic && (
+          <p role="status" className="m-0 text-sm text-muted">
+            Sujet suivi introuvable (renommé ou retiré) : les vues s&apos;ouvrent sur tous les sujets.
+          </p>
+        )}
         {followed && (
           <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm text-accent-fg">
             <IconFollow size={16} />

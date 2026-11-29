@@ -112,6 +112,20 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const sort: Sort = (sortAsked === "vues" && !isTweets) || (newsOnly && isTweets) || (sortAsked === "ancien" && Date.now() >= OLD_CALC_UNTIL) ? "recent" : sortAsked;
   const page = Math.max(1, Math.min(50, Number.parseInt(p.page ?? "1", 10) || 1));
   const supabase = db();
+  // Bloc « Vues utiles » : nombre de news du sujet sur 7 jours (même base que les vues), lancé en parallèle du fil
+  const topicWeekP = topic
+    ? supabase
+        .from("clusters")
+        .select("id, ft:cluster_topics!inner(topic_id)", { count: "exact", head: true })
+        .eq("ft.topic_id", topic.id)
+        .gte("first_at", new Date(Date.now() - 168 * 3600_000).toISOString())
+        .gt("source_count", 0)
+        .eq("x_only", false)
+        .not("scored_at", "is", null)
+        .or("kind.is.null,kind.neq.depot")
+        .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)")
+        .then((r) => r)
+    : null;
   const jar = await cookies();
   const prevVisit = previousVisit(Date.now(), jar.get(VISIT_LAST)?.value, jar.get(VISIT_PREV)?.value);
   const prevIso = prevVisit ? new Date(prevVisit).toISOString() : null;
@@ -251,21 +265,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const list = tiers ? [...tiers.une, ...tiers.pourToi, ...tiers.notables, ...tiers.brief] : rows.slice(0, PAGE_SIZE);
   const catLabel = p.cat ? catName.get(p.cat) : null;
   const tMap = topicMap(topics);
-  // Bloc « Vues utiles » : nombre de news du sujet sur 7 jours (même base que les vues)
-  let topicWeek: number | null = null;
-  if (topic) {
-    const { count } = await supabase
-      .from("clusters")
-      .select("id, ft:cluster_topics!inner(topic_id)", { count: "exact", head: true })
-      .eq("ft.topic_id", topic.id)
-      .gte("first_at", new Date(Date.now() - 168 * 3600_000).toISOString())
-      .gt("source_count", 0)
-      .eq("x_only", false)
-      .not("scored_at", "is", null)
-      .or("kind.is.null,kind.neq.depot")
-      .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
-    topicWeek = count ?? null;
-  }
+  const topicWeek = topicWeekP ? (await topicWeekP).count ?? null : null;
   const isNew = (c: Cluster) => prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit;
   const chip = (active: boolean) =>
     `flex min-h-9 items-center whitespace-nowrap rounded-full border px-3.5 text-sm transition ${

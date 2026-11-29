@@ -26,7 +26,7 @@ function Card({ v, topic }: { v: TopicView; topic: Topic }) {
           <TopicViewIcon name={v.icon} className="text-accent" />
           {v.name}
         </span>
-        <span className="text-[13px]/[18px] text-muted">{v.blurb.replaceAll("{s}", topic.name)}</span>
+        <span className="text-[13px]/[18px] text-muted">{v.blurb.replaceAll("{s}", () => topic.name)}</span>
         <span className="mt-auto pt-0.5 text-xs text-subtle">{TOPIC_GROUPS[v.group]}</span>
       </Link>
     </li>
