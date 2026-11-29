@@ -47,6 +47,8 @@ const FAMILY_OF: Record<string, Family> = {
   "cote-a-cote": "x", lanceurs: "x", "tweet-news": "x", "voix-officielles": "x", thermometre: "x", rattaches: "x", doublons: "controle", masques: "controle", journal: "controle", "ex-aequo": "controle", envahissants: "controle", "avis-dossier": "toi", fraicheur: "controle",
   "fil-continu": "naviguer", "par-date": "naviguer", facettes: "naviguer", phrases: "naviguer", "lecture-longue": "lire", "en-chiffres": "lire", kiosque: "objets", "carte-jour": "objets", "carte-mentale": "liens", integrations: "marche", contradictions: "liens", proximite: "naviguer", soustraction: "naviguer", "dans-ceux-ci": "naviguer", onglets: "naviguer", fenetre: "objets", volets: "objets", "index-miniature": "naviguer", plateau: "objets", kanban: "toi", voix: "liens", "hugging-face": "marche", papiers: "marche", langues: "monde", "ampleur-recurrente": "temps", provenance: "monde", "deux-panneaux": "lire", signets: "toi", palette: "naviguer", "themes-hesitants": "controle", "tri-aveugle": "toi", "premiere-page-bis": "comparer", escalier: "sources", "arbre-reprises": "sources", "ligne-courbe": "sources", "deux-rives": "monde", "flux-sources": "sources", "semaine-semaine": "temps", mois: "temps", "avant-apres": "temps", "ce-jour-la": "temps", "erreurs-pronostic": "toi", regrets: "toi", "raisons-score": "controle", "mon-journal": "toi", "lectures-monde": "toi", "zones-blanches": "toi", sablier: "toi", historique: "toi", "avis-exposition": "controle", "budget-defilement": "controle", "il-y-a-un-mois": "temps", "courbe-90-jours": "temps", "mots-qui-montent": "mots", "sujets-jumeaux": "liens", edition: "lire", chemins: "liens", "taille-modeles": "marche", "ligne-vie-produit": "marche", villes: "monde", saga: "liens", "reprise-paragraphe": "lire", "requetes-veille": "naviguer", "a-lire-plus-tard": "toi", "ecran-mural": "objets", "resume-ancre": "mots", eventail: "mots", telegramme: "lire", "cases-sans-mesure": "x", "fraicheur-compteurs": "x", "x-par-theme": "x", "rendement-source": "sources", "bruit-source": "sources", "effet-recrutement": "controle", "echelle-montants": "argent", "argent-theme": "argent", "compteur-milliards": "argent", investisseurs: "argent",
   pays: "monde", proprietaires: "sources", fuites: "x", "post-foi": "x", pieces: "sources", recruter: "sources", trous: "controle", parution: "controle", stabilite: "controle", rectifications: "lire", passages: "x", "age-egal": "x", "fil-x": "x", auteurs: "marche",
+  // Groupe C, paquet 1c : argent et produits (champs IA money et product)
+  "argent-verse": "argent", "nature-fonds": "argent", "doubles-casquettes": "argent", valorisation: "argent", canaux: "marche", retires: "marche", compatibilites: "marche", recus: "marche", ardoise: "marche",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
   // Groupe C, paquet 2 : passe par dossier (dossier_analysis)
   questions: "liens", apport: "liens", "promesses-echues": "temps", precedents: "temps", conditions: "temps", annulees: "liens", "papier-usage": "liens", differees: "temps", "en-vigueur": "liens", suites: "liens", barre: "liens",
@@ -305,7 +307,7 @@ export const VIEWS: ViewDef[] = [
   { slug: "habitude", name: "Hors habitude", question: "Qu'est-ce qui détonne ?", from: "2", ready: false, needs: "plusieurs semaines d'historique des rédactions par thème (possible vers le 27/12)" },
   { slug: "acteurs", name: "Carnet d'acteurs", question: "Qui agit sur plusieurs fronts ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "angles-morts", name: "Angles morts", question: "Que manquerais-je en suivant une seule source ?", from: "2", ready: true },
-  { slug: "banc", name: "Banc d'essai", question: "Quelles annonces de modèles sont comparables ?", from: "2", ready: false, needs: "les scores revendiqués" },
+  { slug: "banc", name: "Banc d'essai", question: "Quelles annonces de modèles sont comparables ?", from: "2", ready: true },
   { slug: "agenda", name: "Agenda des suites", question: "Quand revenir sur cette affaire ?", from: "2", ready: false, needs: "les échéances annoncées" },
   { slug: "chemins", name: "Chemins de lecture", question: "Où poursuivre ma lecture ?", from: "2", ready: true },
   { slug: "questions", name: "Questions ouvertes", question: "Quelle question reste en suspens dans chaque affaire ?", from: "C", ready: true },
@@ -320,6 +322,16 @@ export const VIEWS: ViewDef[] = [
   { slug: "differees", name: "Rencontres différées", question: "Quels rendez-vous annoncés attendent encore, et pour quand ?", from: "C", ready: true },
   { slug: "en-vigueur", name: "Décision en vigueur", question: "Qu'est-ce qui s'applique aujourd'hui dans chaque affaire ?", from: "C", ready: true },
   { slug: "suites", name: "Suites expérimentales", question: "De quoi sont faites les suites d'une affaire : précisions, réponses, décisions ?", from: "C", ready: true },
+  // Groupe C, paquet 1c : argent et produits, lus dans clusters.ai_extra (rempli depuis le 29/11) ; banc est plus haut
+  { slug: "argent-verse", name: "Argent versé", question: "Quel argent est vraiment versé, et lequel n'est que promis ?", from: "C", ready: true },
+  { slug: "nature-fonds", name: "Nature des fonds", question: "Capital, dette, subvention, contrat ou rachat : de quoi est fait l'argent annoncé ?", from: "C", ready: true },
+  { slug: "doubles-casquettes", name: "Doubles casquettes", question: "Quels investisseurs sont aussi clients, partenaires ou concurrents ailleurs ?", from: "C", ready: true },
+  { slug: "valorisation", name: "Valorisation dépliée", question: "Combien vaut chaque entreprise, et quelle part vient d'être levée ?", from: "C", ready: true },
+  { slug: "canaux", name: "Canaux de sortie", question: "Par où sortent les nouveautés : API, appli, poids ouverts ?", from: "C", ready: true },
+  { slug: "retires", name: "Modèles retirés", question: "Quels modèles sont arrêtés, et par quoi les remplacer ?", from: "C", ready: true },
+  { slug: "compatibilites", name: "Compatibilités croisées", question: "Où peut-on utiliser chaque produit, et quels canaux vont ensemble ?", from: "C", ready: true },
+  { slug: "recus", name: "Reçus de lancement", question: "Que contient chaque lancement : canaux, prix, scores, ce qu'il remplace ?", from: "C", ready: true },
+  { slug: "ardoise", name: "Ardoise tarifaire", question: "Combien coûtent les produits annoncés ?", from: "C", ready: true },
 ];
 
 export const viewBySlug = new Map(VIEWS.map((v) => [v.slug, v]));
