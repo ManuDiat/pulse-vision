@@ -6,10 +6,12 @@
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { FeedbackButtons } from "@/components/FeedbackButtons";
+import { TitleText } from "@/components/ForeignTitle";
 import { TierTitle } from "@/components/Magnitude";
 import { at, dur, t, title } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
+import { PENDING, isForeign, loadEnglish, shownTitle } from "@/lib/foreign";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
 import { VIEW_PERIODS, viewHref, type ViewBase, type ViewPeriod, type ViewRow } from "@/lib/viewdata";
 
@@ -44,9 +46,9 @@ const gap = (ms: number) => {
   return dur(a);
 };
 
-type Src = { id: number; name: string; kind: string; url: string | null };
+type Src = { id: number; name: string; kind: string; url: string | null; lang: string | null };
 /** Une apparition sur une news : article de presse (rédaction) ou post X (compte) */
-type Item = { cluster: number; who: string; sourceId: number; title: string | null; url: string | null; at: number; dated: boolean; views: number | null };
+type Item = { cluster: number; who: string; sourceId: number; title: string | null; lang: string | null; url: string | null; at: number; dated: boolean; views: number | null };
 type XData = { press: Map<number, Item[]>; posts: Map<number, Item[]>; sources: Map<number, Src>; read: number; error: boolean };
 
 // Comptes d'organisation (labos, entreprises, instituts), par leur nom dans Réglages : les personnes et les médias n'en sont pas
@@ -71,7 +73,7 @@ async function xData(supabase: ViewProps["supabase"], rows: ViewRow[]): Promise<
   const mixed = rows.filter((r) => (r.x_count ?? 0) > 0).sort(byImportance).slice(0, NEWS_MAX);
   const out: XData = { press: new Map(), posts: new Map(), sources: new Map(), read: mixed.length, error: true };
   if (!mixed.length) return { ...out, error: false };
-  const { data: srcs, error: e1 } = await fetchPaged<Src>((from, to) => supabase.from("sources").select("id, name, kind, url").order("id").range(from, to));
+  const { data: srcs, error: e1 } = await fetchPaged<Src>((from, to) => supabase.from("sources").select("id, name, kind, url, lang").order("id").range(from, to));
   if (e1) return out;
   out.sources = new Map(srcs.map((s) => [s.id, s]));
   if (!mixed.length) return { ...out, error: false };
@@ -89,7 +91,7 @@ async function xData(supabase: ViewProps["supabase"], rows: ViewRow[]): Promise<
       if (!m || !src) continue;
       const seen = Date.parse(m.first_seen_at ?? a.first_seen_at);
       if (src.kind === "x") {
-        const it: Item = { cluster: a.cluster_id, who: accountOf(src), sourceId: src.id, title: postText(a.title), url: a.url, at: seen, dated: false, views: null };
+        const it: Item = { cluster: a.cluster_id, who: accountOf(src), sourceId: src.id, title: postText(a.title), lang: null, url: a.url, at: seen, dated: false, views: null };
         xArticles.set(a.id, it);
       } else if (src.kind === "rss") {
         const pub = a.published_at ? Date.parse(a.published_at) : NaN;
@@ -97,7 +99,7 @@ async function xData(supabase: ViewProps["supabase"], rows: ViewRow[]): Promise<
         // Une heure de publication un peu après l'entrée dans Pulse (horloges décalées) est ramenée à l'entrée, et ne compte plus comme datée
         const usable = Number.isFinite(pub) && pub <= seen + H;
         const dated = usable && pub <= seen;
-        const it: Item = { cluster: a.cluster_id, who: a.origin_name?.trim() || src.name, sourceId: src.id, title: a.title, url: a.url, at: usable ? Math.min(pub, seen) : seen, dated, views: null };
+        const it: Item = { cluster: a.cluster_id, who: a.origin_name?.trim() || src.name, sourceId: src.id, title: a.title, lang: null, url: a.url, at: usable ? Math.min(pub, seen) : seen, dated, views: null };
         const l = out.press.get(a.cluster_id);
         if (l) l.push(it);
         else out.press.set(a.cluster_id, [it]);
@@ -132,7 +134,16 @@ async function xData(supabase: ViewProps["supabase"], rows: ViewRow[]): Promise<
     if (l) l.push(it);
     else out.posts.set(it.cluster, [it]);
   }
-  for (const l of [...out.press.values(), ...out.posts.values()]) l.sort((a, b) => a.at - b.at);
+  // Texte étranger (compte ou rédaction en langue étrangère) : le titre anglais de la news, jamais l'original
+  const english = await loadEnglish(supabase, mixed.map((r) => r.id));
+  for (const l of [...out.press.values(), ...out.posts.values()]) {
+    for (const it of l) {
+      const shown = shownTitle(it.title, out.sources.get(it.sourceId)?.lang, english.get(it.cluster));
+      it.title = shown?.text ?? (it.title ? PENDING : null);
+      it.lang = shown?.lang ?? null;
+    }
+    l.sort((a, b) => a.at - b.at);
+  }
   return { ...out, error: false };
 }
 const ReadNote = ({ read, total }: { read: number; total: number }) =>
@@ -163,10 +174,12 @@ export async function CoteACoteView({ supabase, rows, scope, params, base }: Vie
             </span>
             {ext(it.url) ? (
               <a href={ext(it.url)!} target="_blank" rel="noopener noreferrer" className="line-clamp-3 text-sm text-body hover:text-fg">
-                {it.title || "Sans texte"}
+                <TitleText t={it.title ? { text: it.title, lang: it.lang } : null} empty="Sans texte" />
               </a>
             ) : (
-              <span className="line-clamp-3 text-sm text-body">{it.title || "Sans texte"}</span>
+              <span className="line-clamp-3 text-sm text-body">
+                <TitleText t={it.title ? { text: it.title, lang: it.lang } : null} empty="Sans texte" />
+              </span>
             )}
           </li>
         ))}
@@ -337,7 +350,7 @@ export async function TweetNewsView({ supabase, rows, scope, base }: ViewProps) 
 
 // 132. Voix officielles : les posts des comptes de labos et d'entreprises seulement, sans les commentaires
 export async function VoixOfficiellesView({ supabase, scope, base }: ViewProps) {
-  const { data: srcs, error: e1 } = await fetchPaged<Src>((from, to) => supabase.from("sources").select("id, name, kind, url").eq("kind", "x").order("id").range(from, to));
+  const { data: srcs, error: e1 } = await fetchPaged<Src>((from, to) => supabase.from("sources").select("id, name, kind, url, lang").eq("kind", "x").order("id").range(from, to));
   if (e1) return <Failed />;
   const orgs = srcs.filter(isOrg);
   if (!orgs.length) return <Empty>Aucun compte officiel parmi les comptes X suivis.</Empty>;
@@ -378,6 +391,14 @@ export async function VoixOfficiellesView({ supabase, scope, base }: ViewProps) 
     const c = p.article_id != null ? arts.get(p.article_id)?.cluster_id : null;
     return c == null || !hidden.has(c);
   });
+  // Post d'un compte étranger : le titre anglais de sa news, jamais le texte d'origine
+  const english = await loadEnglish(supabase, cids);
+  const textOf = (p: (typeof posts)[number]) => {
+    const a = p.article_id != null ? arts.get(p.article_id) : undefined;
+    const raw = postText(a?.title ?? null);
+    const shown = shownTitle(raw, byId.get(p.source_id)?.lang, a?.cluster_id != null ? english.get(a.cluster_id) : null);
+    return shown ?? (raw ? { text: PENDING, lang: null } : null);
+  };
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
@@ -398,10 +419,12 @@ export async function VoixOfficiellesView({ supabase, scope, base }: ViewProps) 
               </span>
               {href ? (
                 <a href={href} target="_blank" rel="noopener noreferrer" className="text-sm text-body hover:text-fg">
-                  {postText(a?.title ?? null) || "Sans texte"}
+                  <TitleText t={textOf(p)} empty="Sans texte" />
                 </a>
               ) : (
-                <span className="text-sm text-body">{postText(a?.title ?? null) || "Sans texte"}</span>
+                <span className="text-sm text-body">
+                  <TitleText t={textOf(p)} empty="Sans texte" />
+                </span>
               )}
             </li>
           );
@@ -464,13 +487,14 @@ export async function DoublonsView({ supabase, rows, scope, base }: ViewProps) {
   if (!top.length) return <Empty>Aucune news {scope} ne regroupe plusieurs rédactions.</Empty>;
   const arts = new Map<number, { title: string; who: string; url: string | null }[]>();
   for (const part of chunks(top.map((r) => r.id))) {
-    const { data, error } = await fetchPaged<{ cluster_id: number; title: string | null; url: string | null; origin_name: string | null; mentions: { sources: { name: string; kind: string } | null }[] | null }>((from, to) =>
-      supabase.from("articles").select("cluster_id, title, url, origin_name, mentions(sources(name, kind))").in("cluster_id", part).order("id").range(from, to),
+    const { data, error } = await fetchPaged<{ cluster_id: number; title: string | null; url: string | null; origin_name: string | null; mentions: { sources: { name: string; kind: string; lang: string | null } | null }[] | null }>((from, to) =>
+      supabase.from("articles").select("cluster_id, title, url, origin_name, mentions(sources(name, kind, lang))").in("cluster_id", part).order("id").range(from, to),
     );
     if (error) return <Failed />;
     for (const a of data) {
       const s = (a.mentions ?? []).map((m) => m.sources).find((x) => x?.kind === "rss");
-      if (!s || s.kind !== "rss" || !a.title) continue;
+      // Titres en langue étrangère laissés de côté : jamais affichés dans leur langue d'origine
+      if (!s || s.kind !== "rss" || !a.title || isForeign(a.title, s.lang)) continue;
       const l = arts.get(a.cluster_id) ?? [];
       l.push({ title: a.title, who: a.origin_name?.trim() || s.name, url: a.url });
       arts.set(a.cluster_id, l);
@@ -494,7 +518,7 @@ export async function DoublonsView({ supabase, rows, scope, base }: ViewProps) {
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
         Les {plural(checked.length, "news")} {scope} les plus importantes qui regroupent plusieurs articles de presse, avec le titre de chaque article. Ne sont lues que les news reprises par au moins deux rédactions. Un article est signalé quand son titre partage moins
-        d&apos;un mot sur cinq avec chacun des autres (mots de plus de deux lettres, rapportés au titre le plus court) : ce n&apos;est pas forcément une erreur (titres en langues différentes, angles différents), mais c&apos;est là qu&apos;il faut regarder. {suspect} news en ont au moins un.
+        d&apos;un mot sur cinq avec chacun des autres (mots de plus de deux lettres, rapportés au titre le plus court) : ce n&apos;est pas forcément une erreur (angles différents), mais c&apos;est là qu&apos;il faut regarder. Les titres en langue étrangère sont laissés de côté. {suspect} news en ont au moins un.
       </p>
       {checked.slice(0, 25).map(({ r, l, odd, n }) => (
         <section key={r.id} className={`flex flex-col gap-1 rounded-xl border p-3 ${n ? "border-accent/50" : "border-line"}`}>

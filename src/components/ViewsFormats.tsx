@@ -4,11 +4,13 @@
  */
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
+import { TitleText } from "@/components/ForeignTitle";
 import { DetachLink, JumpToTitle, Kanban, SheetNav, Volets } from "@/components/FormatsClient";
 import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
 import { at, dayOf, t, title } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
+import { shownTitle } from "@/lib/foreign";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
 import { viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
 
@@ -76,15 +78,18 @@ export async function VoletsView({ supabase, rows, scope, params, base }: ViewPr
   const found = top.find((r) => r.id === asked);
   const cur = found ?? top[0];
   const [{ data: c, error: e1 }, { data: arts, error: e2 }] = await Promise.all([
-    supabase.from("clusters").select("summary_fr, long_fr").eq("id", cur.id).maybeSingle(),
-    fetchPaged<{ id: number; title: string | null; url: string | null; published_at: string | null; first_seen_at: string; origin_name: string | null; mentions: { sources: { name: string; kind: string } | null }[] | null }>((from, to) =>
-      supabase.from("articles").select("id, title, url, published_at, first_seen_at, origin_name, mentions(sources(name, kind))").eq("cluster_id", cur.id).order("id").range(from, to),
+    supabase.from("clusters").select("summary_fr, long_fr, lang, title_en").eq("id", cur.id).maybeSingle(),
+    fetchPaged<{ id: number; title: string | null; url: string | null; published_at: string | null; first_seen_at: string; origin_name: string | null; mentions: { sources: { name: string; kind: string; lang: string | null } | null }[] | null }>((from, to) =>
+      supabase.from("articles").select("id, title, url, published_at, first_seen_at, origin_name, mentions(sources(name, kind, lang))").eq("cluster_id", cur.id).order("id").range(from, to),
     ),
   ]);
   if (e1 || e2) return <Failed />;
+  // Article étranger : le titre anglais de la news avec son drapeau, jamais le texte d'origine ; masqué sans traduction
+  const en = c ? { lang: (c as { lang: string | null }).lang, title_en: (c as { title_en: string | null }).title_en } : null;
+  const titled = new Map(arts.map((a) => [a.id, shownTitle(a.title, (a.mentions ?? []).find((m) => m.sources?.lang)?.sources?.lang, en)]));
   const kindOf = (a: (typeof arts)[number]) => ((a.mentions ?? []).some((m) => m.sources?.kind === "x") ? "x" : "autre");
-  const press = arts.filter((a) => kindOf(a) !== "x").sort((a, b) => Date.parse(a.published_at ?? a.first_seen_at) - Date.parse(b.published_at ?? b.first_seen_at) || a.id - b.id);
-  const posts = arts.filter((a) => kindOf(a) === "x").sort((a, b) => Date.parse(a.first_seen_at) - Date.parse(b.first_seen_at) || a.id - b.id);
+  const press = arts.filter((a) => titled.get(a.id) && kindOf(a) !== "x").sort((a, b) => Date.parse(a.published_at ?? a.first_seen_at) - Date.parse(b.published_at ?? b.first_seen_at) || a.id - b.id);
+  const posts = arts.filter((a) => titled.get(a.id) && kindOf(a) === "x").sort((a, b) => Date.parse(a.first_seen_at) - Date.parse(b.first_seen_at) || a.id - b.id);
   const longText = paras(c?.long_fr);
   const article = (
     <div className="flex flex-col gap-3">
@@ -107,14 +112,14 @@ export async function VoletsView({ supabase, rows, scope, params, base }: ViewPr
           <span className="text-xs text-subtle">
             {who} · {when}
           </span>
-          {a.title ?? "Sans titre"}
+          <TitleText t={titled.get(a.id)} />
         </a>
       ) : (
         <span className="flex flex-col gap-0.5 py-2 text-sm text-body [overflow-wrap:anywhere]">
           <span className="text-xs text-subtle">
             {who} · {when}
           </span>
-          {a.title ?? "Sans titre"}
+          <TitleText t={titled.get(a.id)} />
         </span>
       )}
     </li>
