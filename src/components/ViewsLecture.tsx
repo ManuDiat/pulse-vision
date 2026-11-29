@@ -80,15 +80,18 @@ const minutesOf = (s: string | null | undefined) => Math.max(1, Math.round((s ??
 // ---------- Modèles, produits, villes ----------
 
 // G4 70. Taille des modèles : les tailles en paramètres citées dans les titres, sur une règle logarithmique
-const SIZE_RE = /(?<![\p{L}\p{N}.,])(\d+(?:[.,]\d+)?)\s?(?:(B|T)(?:-A\d+(?:[.,]\d+)?B)?(?![\p{L}\p{N}])|(milliards?|billions?|trillions?|mille milliards)\s+de\s+paramètres)/gu;
+// « 27B », « 1.5T », « 708B-A41B » (suffixe collé au nombre) ou « 30 milliards de paramètres », « 2 billions de
+// paramètres » (le billion français vaut mille milliards). Un nombre à milliers séparés (« 1 024B ») n'est pas lu à moitié.
+const SIZE_RE = /(?<![\p{L}\p{N}.,])(\d+(?:[.,]\d+)?)(?:(B|T)(?:-A\d+(?:[.,]\d+)?B)?(?![\p{L}\p{N}])|\s?(milliards?|billions?)\s+de\s+paramètres)/gu;
 type Sized = { r: ViewRow; text: string; value: number };
 function sizesOf(r: ViewRow): Sized[] {
   const s = r.title_fr ?? "";
   const out: Sized[] = [];
   for (const m of s.matchAll(SIZE_RE)) {
+    // « 1 024B » : la fin d'un nombre à milliers séparés, pas une taille
+    if (/^\d{3}$/.test(m[1]) && /(?:^|[^\d.,])\d{1,3}[ \u00a0\u202f]$/.test(s.slice(0, m.index ?? 0))) continue;
     const n = Number(m[1].replace(",", "."));
-    // « 27B » : milliards ; « 1T » ou « mille milliards de paramètres » : milliers de milliards
-    const v = m[2] === "B" ? n * 1e9 : m[2] === "T" ? n * 1e12 : /mille|trillion/.test(m[3] ?? "") ? n * 1e12 : /^billion/.test(m[3] ?? "") ? n * 1e12 : n * 1e9;
+    const v = m[2] === "B" ? n * 1e9 : m[2] === "T" ? n * 1e12 : /^billion/.test(m[3] ?? "") ? n * 1e12 : n * 1e9;
     if (Number.isFinite(v) && v >= 1e8 && v <= 1e14) out.push({ r, text: m[0].trim(), value: v });
   }
   return out;
@@ -96,7 +99,7 @@ function sizesOf(r: ViewRow): Sized[] {
 const sizeLabel = (v: number) => (v >= 1e12 ? `${fmt(v / 1e12)} T` : `${fmt(v / 1e9)} B`);
 export function TailleModelesView({ rows, scope, base }: ViewProps) {
   const items = rows.flatMap(sizesOf).sort((a, b) => a.value - b.value);
-  if (!items.length) return <Empty>Aucune taille de modèle (en milliards de paramètres) citée dans les titres {scope}.</Empty>;
+  if (!items.length) return <Empty>Aucune taille de modèle repérée dans les titres {scope}.</Empty>;
   const lo = Math.floor(Math.log10(items[0].value));
   const hi = Math.max(lo + 1, Math.ceil(Math.log10(items[items.length - 1].value)));
   const W = 640;
@@ -114,7 +117,7 @@ export function TailleModelesView({ rows, scope, base }: ViewProps) {
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
         Les tailles de modèles citées dans les titres {scope} (B = milliards de paramètres, T = milliers de milliards), sur une règle où chaque graduation vaut dix fois la précédente. Pour un modèle « mixture
-        of experts » (par exemple 708B-A41B), c&apos;est la taille totale qui compte. Survole un point pour son titre.
+        of experts » (par exemple 708B-A41B), c&apos;est la taille totale qui compte. Au-delà de 8 points à la même place, les points se superposent : la liste en dessous les donne tous.
       </p>
       <div className="w-full overflow-x-auto" tabIndex={0} role="region" aria-label="Règle des tailles, défilable">
         <svg viewBox={`0 0 ${W} ${HGT}`} className="block h-auto w-full min-w-[480px]" aria-hidden="true">
@@ -135,7 +138,7 @@ export function TailleModelesView({ rows, scope, base }: ViewProps) {
         </svg>
       </div>
       <ul className="m-0 flex list-none flex-col p-0">
-        {[...items].reverse().slice(0, 40).map((x, i) => (
+        {[...items].reverse().slice(0, 200).map((x, i) => (
           <li key={`${x.r.id}-${i}`} className="flex flex-col gap-0.5 border-b border-line py-1.5 last:border-b-0 sm:flex-row sm:items-baseline sm:gap-3">
             <span className="w-20 shrink-0 text-sm font-semibold tabular-nums text-fg">{sizeLabel(x.value)}</span>
             <Link href={loupe(base, x.r.id)} className="flex min-w-0 items-baseline gap-2 text-sm text-body [overflow-wrap:anywhere] hover:text-fg">
@@ -145,7 +148,7 @@ export function TailleModelesView({ rows, scope, base }: ViewProps) {
           </li>
         ))}
       </ul>
-      <More shown={40} total={items.length} />
+      <More shown={200} total={items.length} />
     </div>
   );
 }
@@ -158,12 +161,13 @@ const PRODUCTS: [string, string, RegExp][] = [
   ["copilot", "Copilot", word("Copilot")],
   ["grok", "Grok", word("Grok")],
   ["llama", "Llama", word("Llama")],
-  ["le-chat", "Le Chat (Mistral)", word("Le Chat|Mistral")],
+  ["le-chat", "Le Chat (Mistral)", word("Le Chat")],
   ["perplexity", "Perplexity", word("Perplexity")],
   ["cursor", "Cursor", word("Cursor")],
   ["codex", "Codex", word("Codex")],
   ["sora", "Sora", word("Sora")],
-  ["siri", "Siri", word("Siri|Apple Intelligence")],
+  ["siri", "Siri", word("Siri")],
+  ["apple-intelligence", "Apple Intelligence", word("Apple Intelligence")],
   ["alexa", "Alexa", word("Alexa")],
   ["deepseek", "DeepSeek", word("DeepSeek")],
   ["qwen", "Qwen", word("Qwen")],
@@ -179,6 +183,7 @@ async function monthLite(supabase: ViewProps["supabase"], theme?: string | null)
       .from("clusters")
       .select("id, title_fr, category, first_at, scope, consequence, source_count")
       .gte("first_at", since)
+      .lte("first_at", new Date().toISOString())
       .gt("source_count", 0)
       .eq("x_only", false)
       .not("scored_at", "is", null)
@@ -208,8 +213,8 @@ export async function LigneVieProduitView({ supabase, params, base }: ViewProps)
         ))}
       </nav>
       <p className="m-0 text-sm text-muted">
-        Les nouveautés de {cur.name} sur les 30 derniers jours : les titres qui nomment le produit avec un mot de lancement (lance, ajoute, intègre, déploie, disponible…). Repérage dans les titres, sans IA :
-        une même nouveauté reprise par plusieurs news apparaît plusieurs fois. La période choisie plus haut ne s&apos;applique pas ici.
+        Titres des 30 derniers jours mentionnant {cur.name} et un terme de nouveauté (lance, ajoute, intègre, déploie, disponible…). Repérage dans les titres, sans IA : un titre qui cite deux produits compte
+        pour les deux, et une même nouveauté reprise par plusieurs news apparaît plusieurs fois. La période choisie plus haut ne s&apos;applique pas ici.
       </p>
       <div className="w-full overflow-x-auto" tabIndex={0} role="region" aria-label="Ligne de temps, défilable">
         <svg viewBox={`0 0 ${W} 56`} className="block h-auto w-full min-w-[480px]" aria-hidden="true">
@@ -244,7 +249,7 @@ export async function LigneVieProduitView({ supabase, params, base }: ViewProps)
 
 // G4 118. Villes de l'IA : les villes citées dans les titres, avec leur nombre de news
 const CITIES: [string, string][] = [
-  ["San Francisco", "San Francisco|SF"],
+  ["San Francisco", "San Francisco"],
   ["Paris", "Paris"],
   ["Londres", "Londres|London"],
   ["New York", "New York"],
@@ -321,13 +326,13 @@ export function VillesView({ rows, scope, base }: ViewProps) {
   const hits = CITY_RES.map(([name, re]) => ({ name, list: rows.filter((r) => re.test(r.title_fr ?? "")).sort(byImportance) }))
     .filter((c) => c.list.length)
     .sort((a, b) => b.list.length - a.list.length || a.name.localeCompare(b.name, "fr"));
-  if (!hits.length) return <Empty>Aucune ville citée dans les titres {scope}.</Empty>;
+  if (!hits.length) return <Empty>Aucun nom de ville du répertoire repéré dans les titres {scope}.</Empty>;
   const max = hits[0].list.length;
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Les villes nommées dans les titres {scope}, avec leur nombre de news (liste de {CITIES.length} villes, en français et en anglais, majuscule exigée). Une ville peut désigner une institution :
-        « Washington » pour le gouvernement américain, « Bruxelles » pour l&apos;Union européenne. Touche une ville pour ses news.
+        Les villes nommées dans les titres {scope}, avec leur nombre de news (répertoire de {CITIES.length} villes, en français et en anglais, écrites avec une majuscule initiale ; Delhi et New Delhi comptent ensemble). Une ville peut désigner une institution :
+        « Washington » pour le gouvernement américain, « Bruxelles » pour l&apos;Union européenne. Ouvre une ville pour consulter ses titres.
       </p>
       <ul className="m-0 flex list-none flex-col p-0">
         {hits.map((c) => (
@@ -341,10 +346,11 @@ export function VillesView({ rows, scope, base }: ViewProps) {
                 <span className="w-16 shrink-0 text-right text-xs tabular-nums text-subtle">{plural(c.list.length, "news")}</span>
               </summary>
               <ul className="m-0 mb-2 flex list-none flex-col p-0 pl-3">
-                {c.list.slice(0, 12).map((r) => (
+                {c.list.slice(0, 30).map((r) => (
                   <NewsLine key={r.id} r={r} base={base} note={<MagnitudeBadge m={r.m} />} />
                 ))}
               </ul>
+              {c.list.length > 30 && <p className="m-0 mb-2 pl-3 text-xs text-subtle">30 titres sur {c.list.length}.</p>}
             </details>
           </li>
         ))}
@@ -369,6 +375,7 @@ export async function SagaView({ supabase, rows, dossiers, params, base }: ViewP
         .eq("dossier_id", dId)
         .gt("source_count", 0)
         .eq("x_only", false)
+        .not("scored_at", "is", null)
         .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)")
         .order("first_at")
         .order("id")
@@ -385,11 +392,11 @@ export async function SagaView({ supabase, rows, dossiers, params, base }: ViewP
   }
   const lead = (ch: Lite[]) =>
     [...ch].sort((a, b) => RANK[magnitudeOf(b.scope, b.consequence, b.source_count)] - RANK[magnitudeOf(a.scope, a.consequence, a.source_count)] || b.source_count - a.source_count)[0];
-  const date = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { timeZone: TZ, day: "numeric", month: "long" });
+  const date = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { timeZone: TZ, day: "numeric", month: "long", year: "numeric" });
   const span = (ch: Lite[]) => {
-    const a = date(ch[0].first_at);
-    const b = date(ch.at(-1)!.first_at);
-    return a === b ? a : `du ${a} au ${b}`;
+    const a = dayOf(Date.parse(ch[0].first_at));
+    const b = dayOf(Date.parse(ch.at(-1)!.first_at));
+    return a === b ? date(ch[0].first_at) : `du ${date(ch[0].first_at)} au ${date(ch.at(-1)!.first_at)}`;
   };
   const choices = ranked.slice(0, 16);
   if (!choices.includes(dId)) choices.unshift(dId);
@@ -404,8 +411,9 @@ export async function SagaView({ supabase, rows, dossiers, params, base }: ViewP
       </nav>
       <h2 className="m-0 font-serif text-2xl font-bold [overflow-wrap:anywhere]">{dossiers.get(dId) ?? `Dossier ${dId}`}</h2>
       <p className="m-0 text-sm text-muted">
-        Tout l&apos;historique du dossier ({plural(data.length, "épisode")}), découpé en {plural(chapters.length, "chapitre")} : un nouveau chapitre commence après 36 heures sans épisode. Le titre de chaque
-        chapitre est celui de son épisode le plus important. Les dossiers proposés sont ceux de la période choisie.
+        Épisodes du dossier, toutes périodes et tous thèmes ({plural(data.length, "épisode")}), découpés en {plural(chapters.length, "chapitre")} : un nouveau chapitre commence dès que deux épisodes
+        consécutifs sont espacés d&apos;au moins 36 h. Le titre de chaque chapitre est celui de son épisode le plus important. Les dossiers proposés sont ceux de la période choisie.
+        {data.length >= 2000 ? " Lecture plafonnée aux 2000 premiers épisodes : les plus récents manquent." : ""}
       </p>
       <ol className="m-0 flex list-none flex-col gap-4 p-0">
         {chapters.map((ch, i) => {
@@ -422,7 +430,7 @@ export async function SagaView({ supabase, rows, dossiers, params, base }: ViewP
               </h3>
               {ch.length > 1 && (
                 <details>
-                  <summary className="min-h-9 cursor-pointer py-1 text-xs text-subtle hover:text-fg">{plural(ch.length - 1, "autre épisode")}</summary>
+                  <summary className="min-h-9 cursor-pointer py-1 text-xs text-subtle hover:text-fg">{ch.length === 2 ? "1 autre épisode" : `${ch.length - 1} autres épisodes`}</summary>
                   <ul className="m-0 flex list-none flex-col p-0">
                     {ch
                       .filter((e) => e.id !== l.id)
@@ -472,6 +480,7 @@ export async function ReprisParagrapheView({ supabase, rows, scope, params, base
         <Empty>Aucune des news les plus importantes {scope} n&apos;a encore de version longue.</Empty>
       ) : (
         <>
+          {asked != null && r.id !== asked && <p className="m-0 text-xs text-subtle">La news demandée n&apos;a pas de version longue dans cette période : voici la plus importante à la place.</p>}
           <NewsPicker list={usable} current={r} slug="reprise-paragraphe" base={base} label={`Choisir une autre version longue (${usable.length})`} />
           <article className="mx-auto flex w-full max-w-[42rem] flex-col gap-4">
             <h2 className="m-0 font-serif text-2xl font-bold [overflow-wrap:anywhere]">{title(r)}</h2>
@@ -479,11 +488,8 @@ export async function ReprisParagrapheView({ supabase, rows, scope, params, base
               id={r.id}
               title={title(r)}
               href={viewHref(base, "reprise-paragraphe", { news: r.id })}
-              paras={texts
-                .get(r.id)!
-                .long!.split(/\n\s*\n|\n/)
-                .map((p) => p.trim())
-                .filter(Boolean)}
+              key={r.id}
+              paras={(/\n\s*\n/.test(texts.get(r.id)!.long!) ? texts.get(r.id)!.long!.split(/\n\s*\n/) : texts.get(r.id)!.long!.split(/\n/)).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean)}
             />
           </article>
         </>
@@ -498,7 +504,7 @@ export function RequetesVeilleView({ rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Enregistre des mots à surveiller : chaque veille montre les news arrivées {scope} depuis ta dernière visite (tous les mots doivent être dans le titre, au singulier ou au pluriel). Les veilles restent sur
+        Enregistre des mots à surveiller : chaque veille montre les news arrivées {scope} depuis sa création ou ton dernier « tout vu » (tous les mots doivent être dans le titre, au singulier ou au pluriel). Une arrivée plus ancienne que la période choisie n&apos;est pas vue. Les veilles restent sur
         cet appareil. Choisis « 7 jours » plus haut pour remonter plus loin.
       </p>
       <SavedSearches items={items} periodLabel={scope} />
@@ -508,15 +514,11 @@ export function RequetesVeilleView({ rows, scope, base }: ViewProps) {
 
 // G4 160. À lire plus tard : un geste met une news de côté, une pile l'attend avec son temps de lecture
 export async function ALirePlusTardView({ supabase, rows, scope, base }: ViewProps) {
-  if (!rows.length) return <Empty>Aucune news {scope}.</Empty>;
+  // La pile s'affiche même si la période est vide ou si les textes n'ont pas pu être lus
   const top = [...rows].sort(byImportance).slice(0, 30);
-  const texts = await textsOf(
-    supabase,
-    top.map((r) => r.id),
-  );
-  if (!texts) return <Failed />;
+  const texts = top.length ? await textsOf(supabase, top.map((r) => r.id)) : new Map<number, { summary: string | null; long: string | null }>();
   const items = top.map((r) => {
-    const tx = texts.get(r.id);
+    const tx = texts?.get(r.id);
     return { id: r.id, title: title(r), href: viewHref({ ...base, periode: "7j" }, "loupe", { news: r.id }), minutes: minutesOf(tx?.long ?? tx?.summary) };
   });
   return (
@@ -525,6 +527,8 @@ export async function ALirePlusTardView({ supabase, rows, scope, base }: ViewPro
         Mets de côté les news à lire plus tard : elles forment une pile, avec le temps de lecture de leur version longue (ou du résumé), à 200 mots par minute. La pile reste sur cet appareil, même quand la
         news sort de la période ({periodLabelOf(base)}).
       </p>
+      {!texts && <p className="m-0 text-xs text-subtle">Les temps de lecture n&apos;ont pas pu être lus : une minute par défaut.</p>}
+      {!top.length && <p className="m-0 text-xs text-subtle">Aucune news {scope} à mettre de côté ; ta pile reste là.</p>}
       <LaterPile items={items} />
     </div>
   );
@@ -547,8 +551,9 @@ export async function EditionPlieeView({ supabase, rows, scope, base }: ViewProp
     if (picked.length >= 8) break;
     if (r.dossier_id != null && dossiersSeen.has(r.dossier_id)) continue;
     const summary = texts.get(r.id)?.summary ?? "";
+    if (!summary) continue;
     const words = summary.split(/\s+/).filter(Boolean).length;
-    const minutes = Math.max(0.5, words / 200 + 0.25);
+    const minutes = Math.max(1, Math.round(words / 200 + 0.25));
     if (total + minutes > 10) continue;
     total += minutes;
     picked.push({ r, minutes, summary });
@@ -558,10 +563,10 @@ export async function EditionPlieeView({ supabase, rows, scope, base }: ViewProp
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Une édition qu&apos;on peut finir : les {picked.length} news les plus importantes {scope} (une par affaire), dont les résumés se lisent en {Math.round(total)} minutes environ. Coche chaque news lue ;
+        Une édition qu&apos;on peut finir : les {picked.length} news les plus importantes {scope} (une par affaire, avec un résumé), dont les résumés se lisent en {total} minutes environ. Coche chaque news lue ;
         les coches valent pour aujourd&apos;hui ({dayLabel(day)}) et restent sur cet appareil.
       </p>
-      <FoldedEdition day={day} items={picked.map(({ r, minutes, summary }) => ({ id: r.id, title: title(r), href: loupe(base, r.id), minutes: Math.max(1, Math.round(minutes)), summary }))} />
+      <FoldedEdition day={day} items={picked.map(({ r, minutes, summary }) => ({ id: r.id, title: title(r), href: loupe(base, r.id), minutes, summary }))} />
     </div>
   );
 }
@@ -576,8 +581,8 @@ export function EcranMuralView({ rows, scope }: ViewProps) {
   const majors = rows.filter((r) => r.m === "majeure").length;
   return (
     <div className="flex flex-col gap-4">
-      <WallControls targetId="mural" />
       <section id="mural" aria-label="Écran mural" className="flex min-h-[70vh] flex-col justify-between gap-8 overflow-hidden rounded-2xl border border-line bg-bg p-6 md:p-10">
+        <WallControls targetId="mural" />
         <div className="flex flex-wrap items-baseline justify-between gap-4 text-subtle">
           <span className="text-sm uppercase tracking-[0.2em]">Pulse Vision</span>
           <span className="text-sm tabular-nums">{new Date().toLocaleString("fr-FR", { timeZone: TZ, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</span>
@@ -602,9 +607,9 @@ export function EcranMuralView({ rows, scope }: ViewProps) {
           ))}
         </div>
         <div className="overflow-hidden border-t border-line pt-4" aria-label="Dernières news">
-          <ul className="m-0 flex w-max list-none gap-10 p-0 motion-safe:animate-[pv-defile_60s_linear_infinite] motion-reduce:w-full motion-reduce:flex-col motion-reduce:gap-1">
+          <ul className="m-0 flex w-max list-none p-0 motion-safe:animate-[pv-defile_60s_linear_infinite] motion-reduce:w-full motion-reduce:flex-col motion-reduce:gap-1">
             {[...latest, ...latest].map((r, i) => (
-              <li key={`${r.id}-${i}`} aria-hidden={i >= latest.length ? "true" : undefined} className={`whitespace-nowrap text-sm text-body md:text-lg ${i >= latest.length ? "motion-reduce:hidden" : ""}`}>
+              <li key={`${r.id}-${i}`} aria-hidden={i >= latest.length ? "true" : undefined} className={`whitespace-nowrap pr-10 text-sm text-body md:text-lg ${i >= latest.length ? "motion-reduce:hidden" : ""}`}>
                 <span className="mr-2 text-subtle">{new Date(t(r)).toLocaleTimeString("fr-FR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })}</span>
                 {title(r)}
               </li>
@@ -631,8 +636,8 @@ export async function AnglesMortsView({ supabase, rows, scope, params, base }: V
     <div className="flex flex-col gap-6">
       <EditorPicker label="Rédaction" list={editors} current={cur} href={(s) => viewHref(base, "angles-morts", { a: s })} />
       <p className="m-0 text-sm text-muted">
-        Si tu ne suivais que {cur.name}, voici les news notables ou majeures {scope} que tu aurais manquées : {plural(missed.length, "news")} sur {important.length}. {cur.name} en a couvert{" "}
-        {important.length - missed.length}.{d.read < rows.length ? ` Calcul sur les ${d.read} news les plus importantes.` : ""}
+        Les news notables ou majeures {scope} pour lesquelles aucune publication de {cur.name} n&apos;a été repérée : {plural(missed.length, "news")} sur {important.length}. Une publication de {cur.name} a été
+        repérée pour {important.length - missed.length} d&apos;entre elles.{d.read < rows.length ? ` Calcul sur les ${d.read} news les plus importantes.` : ""}
       </p>
       {missed.length ? (
         <ul className="m-0 flex list-none flex-col p-0">
@@ -641,7 +646,7 @@ export async function AnglesMortsView({ supabase, rows, scope, params, base }: V
           ))}
         </ul>
       ) : (
-        <Empty>{cur.name} a couvert toutes les news notables ou majeures {scope}.</Empty>
+        <Empty>Une publication de {cur.name} a été repérée pour toutes les news notables ou majeures {scope}.</Empty>
       )}
       <More shown={40} total={missed.length} />
     </div>
@@ -658,9 +663,10 @@ export function CheminsView({ rows, dossiers, scope, params, base }: ViewProps) 
   const actors = ACTORS.filter(([, test]) => test(title(r))).map(([name]) => name);
   const others = rows.filter((x) => x.id !== r.id);
   const sameDossier = r.dossier_id != null ? others.filter((x) => x.dossier_id === r.dossier_id).sort((a, b) => Math.abs(t(a) - t(r)) - Math.abs(t(b) - t(r)))[0] : undefined;
-  const actor = actors.length ? others.filter((x) => x !== sameDossier && x.dossier_id !== r.dossier_id && ACTORS.some(([name, test]) => actors.includes(name) && test(title(x)))).sort(byImportance)[0] : undefined;
+  const otherAffair = (x: ViewRow) => r.dossier_id == null || x.dossier_id !== r.dossier_id;
+  const actor = actors.length ? others.filter((x) => x !== sameDossier && otherAffair(x) && ACTORS.some(([name, test]) => actors.includes(name) && test(title(x)))).sort(byImportance)[0] : undefined;
   const actorName = actor ? actors.find((name) => ACTORS.find(([n]) => n === name)![1](title(actor))) : undefined;
-  const older = others.filter((x) => x !== sameDossier && x !== actor && x.category === r.category && t(x) < t(r) && x.dossier_id !== r.dossier_id).sort(byImportance)[0];
+  const older = r.category ? others.filter((x) => x !== sameDossier && x !== actor && x.category === r.category && t(x) < t(r) && otherAffair(x)).sort(byImportance)[0] : undefined;
   const paths = [
     sameDossier && { r: sameDossier, why: `Même affaire : « ${dossiers.get(r.dossier_id!) ?? "dossier"} », ${t(sameDossier) > t(r) ? "épisode suivant" : "épisode précédent"}` },
     actor && { r: actor, why: `Même acteur : ${actorName}, dans une autre affaire` },
