@@ -241,8 +241,11 @@ function toPost(tw: GqlTweet): XPost | null {
   };
 }
 
+/** Codes de X qui visent le compte connecté (verrouillé, suspendu, jeton refusé, limite) : jamais une simple liste vide */
+const ACCOUNT_CODES = new Set([32, 64, 88, 89, 215, 239, 326]);
 const xErr = (t: { errors?: { code?: number; message?: string }[]; data?: unknown }) => {
-  if (!t.data && t.errors?.length) throw new Error(`X : ${t.errors[0].code ?? ""} ${t.errors[0].message ?? ""}`.trim());
+  const e = t.errors?.find((x) => ACCOUNT_CODES.has(x.code ?? -1)) ?? (!t.data ? t.errors?.[0] : undefined);
+  if (e) throw new Error(`X : ${e.code ?? ""} ${e.message ?? ""}`.trim());
 };
 
 /** Page du compte vue par le compte connecté : ses derniers posts, du plus récent au plus ancien */
