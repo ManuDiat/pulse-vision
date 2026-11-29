@@ -1,0 +1,91 @@
+passage	source	url	statut	items	extrait_moyen	plus_recent	texte_page
+1	ETNews 901	https://rss.etnews.com/Section901.xml	ok	19	250	2026-11-29T01:00	page 1940
+1	ETNews 902	https://rss.etnews.com/Section902.xml	ok	30	250	2026-11-29T01:00	page 1940
+1	ETNews 903	https://rss.etnews.com/Section903.xml	ok	20	223	2026-11-27T21:00	page 1641
+1	ETNews 904	https://rss.etnews.com/Section904.xml	ok	19	250	2026-11-29T01:00	page 1940
+1	ETNews IT	https://rss.etnews.com/03.xml	ok	50	239	2026-11-29T01:00	page 1565
+1	ETNews SW	https://rss.etnews.com/04.xml	ok	50	250	2026-11-29T00:29	page 2264
+1	AI타임스	https://www.aitimes.com/rss/allArticle.xml	ok	50	294	2026-11-29T09:54	page 3096
+1	인공지능신문	https://www.aitimes.kr/rss/allArticle.xml	ok	50	300	2026-11-29T10:13	page 3423
+1	로봇신문	https://www.irobotnews.com/rss/allArticle.xml	ok	50	276	2026-11-27T15:35	vide 
+1	The AI	https://www.newstheai.com/rss/allArticle.xml	ok	50	300	2026-11-27T11:22	page 1270
+1	Digital Daily	https://www.ddaily.co.kr/rss/allArticle.xml	erreur				HTTP 403 sur www.ddaily.co.kr/rss/allArticle.xml
+1	Digital Daily S1	https://www.ddaily.co.kr/rss/S1N1.xml	erreur				HTTP 403 sur www.ddaily.co.kr/rss/S1N1.xml
+1	Bloter	https://www.bloter.net/rss/allArticle.xml	ok	50	299	2026-11-29T07:00	page 2509
+1	heise online	https://www.heise.de/rss/heise-atom.xml	ok	150	144	2026-11-28T19:00	page 12000
+1	heise KI thema	https://www.heise.de/rss/heise-thema-KI.rss	erreur				HTTP 404 sur www.heise.de/rss/heise-thema-KI.rss
+1	Robot Start rss	https://robotstart.info/rss	erreur				HTTP 404 sur robotstart.info/rss
+1	Robot Start rss2	https://robotstart.info/?feed=rss2	erreur				Attribute without value
+Line: 15
+Column: 38
+Char: s
+1	Ledge.ai rss	https://ledge.ai/rss	erreur				HTTP 404 sur ledge.ai/rss
+1	Ledge.ai feed.xml	https://ledge.ai/feed.xml	erreur				HTTP 404 sur ledge.ai/feed.xml
+1	36Kr newsflash	https://36kr.com/feed-newsflash	erreur				Feed not recognized as RSS 1 or 2.
+1	36Kr article	https://36kr.com/feed-article	erreur				Unencoded <
+Line: 9
+Column: 169
+Char: <
+1	Bnext feed	https://www.bnext.com.tw/feed	erreur				HTTP 404 sur www.bnext.com.tw/feed
+1	Robotik und Produktion	https://www.robotik-produktion.de/feed/	erreur				HTTP 401 sur robotik-produktion.de/feed/
+1	Robotik und Produktion rss	https://www.robotik-produktion.de/rss	erreur				HTTP 401 sur robotik-produktion.de/rss
+2	ETNews 901	https://rss.etnews.com/Section901.xml	ok	19	250	2026-11-29T01:00	
+2	ETNews 902	https://rss.etnews.com/Section902.xml	ok	30	250	2026-11-29T01:00	
+2	ETNews 903	https://rss.etnews.com/Section903.xml	ok	20	223	2026-11-27T21:00	
+2	ETNews 904	https://rss.etnews.com/Section904.xml	ok	19	250	2026-11-29T01:00	
+2	ETNews IT	https://rss.etnews.com/03.xml	ok	50	239	2026-11-29T01:00	
+2	ETNews SW	https://rss.etnews.com/04.xml	ok	50	250	2026-11-29T00:29	
+2	AI타임스	https://www.aitimes.com/rss/allArticle.xml	ok	50	294	2026-11-29T09:54	
+2	인공지능신문	https://www.aitimes.kr/rss/allArticle.xml	ok	50	300	2026-11-29T10:13	
+2	로봇신문	https://www.irobotnews.com/rss/allArticle.xml	ok	50	276	2026-11-27T15:35	
+2	The AI	https://www.newstheai.com/rss/allArticle.xml	ok	50	300	2026-11-27T11:22	
+2	Digital Daily	https://www.ddaily.co.kr/rss/allArticle.xml	erreur				HTTP 403 sur www.ddaily.co.kr/rss/allArticle.xml
+2	Digital Daily S1	https://www.ddaily.co.kr/rss/S1N1.xml	erreur				HTTP 403 sur www.ddaily.co.kr/rss/S1N1.xml
+2	Bloter	https://www.bloter.net/rss/allArticle.xml	ok	50	299	2026-11-29T07:00	
+2	heise online	https://www.heise.de/rss/heise-atom.xml	ok	150	144	2026-11-28T19:00	
+2	heise KI thema	https://www.heise.de/rss/heise-thema-KI.rss	erreur				HTTP 404 sur www.heise.de/rss/heise-thema-KI.rss
+2	Robot Start rss	https://robotstart.info/rss	erreur				HTTP 404 sur robotstart.info/rss
+2	Robot Start rss2	https://robotstart.info/?feed=rss2	erreur				Attribute without value
+Line: 15
+Column: 38
+Char: s
+2	Ledge.ai rss	https://ledge.ai/rss	erreur				HTTP 404 sur ledge.ai/rss
+2	Ledge.ai feed.xml	https://ledge.ai/feed.xml	erreur				HTTP 404 sur ledge.ai/feed.xml
+2	36Kr newsflash	https://36kr.com/feed-newsflash	erreur				Feed not recognized as RSS 1 or 2.
+2	36Kr article	https://36kr.com/feed-article	erreur				Unencoded <
+Line: 9
+Column: 169
+Char: <
+2	Bnext feed	https://www.bnext.com.tw/feed	erreur				HTTP 404 sur www.bnext.com.tw/feed
+2	Robotik und Produktion	https://www.robotik-produktion.de/feed/	erreur				HTTP 401 sur robotik-produktion.de/feed/
+2	Robotik und Produktion rss	https://www.robotik-produktion.de/rss	erreur				HTTP 401 sur robotik-produktion.de/rss
+3	ETNews 901	https://rss.etnews.com/Section901.xml	ok	19	250	2026-11-29T01:00	
+3	ETNews 902	https://rss.etnews.com/Section902.xml	ok	30	250	2026-11-29T01:00	
+3	ETNews 903	https://rss.etnews.com/Section903.xml	ok	20	223	2026-11-27T21:00	
+3	ETNews 904	https://rss.etnews.com/Section904.xml	ok	19	250	2026-11-29T01:00	
+3	ETNews IT	https://rss.etnews.com/03.xml	ok	50	239	2026-11-29T01:00	
+3	ETNews SW	https://rss.etnews.com/04.xml	ok	50	250	2026-11-29T00:29	
+3	AI타임스	https://www.aitimes.com/rss/allArticle.xml	ok	50	294	2026-11-29T09:54	
+3	인공지능신문	https://www.aitimes.kr/rss/allArticle.xml	ok	50	300	2026-11-29T10:13	
+3	로봇신문	https://www.irobotnews.com/rss/allArticle.xml	ok	50	276	2026-11-27T15:35	
+3	The AI	https://www.newstheai.com/rss/allArticle.xml	ok	50	300	2026-11-27T11:22	
+3	Digital Daily	https://www.ddaily.co.kr/rss/allArticle.xml	erreur				HTTP 403 sur www.ddaily.co.kr/rss/allArticle.xml
+3	Digital Daily S1	https://www.ddaily.co.kr/rss/S1N1.xml	erreur				HTTP 403 sur www.ddaily.co.kr/rss/S1N1.xml
+3	Bloter	https://www.bloter.net/rss/allArticle.xml	ok	50	299	2026-11-29T07:00	
+3	heise online	https://www.heise.de/rss/heise-atom.xml	ok	150	144	2026-11-28T19:00	
+3	heise KI thema	https://www.heise.de/rss/heise-thema-KI.rss	erreur				HTTP 404 sur www.heise.de/rss/heise-thema-KI.rss
+3	Robot Start rss	https://robotstart.info/rss	erreur				HTTP 404 sur robotstart.info/rss
+3	Robot Start rss2	https://robotstart.info/?feed=rss2	erreur				Attribute without value
+Line: 15
+Column: 38
+Char: s
+3	Ledge.ai rss	https://ledge.ai/rss	erreur				HTTP 404 sur ledge.ai/rss
+3	Ledge.ai feed.xml	https://ledge.ai/feed.xml	erreur				HTTP 404 sur ledge.ai/feed.xml
+3	36Kr newsflash	https://36kr.com/feed-newsflash	erreur				Feed not recognized as RSS 1 or 2.
+3	36Kr article	https://36kr.com/feed-article	erreur				Unencoded <
+Line: 9
+Column: 169
+Char: <
+3	Bnext feed	https://www.bnext.com.tw/feed	erreur				HTTP 404 sur www.bnext.com.tw/feed
+3	Robotik und Produktion	https://www.robotik-produktion.de/feed/	erreur				HTTP 401 sur robotik-produktion.de/feed/
+3	Robotik und Produktion rss	https://www.robotik-produktion.de/rss	erreur				HTTP 401 sur robotik-produktion.de/rss
