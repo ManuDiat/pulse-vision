@@ -12,6 +12,7 @@
     "regroup": "tsx ai/regroup.ts",
     "magnitude": "tsx ai/magnitude.ts",
     "dossiers": "tsx ai/dossiers.ts",
+    "analysis": "tsx ai/analysis.ts",
     "refit": "tsx ai/refit.ts",
     "long": "tsx ai/long.ts",
     "usage": "tsx ai/usage.ts"

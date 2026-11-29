@@ -28,9 +28,76 @@ type Result = {
   /** News étrangère (translate dans le lot) : traduction anglaise, affichée par défaut sur le site */
   title_en?: string | null;
   summary_en?: string | null;
+  /** Paquets 1a, 1b, 1c (vues, pas la note) : facultatifs pour un post X seul, attendus sinon */
+  actors?: unknown;
+  places?: unknown;
+  deadlines?: unknown;
+  status?: unknown;
+  tone?: unknown;
+  certainty?: unknown;
+  compass?: unknown;
+  doc_lang?: unknown;
+  money?: unknown;
+  product?: unknown;
 };
 const KINDS = new Set(["annonce", "etude", "outil", "depot", "opinion", "tutoriel", "autre"]);
 const HIDES = new Set(["promo", "spam", "vide"]);
+
+/** Champs des paquets 1a, 1b, 1c (docs/tache-notation.md, étape 2) : enregistrés à part dans ai_extra, pour des vues. */
+const EXTRA_KEYS = ["actors", "places", "deadlines", "status", "tone", "certainty", "compass", "doc_lang", "money", "product"] as const;
+const EXTRA_MAX_BYTES = 6000;
+
+const isNull = (v: unknown) => v === undefined || v === null;
+const str = (v: unknown, max: number) => typeof v === "string" && v.trim().length > 0 && v.trim().length <= max;
+const optStr = (v: unknown, max: number) => isNull(v) || str(v, max);
+const oneOf = (v: unknown, vals: string[]) => typeof v === "string" && vals.includes(v);
+const optOneOf = (v: unknown, vals: string[]) => isNull(v) || oneOf(v, vals);
+const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
+const obj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** Tableau d'au plus max éléments, ou null */
+const arr = (v: unknown, max: number) => isNull(v) || (Array.isArray(v) && v.length <= max);
+const items = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const onlyKeys = (o: Record<string, unknown>, keys: string[]) => Object.keys(o).every((k) => keys.includes(k));
+const DATE = /^\d{4}-\d{2}(-\d{2})?$/;
+
+/** Vérifie ai_extra comme la base (scoring_apply_extra) ; renvoie les défauts trouvés. */
+function checkExtra(x: Record<string, unknown>): string[] {
+  const e: string[] = [];
+  if (Buffer.byteLength(JSON.stringify(x)) > EXTRA_MAX_BYTES) e.push(`champs des paquets trop gros (${EXTRA_MAX_BYTES} octets au plus)`);
+  if (!arr(x.actors, 5) || !items(x.actors).every((a) => obj(a) && str(a.name, 120) && optOneOf(a.type, ["org", "person"]) && optStr(a.role, 80)))
+    e.push("actors : 5 au plus, { name, type: org|person, role }");
+  if (!arr(x.places, 3) || !items(x.places).every((p) => obj(p) && str(p.name, 120) && optOneOf(p.kind, ["pays", "ville", "region"]) && optOneOf(p.how, ["siege", "concerne", "marche"])))
+    e.push("places : 3 au plus, { name, kind: pays|ville|region, how: siege|concerne|marche }");
+  if (!arr(x.deadlines, 10) || !items(x.deadlines).every((d) => obj(d) && typeof d.date === "string" && DATE.test(d.date) && str(d.what, 120)))
+    e.push("deadlines : 10 au plus, { date: AAAA-MM-JJ ou AAAA-MM, what }");
+  if (!optOneOf(x.status, ["confirme", "rapporte", "rumeur"])) e.push("status : confirme, rapporte, rumeur ou null");
+  if (!isNull(x.tone) && !int(x.tone, -2, 2)) e.push("tone : entier de -2 à 2 ou null");
+  if (!isNull(x.certainty) && !int(x.certainty, 0, 3)) e.push("certainty : entier de 0 à 3 ou null");
+  if (!isNull(x.compass) && !(obj(x.compass) && onlyKeys(x.compass, ["ouvert", "prudence"]) && int(x.compass.ouvert, -2, 2) && int(x.compass.prudence, -2, 2)))
+    e.push("compass : { ouvert: -2..2, prudence: -2..2 } ou null");
+  if (!isNull(x.doc_lang) && !(typeof x.doc_lang === "string" && /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(x.doc_lang)))
+    e.push("doc_lang : code de langue (en, fr, ja, zh-TW…) ou null");
+  const m = x.money;
+  const amount = (v: unknown) => isNull(v) || (typeof v === "number" && Number.isFinite(v) && v >= 0);
+  if (!isNull(m) && !(obj(m) && onlyKeys(m, ["amount_usd", "paid", "nature", "valuation_usd", "investors"]) && amount(m.amount_usd) && amount(m.valuation_usd)
+      && optOneOf(m.paid, ["promis", "verse"]) && optOneOf(m.nature, ["capital", "dette", "subvention", "contrat", "rachat"])
+      && arr(m.investors, 20) && items(m.investors).every((i) => str(i, 120))))
+    e.push("money : { amount_usd, paid: promis|verse, nature: capital|dette|subvention|contrat|rachat, valuation_usd, investors: [noms] } ou null");
+  const p = x.product;
+  if (!isNull(p) && !(obj(p) && onlyKeys(p, ["name", "channels", "retired", "price", "benchmarks"]) && str(p.name, 120)
+      && arr(p.channels, 10) && items(p.channels).every((c) => str(c, 40)) && arr(p.retired, 10) && items(p.retired).every((r) => str(r, 120))
+      && optStr(p.price, 120) && arr(p.benchmarks, 10)
+      && items(p.benchmarks).every((b) => obj(b) && str(b.name, 120) && (typeof b.score === "number" || typeof b.score === "string"))))
+    e.push("product : { name, channels: [..], retired: [..], price: texte ou null, benchmarks: [{ name, score }] } ou null");
+  return e;
+}
+
+/** Les champs des paquets présents dans un résultat, ou null s'il n'en a aucun. */
+function extraOf(o: Record<string, unknown>): Record<string, unknown> | null {
+  const x: Record<string, unknown> = {};
+  for (const k of EXTRA_KEYS) if (k in o) x[k] = o[k];
+  return Object.keys(x).length ? x : null;
+}
 
 function validate(
   raw: unknown,
@@ -72,6 +139,8 @@ function validate(
     if (o.hide !== undefined && o.hide !== null && !HIDES.has(o.hide as string)) errors.push(`${where} : hide invalide`);
     if (o.same_event_as !== undefined && o.same_event_as !== null && !candidates.get(o.id as number)?.has(o.same_event_as as number))
       errors.push(`${where} : same_event_as doit être l'id d'un de ses candidates`);
+    const extra = extraOf(o);
+    if (extra) for (const err of checkExtra(extra)) errors.push(`${where} : ${err}`);
   });
   if (errors.length) throw new Error("Résultats refusés :\n" + errors.join("\n"));
   return raw as Result[];
@@ -116,7 +185,34 @@ async function main() {
     }
   }
   const skipped = results.filter((r) => foreign.has(r.id) && !translated.has(r.id)).map((r) => r.id);
-  const forScoring = results.filter((r) => !skipped.includes(r.id)).map(({ title_en: _t, summary_en: _s, ...rest }) => rest);
+  const toScore = results.filter((r) => !skipped.includes(r.id));
+
+  // Champs des paquets 1a, 1b, 1c (vues, pas la note) : envoyés avant scoring_apply, car la base ne les
+  // accepte que pour une news du lot encore non notée (comme les traductions). Un échec ne bloque pas la notation.
+  const extras = toScore.flatMap((r) => {
+    const ai_extra = extraOf(r as unknown as Record<string, unknown>);
+    return ai_extra ? [{ id: r.id, ai_extra }] : [];
+  });
+  const missing = toScore.filter((r) => !light.has(r.id) && !extras.some((x) => x.id === r.id)).map((r) => r.id);
+  if (missing.length) console.warn(`Avertissement : champs des paquets absents pour ${missing.length} news (${missing.join(", ")}).`);
+  if (extras.length) {
+    const ex = await publicDb().rpc("scoring_apply_extra", { p_token: token, p_batch: pending.batch_id, p_items: extras });
+    if (ex.error) console.warn(`Avertissement : champs des paquets non enregistrés (${ex.error.message}). La notation continue.`);
+    else {
+      const d = ex.data as { saved: number; rejected: { item: string; error: string }[] };
+      console.log(`Champs des paquets enregistrés pour ${d.saved} news.`);
+      if (d.rejected.length) {
+        console.warn("Avertissement : champs des paquets refusés par la base (la notation n'est pas touchée) :");
+        for (const r of d.rejected) console.warn(`- ${r.error} (${r.item})`);
+      }
+    }
+  }
+
+  const forScoring = toScore.map((r) => {
+    const rest: Record<string, unknown> = { ...r };
+    for (const k of ["title_en", "summary_en", ...EXTRA_KEYS]) delete rest[k];
+    return rest;
+  });
 
   const res = must(
     await publicDb().rpc("scoring_apply", { p_token: token, p_batch: pending.batch_id, p_results: forScoring }),
