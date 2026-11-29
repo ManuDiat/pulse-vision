@@ -33,13 +33,13 @@ const Empty = ({ children }: { children: React.ReactNode }) => (
 const frame = "overflow-hidden rounded-xl border border-line bg-[radial-gradient(ellipse_at_50%_45%,#161a21_0%,#0c0e12_70%)]";
 const byImportance = (a: ViewRow, b: ViewRow) => RANK[b.m] - RANK[a.m] || byPriority(a, b);
 
-/** Titre et lien d'une news chargée en entier */
+/** Titre et lien d'une news chargée en entier ; un clic simple ouvre sa carte complète (CardPeek) */
 function NewsLink({ c, className = "" }: { c: Cluster; className?: string }) {
   const d = describe(c);
   // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
   if (d.awaitingTranslation) return null;
   return d.href ? (
-    <a href={d.href} target="_blank" rel="noopener noreferrer" className={`hover:text-accent ${className}`}>
+    <a href={d.href} data-peek={c.id} target="_blank" rel="noopener noreferrer" className={`hover:text-accent ${className}`}>
       {c.title_fr ?? d.title}
     </a>
   ) : (
