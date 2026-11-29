@@ -32,7 +32,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: collector/package-lock.json
-      # Seulement les 3 dépendances du collecteur (pas Next.js) : installation en quelques secondes
+      # Seulement les dépendances du collecteur (pas Next.js ; le modèle des empreintes a son propre paquet, collector/embed) : installation en quelques secondes
       - run: npm ci --omit=dev --no-audit --no-fund
       - run: npx tsx collect.ts
         env:
@@ -71,5 +71,45 @@ jobs:
           X_COMPTE_1_NOM: pulsevisionX # nom du compte, pour lire ses abonnements et son fil Abonnements
           X_COMPTE_2: ${{ secrets.X_COMPTE_2 }}
           X_COMPTE_3: ${{ secrets.X_COMPTE_3 }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+  # Empreintes de sens (socle 13, migration 0045) : modèle open source sur le processeur du runner, gratuit
+  # (repo public). En parallèle des comptes X, juste après la collecte ; un échec ne touche pas la collecte.
+  embed:
+    needs: collect
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          sparse-checkout: collector
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            collector/package-lock.json
+            collector/embed/package-lock.json
+      # Le modèle (~120 Mo) est gardé entre deux passages
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: /home/runner/.cache/pulse-embed
+          key: embed-multilingual-e5-small-q8-761b726
+      - run: npm ci --omit=dev --no-audit --no-fund
+      # Paquet à part : seul ce job installe le modèle et onnxruntime
+      - run: npm ci --no-audit --no-fund
+        working-directory: collector/embed
+        env:
+          # Pas de GPU sur le runner : ne pas télécharger la version CUDA d'onnxruntime
+          npm_config_onnxruntime_node_install_cuda: skip
+      - run: npx tsx embed/embed.ts
+        env:
+          EMBED_CACHE: /home/runner/.cache/pulse-embed
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

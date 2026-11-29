@@ -1,0 +1,12 @@
+{
+  "name": "pulse-vision-embed",
+  "private": true,
+  "type": "module",
+  "description": "Empreintes de sens (socle 13) : paquet à part pour que le modèle et onnxruntime ne soient installés que par le job embed",
+  "scripts": {
+    "embed": "tsx embed.ts"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "3.7.6"
+  }
+}
