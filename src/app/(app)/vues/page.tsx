@@ -41,6 +41,7 @@ import { ChineUsaView, CohortesView, EmploisView, EuropeView, FuseauxView, Levee
 import { BenchmarksView, CalendrierSortiesView, ConcurrentsView, CouverturesView, CourseModelesView, DirigeantsView, FicheEntrepriseView, FicheProduitView, JoursSemaineView, OuvertFermeView, StatutLancementsView, TrombinoscopeView } from "@/components/ViewsMarket";
 import { BinomesView, CarteSourceView, DuelsView, EndormiesView, ExclusivitesView, HorairesView, MurSourcesView, PremiersView, SansElleView, SourceSujetView, SuiveursView, TableauSourcesView, TicketView } from "@/components/ViewsSources";
 import { BristolView, ChiffresView, CitationsView, ConcordanceView, ConsequenceView, ExpressionsView, IncipitsView, LexiqueView, MargeView, OrphelinesView, SiglesView } from "@/components/ViewsWords";
+import { AmpleurRecurrenteView, Courbe90View, HorsHabitudeView, IlYaUnMoisView, MotsQuiMontentView, SujetsJumeauxView } from "@/components/ViewsHistoire";
 import { AgeEgalView, AuteursView, FilXView, FuitesView, ParutionView, PassagesView, PaysView, PiecesView, PostFoiView, ProprietairesView, ProvenanceView, RecruterView, RectificationsView, StabiliteView, TrousView } from "@/components/ViewsDonnees";
 // Groupe C, paquet 1c : argent et produits
 import { ArdoiseView, ArgentVerseView, BancView, CanauxView, CompatibilitesView, DoublesCasquettesView, NatureFondsView, RecusView, RetiresView, ValorisationView } from "@/components/ViewsArgent";
@@ -177,6 +178,12 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   "age-egal": AgeEgalView,
   "fil-x": FilXView,
   auteurs: AuteursView,
+  "ampleur-recurrente": AmpleurRecurrenteView,
+  "il-y-a-un-mois": IlYaUnMoisView,
+  "courbe-90-jours": Courbe90View,
+  "mots-qui-montent": MotsQuiMontentView,
+  "sujets-jumeaux": SujetsJumeauxView,
+  habitude: HorsHabitudeView,
   "cote-a-cote": CoteACoteView,
   lanceurs: LanceursView,
   "tweet-news": TweetNewsView,

@@ -48,4 +48,6 @@ export const NOT_TOPIC_FILTERABLE = new Set([
   "mon-journal", "historique", "budget-defilement", "effet-recrutement", "argent-theme", "compteur-milliards", "investisseurs", "ligne-vie-produit",
   // Elles comparent tes sujets entre eux, ou en essaient un nouveau : un seul sujet les viderait de leur sens
   "feux", "source-sujet", "passerelles", "couverture", "essai-sujet",
+  // Vues sur l'historique (29/11) : elles lisent toute la base, la courbe de 90 jours choisit son sujet elle-même
+  "ampleur-recurrente", "il-y-a-un-mois", "mots-qui-montent", "sujets-jumeaux", "habitude",
 ]);
