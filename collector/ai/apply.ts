@@ -29,6 +29,8 @@ type Result = {
   /** News étrangère (translate dans le lot) : traduction anglaise, affichée par défaut sur le site */
   title_en?: string | null;
   summary_en?: string | null;
+  /** Titre coupé (cut_title dans le lot) : titre complet dans la langue d'origine */
+  title_full?: string | null;
   /** Paquets 1a, 1b, 1c (vues, pas la note) : facultatifs pour un post X seul, attendus sinon */
   actors?: unknown;
   places?: unknown;
@@ -115,6 +117,7 @@ function validate(
   candidates: Map<number, Set<number>>,
   light: Set<number>,
   foreign: Set<number>,
+  cut: Set<number> = new Set(),
 ): Result[] {
   if (!Array.isArray(raw)) throw new Error("ai-results.json doit contenir un tableau JSON.");
   const errors: string[] = [];
@@ -141,6 +144,10 @@ function validate(
     } else if ((o.title_en ?? null) !== null || (o.summary_en ?? null) !== null) {
       errors.push(`${where} : title_en et summary_en seulement pour une news à traduire`);
     }
+    if (o.title_full !== undefined && o.title_full !== null) {
+      if (!cut.has(o.id as number)) errors.push(`${where} : title_full seulement pour une news au titre coupé (cut_title)`);
+      else if (typeof o.title_full !== "string" || !o.title_full.trim() || o.title_full.length > 300) errors.push(`${where} : title_full invalide`);
+    }
     if (o.why_fr !== undefined && o.why_fr !== null && (typeof o.why_fr !== "string" || o.why_fr.length > 400))
       errors.push(`${where} : why_fr invalide`);
     if (o.category !== null && typeof o.category !== "string") errors.push(`${where} : category invalide`);
@@ -159,7 +166,7 @@ async function main() {
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
   const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as {
     batch_id: string;
-    items: { id: number; light?: boolean; translate?: string; candidates?: { id: number }[] }[];
+    items: { id: number; light?: boolean; translate?: string; cut_title?: string; candidates?: { id: number }[] }[];
   };
   const candidates = new Map(pending.items.map((i) => [i.id, new Set((i.candidates ?? []).map((c) => c.id))]));
   const light = new Set(pending.items.filter((i) => i.light).map((i) => i.id));
@@ -174,7 +181,8 @@ async function main() {
     if (typeof r?.id === "number") seen.add(r.id);
   }
   const foreign = new Set(pending.items.filter((i) => i.translate).map((i) => i.id));
-  const results = validate(raw, new Set(pending.items.map((i) => i.id)), candidates, light, foreign);
+  const cut = new Set(pending.items.filter((i) => i.cut_title).map((i) => i.id));
+  const results = validate(raw, new Set(pending.items.map((i) => i.id)), candidates, light, foreign, cut);
 
   // Traductions anglaises d'abord : elles ne sont acceptées que tant que la news n'est pas notée.
   // Une news étrangère dont la traduction est refusée n'est pas notée : elle revient au passage suivant.
@@ -195,13 +203,26 @@ async function main() {
   const skipped = results.filter((r) => foreign.has(r.id) && !translated.has(r.id)).map((r) => r.id);
   const toScore = results.filter((r) => !skipped.includes(r.id));
 
+  // Titres complets des news au titre coupé : avant scoring_apply (acceptés seulement pour une news non notée).
+  // Jamais bloquant : sans titre complet, le site coupe proprement au mot entier.
+  const full = toScore.filter((r) => typeof r.title_full === "string" && r.title_full.trim()).map((r) => ({ id: r.id, title_full: r.title_full }));
+  if (full.length) {
+    const t = await publicDb().rpc("scoring_apply_title", { p_token: token, p_batch: pending.batch_id, p_items: full });
+    if (t.error) console.warn(`Titres complets non enregistrés (${t.error.message}) : le site coupera proprement.`);
+    else {
+      const out = t.data as { saved: number; rejected: { item: string; error: string }[] };
+      console.log(`${out.saved} titres complets enregistrés.`);
+      for (const r of out.rejected ?? []) console.warn(`- titre refusé : ${r.error} (${r.item})`);
+    }
+  }
+
   // Champs des paquets 1a, 1b, 1c (vues, pas la note) : envoyés avant scoring_apply, car la base ne les
   // accepte que pour une news du lot encore non notée (comme les traductions). Jamais bloquant pour la notation.
   await sendExtras(token, pending.batch_id, toScore, light);
 
   const forScoring = toScore.map((r) => {
     const rest: Record<string, unknown> = { ...r };
-    for (const k of ["title_en", "summary_en", ...EXTRA_KEYS]) delete rest[k];
+    for (const k of ["title_en", "summary_en", "title_full", ...EXTRA_KEYS]) delete rest[k];
     return rest;
   });
 
