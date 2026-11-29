@@ -48,6 +48,8 @@ const FAMILY_OF: Record<string, Family> = {
   "fil-continu": "naviguer", "par-date": "naviguer", facettes: "naviguer", phrases: "naviguer", "lecture-longue": "lire", "en-chiffres": "lire", kiosque: "objets", "carte-jour": "objets", "carte-mentale": "liens", integrations: "marche", contradictions: "liens", proximite: "naviguer", soustraction: "naviguer", "dans-ceux-ci": "naviguer", onglets: "naviguer", fenetre: "objets", volets: "objets", "index-miniature": "naviguer", plateau: "objets", kanban: "toi", voix: "liens", "hugging-face": "marche", papiers: "marche", langues: "monde", "ampleur-recurrente": "temps", provenance: "monde", "deux-panneaux": "lire", signets: "toi", palette: "naviguer", "themes-hesitants": "controle", "tri-aveugle": "toi", "premiere-page-bis": "comparer", escalier: "sources", "arbre-reprises": "sources", "ligne-courbe": "sources", "deux-rives": "monde", "flux-sources": "sources", "semaine-semaine": "temps", mois: "temps", "avant-apres": "temps", "ce-jour-la": "temps", "erreurs-pronostic": "toi", regrets: "toi", "raisons-score": "controle", "mon-journal": "toi", "lectures-monde": "toi", "zones-blanches": "toi", sablier: "toi", historique: "toi", "avis-exposition": "controle", "budget-defilement": "controle", "il-y-a-un-mois": "temps", "courbe-90-jours": "temps", "mots-qui-montent": "mots", "sujets-jumeaux": "liens", edition: "lire", chemins: "liens", "taille-modeles": "marche", "ligne-vie-produit": "marche", villes: "monde", saga: "liens", "reprise-paragraphe": "lire", "requetes-veille": "naviguer", "a-lire-plus-tard": "toi", "ecran-mural": "objets", "resume-ancre": "mots", eventail: "mots", telegramme: "lire", "cases-sans-mesure": "x", "fraicheur-compteurs": "x", "x-par-theme": "x", "rendement-source": "sources", "bruit-source": "sources", "effet-recrutement": "controle", "echelle-montants": "argent", "argent-theme": "argent", "compteur-milliards": "argent", investisseurs: "argent",
   pays: "monde", proprietaires: "sources", fuites: "x", "post-foi": "x", pieces: "sources", recruter: "sources", trous: "controle", parution: "controle", stabilite: "controle", rectifications: "lire", passages: "x", "age-egal": "x", "fil-x": "x", auteurs: "marche",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
+  // Groupe C, paquet 1b
+  statut: "lire", departs: "temps", boussole: "toi", proces: "liens", "dates-deplacees": "temps", maturation: "temps", humeur: "temps", tonalite: "sources", "langue-document": "sources", certitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
 
@@ -304,10 +306,20 @@ export const VIEWS: ViewDef[] = [
   { slug: "acteurs", name: "Carnet d'acteurs", question: "Qui agit sur plusieurs fronts ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "angles-morts", name: "Angles morts", question: "Que manquerais-je en suivant une seule source ?", from: "2", ready: true },
   { slug: "banc", name: "Banc d'essai", question: "Quelles annonces de modèles sont comparables ?", from: "2", ready: false, needs: "les scores revendiqués" },
-  { slug: "agenda", name: "Agenda des suites", question: "Quand revenir sur cette affaire ?", from: "2", ready: false, needs: "les échéances annoncées" },
   { slug: "chemins", name: "Chemins de lecture", question: "Où poursuivre ma lecture ?", from: "2", ready: true },
   { slug: "questions", name: "Questions ouvertes", question: "Quelle question reste en suspens dans chaque affaire ?", from: "C", ready: false, needs: "la question de chaque dossier" },
-  { slug: "statut", name: "Confirmé, rapporté, rumeur", question: "Qu'est-ce qui est sûr, et qu'est-ce qui ne l'est pas encore ?", from: "C", ready: false, needs: "le degré de confirmation" },
+  // Groupe C, paquet 1b (29/11) : dates, statut et ton, lus dans clusters.ai_extra (notation depuis le 29/11)
+  { slug: "agenda", name: "Agenda des suites", question: "Quand revenir sur cette affaire ?", from: "2", ready: true },
+  { slug: "statut", name: "Confirmé, rapporté, rumeur", question: "Qu'est-ce qui est sûr, et qu'est-ce qui ne l'est pas encore ?", from: "C", ready: true },
+  { slug: "departs", name: "Tableau des départs", question: "Quelles échéances tombent dans les prochains jours ?", from: "C", ready: true },
+  { slug: "boussole", name: "Boussole personnelle", question: "Mes goûts penchent-ils vers l'ouvert ou le fermé, la prudence ou l'accélération ?", from: "C", ready: true },
+  { slug: "proces", name: "Procès en cours", question: "Où en sont les affaires judiciaires, et quand est la prochaine audience ?", from: "C", ready: true },
+  { slug: "dates-deplacees", name: "Dates déplacées", question: "Quelle échéance a été repoussée ou avancée en cours de route ?", from: "C", ready: true },
+  { slug: "maturation", name: "Maturation des usages", question: "Quelles rumeurs ont fini par être confirmées, lesquelles attendent encore ?", from: "C", ready: true },
+  { slug: "humeur", name: "Humeur de la semaine", question: "La presse a-t-elle été plutôt critique ou enthousiaste ?", from: "C", ready: true },
+  { slug: "tonalite", name: "Tonalité par source", question: "Quelles rédactions sont les plus sévères, lesquelles les plus enthousiastes ?", from: "C", ready: true },
+  { slug: "langue-document", name: "Langue du document", question: "Dans quelle langue chaque info est-elle née ?", from: "C", ready: true },
+  { slug: "certitude", name: "Certitude du tri", question: "Sur quelles news l'IA a-t-elle hésité en les notant ?", from: "C", ready: true },
 ];
 
 export const viewBySlug = new Map(VIEWS.map((v) => [v.slug, v]));
