@@ -133,17 +133,21 @@ export default async function Accueil() {
   const since = new Date(sinceMs).toISOString();
   const hours = Math.max(1, (now - sinceMs) / 3600_000);
   const weekAgo = new Date(now - 7 * 24 * 3600_000).toISOString();
+  const dayAgoMs = now - 24 * 3600_000;
+  // Une seule lecture couvre la visite et les 24 h de la carte du jour
+  const windowStart = new Date(Math.min(sinceMs, dayAgoMs)).toISOString();
+  const periodLabel = knownVisit ? "depuis ta visite" : "sur les dernières 24 h";
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const visible = <Q extends { gt: any; or: any; eq: any }>(q: Q): Q =>
     q.gt("source_count", 0).eq("x_only", false).or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
 
   type Row = LightRow & { kind: string | null; scored_at: string | null };
-  const [freshRes, movedRes, catsRes, status, topicList, failingRes, extraRes] = await Promise.all([
-    // Nouvelles depuis ta visite
+  const [windowRes, movedRes, lateRes, catsRes, status, topicList, failingRes, extraRes] = await Promise.all([
+    // Nouvelles depuis ta visite (et sur 24 h pour la carte)
     fetchPaged<Row>((from, to) =>
       visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
-        .gte("first_at", since)
+        .gte("first_at", windowStart)
         .order("first_at", { ascending: false })
         .order("id", { ascending: false })
         .range(from, to),
@@ -161,36 +165,57 @@ export default async function Accueil() {
           .range(from, to),
       2000,
     ),
+    // Arrivées avant ta visite mais triées après : tu ne les as pas encore vues (72 h au plus)
+    fetchPaged<Row>(
+      (from, to) =>
+        visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
+          .lt("first_at", since)
+          .gte("first_at", new Date(sinceMs - 72 * 3600_000).toISOString())
+          .gt("scored_at", since)
+          .order("scored_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      1000,
+    ),
     supabase.from("categories").select("slug, name").eq("active", true).order("position"),
     getCollectStatus(),
     getTopics(),
     supabase.from("sources").select("id", { count: "exact", head: true }).eq("active", true).eq("last_status", "error"),
-    // Échéances : news des 30 derniers jours qui annoncent une date
+    // Échéances : news des 30 derniers jours, assez pertinentes, qui annoncent une date ; les plus pertinentes d'abord
     supabase
       .from("clusters")
-      .select("id, title_fr, ai_extra, relevance")
+      .select("id, relevance, deadlines:ai_extra->deadlines")
       .gte("first_at", new Date(now - 30 * 24 * 3600_000).toISOString())
-      .not("ai_extra", "is", null)
+      .gte("relevance", DEADLINE_MIN_RELEVANCE)
+      .not("ai_extra->deadlines", "is", null)
       .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)")
-      .limit(1000),
+      .order("relevance", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(2000),
   ]);
-  const error = freshRes.error ?? movedRes.error;
+  const error = windowRes.error ?? movedRes.error ?? lateRes.error ?? extraRes.error;
   const cats = (catsRes.data ?? []) as { slug: string; name: string }[];
   const catName = new Map(cats.map((c) => [c.slug, c.name]));
   const tMap = topicMap(topicList);
 
-  const fresh = freshRes.data.filter((c) => c.kind !== "depot");
-  const scored = fresh.filter((c) => c.scored_at);
-  const pending = fresh.length - scored.length;
-  const [rankedFresh, rankedMoved] = await Promise.all([rankRows(supabase, scored, hours), rankRows(supabase, movedRes.data.filter((c) => c.kind !== "depot"), hours)]);
+  const usable = windowRes.data.filter((c) => c.kind !== "depot");
+  const fresh = usable.filter((c) => Date.parse(c.first_at) >= sinceMs);
+  const pending = fresh.filter((c) => !c.scored_at).length;
+  const lateIds = new Set(lateRes.data.map((c) => c.id));
+  const late = lateRes.data.filter((c) => c.kind !== "depot");
+  const moved = movedRes.data.filter((c) => c.kind !== "depot" && !lateIds.has(c.id));
+  const [rankedWindow, rankedMoved] = await Promise.all([
+    rankRows(supabase, [...usable.filter((c) => c.scored_at), ...late], hours),
+    rankRows(supabase, moved, hours),
+  ]);
+  const rankedFresh = { rows: rankedWindow.rows.filter((r) => Date.parse(r.first_at) >= sinceMs || lateIds.has(r.id)) };
 
   // Nouveau : pour toi (pertinence, « Intéressant », suivi) ou majeure ; une news par dossier
   const forMe = (r: Ranked) => r.verdict === 1 || (r.relevance ?? 0) >= FOR_ME || r.followed;
   const { heads } = foldDossiers(rankedFresh.rows);
   const nouveauRanked = heads.filter((r) => forMe(r) || r.m === "majeure").sort(byPriority).slice(0, FIRST_MAX.nouveau * 2);
-  const seenDossiers = new Set(nouveauRanked.map((r) => r.dossier_id).filter((d) => d != null));
   const movedCandidates = rankedMoved.rows
-    .filter((r) => (forMe(r) || r.m !== "mineure") && (r.dossier_id == null || !seenDossiers.has(r.dossier_id)))
+    .filter((r) => forMe(r) || r.m !== "mineure")
     .sort(byPriority)
     .slice(0, 40);
 
@@ -201,15 +226,18 @@ export default async function Accueil() {
     .filter((c): c is Cluster => !!c && !describe(c).awaitingTranslation)
     .slice(0, FIRST_MAX.nouveau)
     .map((c) => ({ c, kind: "nouveau" as const, note: `Ce qui est neuf : ${firstSentence(c.summary_fr) ?? "résumé en préparation"}` }));
+  // Un dossier déjà montré en « Nouveau » ne revient pas en « A bougé »
+  const seenDossiers = new Set(nouveau.map((i) => rankedFresh.rows.find((r) => r.id === i.c.id)?.dossier_id).filter((d) => d != null));
   const bouge: Item[] = [];
   for (const r of movedCandidates) {
     const c = byId.get(r.id);
     if (!c || describe(c).awaitingTranslation) continue;
+    if (r.dossier_id != null && seenDossiers.has(r.dossier_id)) continue;
     const added = newSources(c, sinceMs);
     const min = r.m === "majeure" || r.followed ? 1 : MOVED_MIN_SOURCES;
     if (added.length < min) continue;
     const names = added.slice(0, 3).join(", ") + (added.length > 3 ? ` et ${added.length - 3} autres` : "");
-    bouge.push({ c, kind: "bouge", note: `Ce qui a changé : reprise par ${added.length} nouvelle${added.length > 1 ? "s" : ""} source${added.length > 1 ? "s" : ""} depuis ta visite (${names})` });
+    bouge.push({ c, kind: "bouge", note: `Ce qui a changé : reprise par ${added.length} nouvelle${added.length > 1 ? "s" : ""} source${added.length > 1 ? "s" : ""} ${periodLabel} (${names})` });
     if (bouge.length >= FIRST_MAX.bouge) break;
   }
   const first = [...nouveau, ...bouge];
@@ -228,7 +256,7 @@ export default async function Accueil() {
   const themes = [...byTheme.entries()].sort((a, b) => b[1].mine - a[1].mine || b[1].total - a[1].total);
 
   // Carte du jour : les affaires des dernières 24 h
-  const dayRows = rankedFresh.rows.filter((r) => Date.parse(r.first_at) >= now - 24 * 3600_000);
+  const dayRows = rankedWindow.rows.filter((r) => Date.parse(r.first_at) >= dayAgoMs);
   const dossierIds = [...new Set(dayRows.map((r) => r.dossier_id).filter((d): d is number => d != null))];
   const names = new Map<number, string>();
   for (const part of chunks(dossierIds)) {
@@ -241,9 +269,9 @@ export default async function Accueil() {
   const today = new Date(now).toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });
   const horizon = new Date(now + DEADLINE_DAYS * 24 * 3600_000).toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });
   const seen = new Set<string>();
-  const deadlines = ((extraRes.data ?? []) as { id: number; title_fr: string | null; ai_extra: unknown; relevance: number | null }[])
-    .flatMap((r) => (parseExtra(r.ai_extra)?.deadlines ?? []).map((dl) => ({ ...dl, id: r.id, relevance: r.relevance ?? 0 })))
-    .filter((dl) => dl.date.length === 10 && dl.date >= today && dl.date <= horizon && dl.relevance >= DEADLINE_MIN_RELEVANCE)
+  const deadlines = ((extraRes.data ?? []) as { id: number; relevance: number | null; deadlines: unknown }[])
+    .flatMap((r) => (parseExtra({ deadlines: r.deadlines })?.deadlines ?? []).map((dl) => ({ ...dl, id: r.id, relevance: r.relevance ?? 0 })))
+    .filter((dl) => dl.date.length === 10 && dl.date >= today && dl.date <= horizon)
     .sort((a, b) => a.date.localeCompare(b.date) || b.relevance - a.relevance)
     .filter((dl) => {
       const k = `${dl.date}|${dl.what.toLowerCase()}`;
@@ -268,12 +296,14 @@ export default async function Accueil() {
   }
   const topicRows = topicList.map((t) => ({ t, n: perTopic.get(t.id) ?? 0 })).sort((a, b) => b.n - a.n);
 
-  const filPeriod = hours <= 1 ? "1h" : hours <= 6 ? "6h" : hours <= 24 ? "24h" : "72h";
+  // Le fil n'a que des périodes fixes : on prend la plus courte qui couvre la visite
+  const FIL_PERIODS = [["1h", 1, "1 h"], ["4h", 4, "4 h"], ["6h", 6, "6 h"], ["12h", 12, "12 h"], ["24h", 24, "24 h"], ["72h", 72, "72 h"], ["7j", 168, "7 jours"]] as const;
+  const [filPeriod, , filLabel] = FIL_PERIODS.find(([, h]) => h >= hours) ?? FIL_PERIODS[FIL_PERIODS.length - 1];
   const dateLine = new Date(now).toLocaleDateString("fr-FR", { timeZone: "Asia/Dubai", weekday: "long", day: "numeric", month: "long" });
   const link = "text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent";
   const railTitle = "m-0 text-xs font-semibold uppercase tracking-widest text-subtle";
   const railBox = "flex flex-col gap-3 rounded-xl border border-line bg-card p-5";
-  const failing = failingRes.count ?? 0;
+  const failing = failingRes.error ? null : failingRes.count ?? 0;
   const nothingForMe = first.length === 0;
   const plural = (n: number, s: string, p = `${s}s`) => `${n} ${n > 1 ? p : s}`;
 
@@ -341,20 +371,29 @@ export default async function Accueil() {
         {themes.length > 0 && (
           <section aria-labelledby="h-themes" className="flex flex-col gap-2">
             <h2 id="h-themes" className="m-0 font-sans text-lg/7 font-semibold text-fg">Le reste, par thème</h2>
+            <p className="m-0 text-sm text-muted">Les news {periodLabel} hors « À lire d&apos;abord ». Un thème ouvre le fil sur {filLabel}, la période la plus proche.</p>
             <ul className="m-0 flex list-none flex-col p-0">
-              {themes.map(([slug, t]) => (
-                <li key={slug} className="border-b border-line last:border-b-0">
-                  <Link
-                    href={`/fil?periode=${filPeriod}${slug !== "autre" ? `&cat=${encodeURIComponent(slug)}` : ""}`}
-                    className="flex min-h-12 items-center gap-3 text-body hover:text-fg"
-                  >
+              {themes.map(([slug, t]) => {
+                const row = (
+                  <>
                     <span className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: colorOf(slug === "autre" ? null : slug) }} aria-hidden="true" />
-                    <span className="min-w-0 flex-1">{catName.get(slug) ?? "Autres"}</span>
+                    <span className="min-w-0 flex-1">{catName.get(slug) ?? "Sans thème"}</span>
                     <span className="text-sm tabular-nums text-subtle">{plural(t.total, "news", "news")}</span>
                     <span className={`w-24 text-right text-sm ${t.mine ? "font-semibold text-accent" : "text-subtle"}`}>{t.mine ? `${t.mine} pour toi` : "rien pour toi"}</span>
-                  </Link>
-                </li>
-              ))}
+                  </>
+                );
+                return (
+                  <li key={slug} className="border-b border-line last:border-b-0">
+                    {slug === "autre" ? (
+                      <div className="flex min-h-12 items-center gap-3 text-body">{row}</div>
+                    ) : (
+                      <Link href={`/fil?periode=${filPeriod}&cat=${encodeURIComponent(slug)}`} className="flex min-h-12 items-center gap-3 text-body hover:text-fg">
+                        {row}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
             <p className="m-0 text-sm">
               <Link href="/" className={link}>Le briefing complet</Link> · <Link href={`/fil?periode=${filPeriod}`} className={link}>Tout le fil</Link>
@@ -380,7 +419,9 @@ export default async function Accueil() {
             <li>{status.lastAt ? `Collecte de ${formatTime(status.lastAt)}${status.stale ? ", en retard" : ""}` : "Aucune collecte réussie"}</li>
             <li>{pending > 0 ? `${pending} news en attente du prochain tri` : "Tri à jour"}</li>
             <li>
-              {failing > 0 ? (
+              {failing === null ? (
+                "État des sources indisponible"
+              ) : failing > 0 ? (
                 <Link href="/reglages?filtre=erreur" className={link}>
                   {plural(failing, "source")} en erreur
                 </Link>
