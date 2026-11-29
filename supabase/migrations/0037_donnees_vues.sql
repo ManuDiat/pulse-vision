@@ -27,7 +27,6 @@ alter table sources add column if not exists official boolean not null default f
 -- ───────────── Articles : sites cités, auteurs ─────────────
 alter table articles add column if not exists link_hosts text[];
 alter table articles add column if not exists authors text[];
-create index if not exists articles_link_hosts_idx on articles using gin (link_hosts) where link_hosts is not null;
 
 -- ───────────── Trous de collecte : un compteur par flux et par jour ─────────────
 create table if not exists source_days (
@@ -322,10 +321,11 @@ begin
 
   delete from login_attempts where at < now() - interval '1 day';
 
-  -- Données des vues : photos du classement 30 jours, compteurs des flux 90 jours, suites de fil X 30 jours
+  -- Données des vues : photos du classement, suites de fil et relevés X 30 jours, compteurs des flux 90 jours
   delete from rank_snapshots where at < now() - interval '30 days';
   delete from source_days where day < (now() - interval '90 days')::date;
   delete from x_thread_parts where posted_at < now() - interval '30 days';
+  delete from x_post_snapshots where at < now() - interval '30 days';
 
   return jsonb_build_object('clusters_deleted', v_clusters, 'runs_deleted', v_runs);
 end;
