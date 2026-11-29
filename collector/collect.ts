@@ -102,8 +102,9 @@ async function fillTexts(startedAt: number): Promise<Record<string, number>> {
       try {
         const html = feedHtml.get(a.url_norm);
         const r = await articleText(a.url, html ? htmlToText(html) : null, html ? linkHosts(html, a.url) : []);
-        // Sites cités par l'article (noms de site seulement), pour les vues « pièces à l'appui » et « sources à recruter »
-        const base = { content_at: new Date().toISOString(), content_attempts: a.content_attempts + 1, ...(r.hosts?.length ? { link_hosts: r.hosts } : {}) };
+        // Sites cités par l'article (noms de site seulement), pour les vues « pièces à l'appui » et « sources à recruter » ;
+        // une liste vide dit « texte lu, aucun lien », null « pas mesuré »
+        const base = { content_at: new Date().toISOString(), content_attempts: a.content_attempts + 1, ...(r.status === "ok" || r.hosts?.length ? { link_hosts: r.hosts ?? [] } : {}) };
         const patch =
           r.status === "ok"
             ? { ...base, content: r.text, content_source: r.source, content_status: "ok" }

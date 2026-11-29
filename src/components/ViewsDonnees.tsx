@@ -134,13 +134,13 @@ async function pressData(supabase: ViewProps["supabase"], rows: ViewRow[], withP
   out.sources = new Map(srcs.data.map((s) => [s.id, s]));
   out.pubs = new Map(pubs.data.map((p) => [p.key, p]));
   if (!top.length) return { ...out, error: false };
-  type A = { id: number; cluster_id: number; title: string; url: string | null; published_at: string | null; first_seen_at: string; origin_host: string | null; origin_name: string | null; link_hosts: string[] | null; content_status: string | null; mentions: { source_id: number; first_seen_at: string | null }[] | null };
+  type A = { id: number; cluster_id: number; title: string; url: string | null; published_at: string | null; first_seen_at: string; origin_host: string | null; origin_name: string | null; link_hosts: string[] | null; mentions: { source_id: number; first_seen_at: string | null }[] | null };
   const xArticles = new Map<number, PostItem>();
   for (const part of chunks(top.map((r) => r.id))) {
     const { data, error } = await fetchPaged<A>((from, to) =>
       supabase
         .from("articles")
-        .select("id, cluster_id, title, url, published_at, first_seen_at, origin_host, origin_name, link_hosts, content_status, mentions(source_id, first_seen_at)")
+        .select("id, cluster_id, title, url, published_at, first_seen_at, origin_host, origin_name, link_hosts, mentions(source_id, first_seen_at)")
         .in("cluster_id", part)
         .order("id")
         .range(from, to),
@@ -162,7 +162,7 @@ async function pressData(supabase: ViewProps["supabase"], rows: ViewRow[], withP
       const name = a.origin_name?.trim() || out.pubs.get(key)?.name || src.name;
       const it: PressItem = {
         id: a.id, cluster: a.cluster_id, key, name, sourceId: src.id, official: src.official && !a.origin_host, title: a.title, url: ext(a.url),
-        at: dated ? pub : seen, dated, hosts: a.link_hosts, hasHosts: a.link_hosts != null || a.content_status != null,
+        at: dated ? pub : seen, dated, hosts: a.link_hosts, hasHosts: a.link_hosts != null,
       };
       const l = out.press.get(a.cluster_id);
       if (l) l.push(it);

@@ -116,6 +116,8 @@ create table if not exists revisions (
 );
 create index if not exists revisions_cluster_idx on revisions (cluster_id, at desc);
 create index if not exists revisions_at_idx on revisions (at desc);
+-- Suppression en cascade des articles (nettoyage à 90 jours) et compte des versions par article
+create index if not exists revisions_article_idx on revisions (article_id) where article_id is not null;
 alter table revisions enable row level security;
 revoke all on revisions from public, anon, authenticated;
 
