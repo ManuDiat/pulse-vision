@@ -27,6 +27,8 @@ import { ContradictionsView, DansCeuxCiView, OngletsView, ProximiteView, Soustra
 import { FenetreView, IndexMiniView, KanbanView, PlateauView, VoletsView } from "@/components/ViewsFormats";
 import { AccelerationsView, ArbreReprisesView, AvantApresView, CeJourLaView, DeuxRivesView, EscalierView, FluxSourcesView, LigneCourbeView, MoisPageView, SemaineSemaineView } from "@/components/ViewsReprises";
 import { AvisExpositionView, BudgetDefilementView, DepuisPassageView, ErreursPronosticView, HistoriqueView, LecturesMondeView, MonJournalView, RaisonsScoreView, RegretsView, SablierView, ZonesBlanchesView } from "@/components/ViewsMoi";
+import { ArgentParThemeView, BruitSourceView, CasesSansMesureView, CompteurMilliardsView, EchelleMontantsView, EffetRecrutementView, EventailView, FraicheurCompteursView, InvestisseursView, RendementSourceView, ResumeAncreView, TelegrammeView, XParThemeView } from "@/components/ViewsTextes";
+import { ALirePlusTardView, AnglesMortsView, CheminsView, EcranMuralView, EditionPlieeView, LigneVieProduitView, ReprisParagrapheView, RequetesVeilleView, SagaView, TailleModelesView, VillesView } from "@/components/ViewsLecture";
 import { DeuxPanneauxView, PaletteView, PremierePageBisView, SignetsView, ThemesHesitantsView, TriAveugleView } from "@/components/ViewsApp";
 import { HuggingFaceView, LanguesView, PapiersView, VoixView } from "@/components/ViewsMore";
 import { EnChiffresView, FacettesView, FilContinuView, LectureLongueView, ParDateView, PhrasesView } from "@/components/ViewsNav";
@@ -210,6 +212,30 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   depuis: DepuisPassageView,
   "avis-exposition": AvisExpositionView,
   "budget-defilement": BudgetDefilementView,
+  "resume-ancre": ResumeAncreView,
+  eventail: EventailView,
+  telegramme: TelegrammeView,
+  "cases-sans-mesure": CasesSansMesureView,
+  "fraicheur-compteurs": FraicheurCompteursView,
+  "x-par-theme": XParThemeView,
+  "rendement-source": RendementSourceView,
+  "bruit-source": BruitSourceView,
+  "effet-recrutement": EffetRecrutementView,
+  "echelle-montants": EchelleMontantsView,
+  "argent-theme": ArgentParThemeView,
+  "compteur-milliards": CompteurMilliardsView,
+  investisseurs: InvestisseursView,
+  "taille-modeles": TailleModelesView,
+  "ligne-vie-produit": LigneVieProduitView,
+  villes: VillesView,
+  saga: SagaView,
+  "reprise-paragraphe": ReprisParagrapheView,
+  "requetes-veille": RequetesVeilleView,
+  "a-lire-plus-tard": ALirePlusTardView,
+  "ecran-mural": EcranMuralView,
+  edition: EditionPlieeView,
+  "angles-morts": AnglesMortsView,
+  chemins: CheminsView,
   consequence: ConsequenceView,
   archipel: ArchipelView,
   metro: MetroView,

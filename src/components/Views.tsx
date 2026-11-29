@@ -119,10 +119,23 @@ export async function LoupeView({ supabase, rows, dossiers, params, base, scope 
   const chosen = members ?? (news ? [news] : []);
   const asked = !!(params.news || params.dossier);
   const ordered = [...chosen].sort((a, b) => Date.parse(a.first_at) - Date.parse(b.first_at)).slice(0, 60);
-  const { byId: full } = await loadFull(
-    supabase,
-    ordered.map((r) => r.id),
-  );
+  // Une news demandée hors période (lien depuis une saga, une pile ou une ligne de vie) : lue seule, si elle est visible
+  let outside: number | null = null;
+  if (!ordered.length && params.news && !params.dossier) {
+    const { data } = await supabase
+      .from("clusters")
+      .select("id")
+      .eq("id", Number(params.news))
+      .gt("source_count", 0)
+      .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)")
+      .maybeSingle();
+    if (data) outside = (data as { id: number }).id;
+  }
+  const { byId: full } = await loadFull(supabase, outside != null ? [outside] : ordered.map((r) => r.id));
+  if (outside != null) {
+    const c = full.get(outside);
+    if (c) ordered.push({ id: c.id } as ViewRow);
+  }
   const episodes = ordered.map((r) => full.get(r.id)).filter((c): c is Cluster => !!c);
   const title = members && dossierId != null ? nameOf(dossierId, members) : episodes[0]?.title_fr ?? "";
   const mag = new Map(rows.map((r) => [r.id, r.m]));
