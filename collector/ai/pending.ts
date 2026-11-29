@@ -3,6 +3,7 @@
 // Usage : npm run pending -- [fichier_sortie] [limite]
 import { writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { logStep } from "../lib/steplog";
 import { makeIdf, nearest, textWords, titleWords, type Doc } from "./similar";
 
 const out = process.argv[2] ?? "ai-pending.json";
@@ -111,6 +112,7 @@ async function main() {
   console.log(
     `Lot ${data.batch_id} : ${data.items.length} news à noter${foreign ? `, dont ${foreign} à traduire en anglais` : ""} (${data.backlog} en attente au total) → ${out}`,
   );
+  logStep("notation", "in", out);
 }
 
 main().catch((e) => {

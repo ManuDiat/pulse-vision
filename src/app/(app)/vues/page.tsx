@@ -27,6 +27,8 @@ import { ContradictionsView, DansCeuxCiView, OngletsView, ProximiteView, Soustra
 import { FenetreView, IndexMiniView, KanbanView, PlateauView, VoletsView } from "@/components/ViewsFormats";
 import { AccelerationsView, ArbreReprisesView, AvantApresView, CeJourLaView, DeuxRivesView, EscalierView, FluxSourcesView, LigneCourbeView, MoisPageView, SemaineSemaineView } from "@/components/ViewsReprises";
 import { AvisExpositionView, BudgetDefilementView, DepuisPassageView, ErreursPronosticView, HistoriqueView, LecturesMondeView, MonJournalView, RaisonsScoreView, RegretsView, SablierView, ZonesBlanchesView } from "@/components/ViewsMoi";
+import { ArgentParThemeView, BruitSourceView, CasesSansMesureView, CompteurMilliardsView, EchelleMontantsView, EffetRecrutementView, EventailView, FraicheurCompteursView, InvestisseursView, RendementSourceView, ResumeAncreView, TelegrammeView, XParThemeView } from "@/components/ViewsTextes";
+import { ALirePlusTardView, AnglesMortsView, CheminsView, EcranMuralView, EditionPlieeView, LigneVieProduitView, ReprisParagrapheView, RequetesVeilleView, SagaView, TailleModelesView, VillesView } from "@/components/ViewsLecture";
 import { DeuxPanneauxView, PaletteView, PremierePageBisView, SignetsView, ThemesHesitantsView, TriAveugleView } from "@/components/ViewsApp";
 import { HuggingFaceView, LanguesView, PapiersView, VoixView } from "@/components/ViewsMore";
 import { EnChiffresView, FacettesView, FilContinuView, LectureLongueView, ParDateView, PhrasesView } from "@/components/ViewsNav";
@@ -36,6 +38,7 @@ import { ChineUsaView, CohortesView, EmploisView, EuropeView, FuseauxView, Levee
 import { BenchmarksView, CalendrierSortiesView, ConcurrentsView, CouverturesView, CourseModelesView, DirigeantsView, FicheEntrepriseView, FicheProduitView, JoursSemaineView, OuvertFermeView, StatutLancementsView, TrombinoscopeView } from "@/components/ViewsMarket";
 import { BinomesView, CarteSourceView, DuelsView, EndormiesView, ExclusivitesView, HorairesView, MurSourcesView, PremiersView, SansElleView, SourceSujetView, SuiveursView, TableauSourcesView, TicketView } from "@/components/ViewsSources";
 import { BristolView, ChiffresView, CitationsView, ConcordanceView, ConsequenceView, ExpressionsView, IncipitsView, LexiqueView, MargeView, OrphelinesView, SiglesView } from "@/components/ViewsWords";
+import { AgeEgalView, AuteursView, FilXView, FuitesView, ParutionView, PassagesView, PaysView, PiecesView, PostFoiView, ProprietairesView, ProvenanceView, RecruterView, RectificationsView, StabiliteView, TrousView } from "@/components/ViewsDonnees";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 
 export const dynamic = "force-dynamic";
@@ -146,6 +149,21 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   fuseaux: FuseauxView,
   "chine-usa": ChineUsaView,
   europe: EuropeView,
+  provenance: ProvenanceView,
+  pays: PaysView,
+  proprietaires: ProprietairesView,
+  fuites: FuitesView,
+  "post-foi": PostFoiView,
+  pieces: PiecesView,
+  recruter: RecruterView,
+  trous: TrousView,
+  parution: ParutionView,
+  stabilite: StabiliteView,
+  rectifications: RectificationsView,
+  passages: PassagesView,
+  "age-egal": AgeEgalView,
+  "fil-x": FilXView,
+  auteurs: AuteursView,
   "cote-a-cote": CoteACoteView,
   lanceurs: LanceursView,
   "tweet-news": TweetNewsView,
@@ -210,6 +228,30 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   depuis: DepuisPassageView,
   "avis-exposition": AvisExpositionView,
   "budget-defilement": BudgetDefilementView,
+  "resume-ancre": ResumeAncreView,
+  eventail: EventailView,
+  telegramme: TelegrammeView,
+  "cases-sans-mesure": CasesSansMesureView,
+  "fraicheur-compteurs": FraicheurCompteursView,
+  "x-par-theme": XParThemeView,
+  "rendement-source": RendementSourceView,
+  "bruit-source": BruitSourceView,
+  "effet-recrutement": EffetRecrutementView,
+  "echelle-montants": EchelleMontantsView,
+  "argent-theme": ArgentParThemeView,
+  "compteur-milliards": CompteurMilliardsView,
+  investisseurs: InvestisseursView,
+  "taille-modeles": TailleModelesView,
+  "ligne-vie-produit": LigneVieProduitView,
+  villes: VillesView,
+  saga: SagaView,
+  "reprise-paragraphe": ReprisParagrapheView,
+  "requetes-veille": RequetesVeilleView,
+  "a-lire-plus-tard": ALirePlusTardView,
+  "ecran-mural": EcranMuralView,
+  edition: EditionPlieeView,
+  "angles-morts": AnglesMortsView,
+  chemins: CheminsView,
   consequence: ConsequenceView,
   archipel: ArchipelView,
   metro: MetroView,

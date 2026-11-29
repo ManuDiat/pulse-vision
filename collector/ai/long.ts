@@ -5,11 +5,13 @@
 //   npm run long -- apply [ai-long-results.json] [ai-long.json]     envoie les textes
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { InputError, isMain } from "../lib/cli";
+import { logStep } from "../lib/steplog";
 
 const MIN = 600;
 const MAX = 6000;
 
-async function prepare(out: string, token: string) {
+export async function prepare(out: string, token: string) {
   const items = must(await publicDb().rpc("long_pending", { p_token: token, p_limit: 20 }), "lecture des news à rédiger") as { id: number }[];
   writeFileSync(
     out,
@@ -28,10 +30,10 @@ async function prepare(out: string, token: string) {
   console.log(`${items.length} news à rédiger → ${out}`);
 }
 
-async function apply(resultsFile: string, pendingFile: string, token: string) {
+export async function apply(resultsFile: string, pendingFile: string, token: string) {
   const pending = new Set((JSON.parse(readFileSync(pendingFile, "utf8")) as { items: { id: number }[] }).items.map((i) => i.id));
   const raw = JSON.parse(readFileSync(resultsFile, "utf8")) as unknown;
-  if (!Array.isArray(raw)) throw new Error(`${resultsFile} doit contenir un tableau JSON (éventuellement vide).`);
+  if (!Array.isArray(raw)) throw new InputError(`${resultsFile} doit contenir un tableau JSON (éventuellement vide).`);
   const errors: string[] = [];
   const seen = new Set<number>();
   const items = raw.map((r, i) => {
@@ -46,23 +48,27 @@ async function apply(resultsFile: string, pendingFile: string, token: string) {
     if (text && (text.length < MIN || text.length > MAX)) errors.push(`élément ${i} : ${text.length} caractères (${MIN} à ${MAX} attendus)`);
     return { id: o.id, text: text || null };
   });
-  if (errors.length) throw new Error("Versions longues refusées :\n" + errors.join("\n"));
-  if (items.length > 40) throw new Error("40 versions longues au plus par envoi.");
+  if (errors.length) throw new InputError("Versions longues refusées :\n" + errors.join("\n"));
+  if (items.length > 40) throw new InputError("40 versions longues au plus par envoi.");
   if (!items.length) return console.log("Rien à envoyer.");
   const res = must(await publicDb().rpc("long_apply", { p_token: token, p_items: items }), "enregistrement des versions longues") as { written: number; skipped: number };
   console.log(`${res.written} versions longues enregistrées, ${res.skipped} news sans texte utile.`);
+  // Une news fusionnée, déjà rédigée ou trop ancienne entre-temps est ignorée par la base : on le signale
+  const ignored = items.length - res.written - res.skipped;
+  if (ignored > 0) console.log(`${ignored} news ignorées par la base (fusionnées, déjà rédigées ou trop anciennes entre-temps).`);
+  return res.written + res.skipped;
 }
 
 async function main() {
   const [mode, a, b] = process.argv.slice(2);
   const token = process.env.SCORER_TOKEN;
   if (!token) throw new Error("SCORER_TOKEN manquant");
-  if (mode === "prepare") return prepare(a ?? "ai-long.json", token);
-  if (mode === "apply") return apply(a ?? "ai-long-results.json", b ?? "ai-long.json", token);
+  if (mode === "prepare") return prepare(a ?? "ai-long.json", token).then(() => logStep("long", "in", a ?? "ai-long.json"));
+  if (mode === "apply") return apply(a ?? "ai-long-results.json", b ?? "ai-long.json", token).then(() => logStep("long", "out", a ?? "ai-long-results.json"));
   throw new Error("Usage : npm run long -- prepare|apply …");
 }
 
-main().catch((e) => {
+if (isMain(import.meta.url)) main().catch((e) => {
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });

@@ -4,8 +4,8 @@
 import { db, must } from "./lib/db";
 import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
-import { articleText, htmlToText } from "./lib/fulltext";
-import { interactions, xAccountsReport, xFollowedNow, xReadsPaused, xScore } from "./lib/x";
+import { articleText, htmlToText, linkHosts } from "./lib/fulltext";
+import { interactions, xAccountsReport, xFollowedNow, xReadsPaused, xScore, xThreadParts } from "./lib/x";
 
 const supabase = db();
 /** COLLECT_KIND=x : seulement les comptes X (job à part, plus lent à cause des délais entre requêtes) */
@@ -100,8 +100,10 @@ async function fillTexts(startedAt: number): Promise<Record<string, number>> {
       const a = todo[next++];
       try {
         const html = feedHtml.get(a.url_norm);
-        const r = await articleText(a.url, html ? htmlToText(html) : null);
-        const base = { content_at: new Date().toISOString(), content_attempts: a.content_attempts + 1 };
+        const r = await articleText(a.url, html ? htmlToText(html) : null, html ? linkHosts(html, a.url) : []);
+        // Sites cités par l'article (noms de site seulement), pour les vues « pièces à l'appui » et « sources à recruter » ;
+        // une liste vide dit « texte lu, aucun lien », null « pas mesuré »
+        const base = { content_at: new Date().toISOString(), content_attempts: a.content_attempts + 1, ...(r.status === "ok" || r.hosts?.length ? { link_hosts: r.hosts ?? [] } : {}) };
         const patch =
           r.status === "ok"
             ? { ...base, content: r.text, content_source: r.source, content_status: "ok" }
@@ -198,6 +200,8 @@ async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
       replies: p.replies,
       bookmarks: p.bookmarks,
       links: p.links.slice(0, 10),
+      text: p.text ? p.text.slice(0, 4000) : null,
+      conversation_id: p.conversation_id ?? null,
       score: it.points ?? 0,
       method: p.method,
       updated_at: now,
@@ -209,6 +213,11 @@ async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
   const noViews = rows.filter((r) => r.views == null).map(({ views: _v, ...r }) => r);
   if (withViews.length) must(await supabase.from("x_posts").upsert(withViews, { onConflict: "tweet_id" }), "compteurs des posts X");
   if (noViews.length) must(await supabase.from("x_posts").upsert(noViews, { onConflict: "tweet_id" }), "compteurs des posts X");
+  try {
+    await saveXSnapshots(withViews);
+  } catch (e) {
+    console.warn(`Relevés des posts X : ${e instanceof Error ? e.message : e}`);
+  }
   for (const it of posts) {
     const a = arts.get(normalizeUrl(it.url));
     if (!a || (a.content_status && a.content_status !== "vide") || !it.x!.text) continue;
@@ -218,6 +227,48 @@ async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
       .eq("id", a.id);
     if (error) console.warn(`Texte du post X ${it.x!.id} : ${error.message}`);
   }
+}
+
+/** Âges fixes des relevés de vues (heures) : chaque relevé remplace le précédent du même âge, le dernier fait avant cet âge reste */
+const SNAPSHOT_AGES = [1, 3, 6, 12, 24, 48, 72];
+type XRow = { tweet_id: string; posted_at: string; views?: number | null; likes: number; reposts: number; quotes: number; replies: number };
+/** Relevés à âge fixe (vues à âge égal) : non bloquant */
+async function saveXSnapshots(rows: XRow[]) {
+  const now = Date.now();
+  const snaps = rows.flatMap((r) => {
+    const ageMs = now - Date.parse(r.posted_at);
+    const age = SNAPSHOT_AGES.find((h) => ageMs <= h * 3600_000);
+    if (!Number.isFinite(ageMs) || ageMs < 0 || age == null || r.views == null) return [];
+    const ageMin = Math.floor(ageMs / 60_000);
+    return [{ tweet_id: r.tweet_id, age_h: age, age_min: ageMin, views: r.views, likes: r.likes, reposts: r.reposts, quotes: r.quotes, replies: r.replies, at: new Date(now).toISOString() }];
+  });
+  if (!snaps.length) return;
+  const { error } = await supabase.from("x_post_snapshots").upsert(snaps, { onConflict: "tweet_id,age_h" });
+  if (error) console.warn(`Relevés des posts X : ${error.message}`);
+}
+
+/** Suites de fil vues dans les pages déjà lues (aucune requête de plus vers X) : non bloquant */
+async function saveXThreadParts(sourceByHandle: Map<string, number>) {
+  const now = new Date().toISOString();
+  const rows = xThreadParts()
+    .map((p) => ({ p, source_id: sourceByHandle.get(p.handle.toLowerCase()) }))
+    .filter((x): x is { p: ReturnType<typeof xThreadParts>[number]; source_id: number } => x.source_id != null)
+    .map(({ p, source_id }) => ({
+      tweet_id: p.id,
+      conversation_id: p.conversation_id,
+      parent_id: p.parent_id,
+      source_id,
+      posted_at: p.posted_at,
+      text: p.text.slice(0, 4000) || null,
+      views: p.views,
+      likes: p.likes,
+      updated_at: now,
+    }));
+  for (let i = 0; i < rows.length; i += 200) {
+    const { error } = await supabase.from("x_thread_parts").upsert(rows.slice(i, i + 200), { onConflict: "tweet_id" });
+    if (error) return console.warn(`Suites de fil X : ${error.message}`);
+  }
+  if (rows.length) console.log(`Suites de fil X gardées : ${rows.length}`);
 }
 
 /**
@@ -256,7 +307,7 @@ async function reattachXPosts(): Promise<number[]> {
   return [...touched];
 }
 
-type SourceResult = { status: "ok" | "not_modified"; fetched: number; added: number };
+type SourceResult = { status: "ok" | "not_modified"; fetched: number; added: number; aiFiltered: number; known: number };
 
 async function processSource(
   src: SourceWithCache,
@@ -264,10 +315,11 @@ async function processSource(
   index: IndexedArticle[],
   touched: Set<number>,
 ): Promise<SourceResult> {
-  if (outcome.notModified) return { status: "not_modified", fetched: 0, added: 0 };
+  if (outcome.notModified) return { status: "not_modified", fetched: 0, added: 0, aiFiltered: 0, known: 0 };
 
   let items: RawItem[] = outcome.items;
   if (src.needs_ai_filter) items = items.filter((it) => looksLikeAI(`${it.title} ${it.excerpt ?? ""}`));
+  const aiFiltered = outcome.items.length - items.length;
 
   // Dédoublonnage dans le lot lui-même
   const byNorm = new Map<string, RawItem>();
@@ -325,6 +377,7 @@ async function processSource(
         points: it.points ?? 0,
         comments: it.comments ?? 0,
         discussion_url: it.discussion_url ?? null,
+        authors: it.authors?.length ? it.authors : null,
         cluster_id: known.has(urlNorm)
           ? null
           : (it.x?.links.map((l) => linkCluster.get(normalizeUrl(l))).find((c) => c != null) ?? (isNew ? findCluster(index, tokens) : null)),
@@ -346,7 +399,25 @@ async function processSource(
       "mise à jour du cache HTTP",
     );
   }
-  return { status: "ok", fetched: items.length, added };
+  return { status: "ok", fetched: items.length, added, aiFiltered, known: known.size };
+}
+
+/**
+ * Compteurs d'un passage pour une source. Trou possible : l'article daté le plus ancien du flux est plus récent
+ * que le passage précédent (fait il y a moins de 3 h), donc des articles publiés entre-temps ont pu sortir du flux.
+ */
+function dayRow(sourceId: number, r: SourceResult, outcome: FetchOutcome, prevAt: string | null): Record<string, number> {
+  const st = outcome.stats;
+  const row: Record<string, number> = { source_id: sourceId, passes: 1 };
+  if (r.status === "not_modified") return { ...row, not_modified: 1 };
+  Object.assign(row, { raw: st?.raw ?? r.fetched, too_old: st?.too_old ?? 0, over_max: st?.over_max ?? 0, ai_filtered: r.aiFiltered, known: r.known, added: r.added });
+  const prev = prevAt ? Date.parse(prevAt) : NaN;
+  const oldest = st?.oldest ? Date.parse(st.oldest) : NaN;
+  if (Number.isFinite(prev) && Number.isFinite(oldest) && Date.now() - prev < 3 * 3600_000 && oldest > prev) {
+    row.gap_passes = 1;
+    row.gap_min = Math.round((oldest - prev) / 60_000);
+  }
+  return row;
 }
 
 async function main() {
@@ -361,8 +432,20 @@ async function main() {
   ) as SourceWithCache[];
   const baselines = ONLY_X && sources.length ? await loadXBaselines(sources.map((s) => s.id)) : new Map<number, number>();
 
+  // Photo du classement (top 50 du Briefing), juste après la notation de la fin d'heure : non bloquant
+  if (!ONLY_X) {
+    try {
+      // Import à la demande : le job X ne récupère pas src/lib, il ne doit pas en dépendre
+      const { snapshotRanks } = await import("./lib/ranks");
+      console.log(`Photo du classement : ${await snapshotRanks(supabase)}`);
+    } catch (e) {
+      console.warn(`Photo du classement non prise : ${e instanceof Error ? e.message : e}`);
+    }
+  }
   const index = await loadRecentIndex();
   const touched = new Set<number>();
+  /** Compteurs du jour par flux (trous de collecte), envoyés en une fois à la fin */
+  const days: Record<string, number>[] = [];
   const report: Record<string, string> = {};
   let failures = 0;
 
@@ -403,6 +486,7 @@ async function main() {
         report[src.name] = xReadsPaused() ? "reporté (compte X en pause)" : "reporté (temps écoulé)";
         continue;
       }
+      const prevAt = (src as SourceWithCache & { last_fetched_at: string | null }).last_fetched_at;
       if (src.kind === "x") {
         // Score X du post rangé dans points : refresh_clusters s'en sert pour la popularité
         for (const it of outcome.items) if (it.x) it.points = xScore(it.x, baselines.get(src.id) ?? null);
@@ -410,6 +494,7 @@ async function main() {
       const r = await processSource(src, outcome, index, touched);
       if (src.kind === "x") await saveXPosts(src, outcome.items);
       report[src.name] = r.status === "not_modified" ? "inchangé" : `${r.added} nouveaux / ${r.fetched}`;
+      const day = dayRow(src.id, r, outcome, prevAt);
       must(
         await supabase
           .from("sources")
@@ -423,6 +508,7 @@ async function main() {
           .eq("id", src.id),
         "statut de la source",
       );
+      days.push(day);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       // Refus de X qui vise le compte connecté, pas ce compte-là : simplement reporté au passage suivant
@@ -432,6 +518,7 @@ async function main() {
       }
       failures++;
       report[src.name] = `ERREUR : ${msg}`;
+      days.push({ source_id: src.id, passes: 1, errors: 1 });
       must(
         await supabase
           .from("sources")
@@ -447,6 +534,21 @@ async function main() {
     }
   }
 
+  // Compteurs du jour par flux (non bloquant)
+  for (let i = 0; i < days.length; i += 300) {
+    const { error } = await supabase.rpc("record_source_days", { p_rows: days.slice(i, i + 300), p_at: started });
+    if (error) {
+      console.warn(`Compteurs des flux non enregistrés : ${error.message}`);
+      break;
+    }
+  }
+  if (ONLY_X) {
+    try {
+      await saveXThreadParts(new Map(sources.map((s) => [s.url.toLowerCase(), s.id])));
+    } catch (e) {
+      console.warn(`Suites de fil X : ${e instanceof Error ? e.message : e}`);
+    }
+  }
   // Posts X publiés avant la news qu'ils citent : rattachés maintenant (non bloquant)
   if (ONLY_X) {
     try {
