@@ -12,6 +12,8 @@ import { Dismissable } from "@/components/Dismissable";
 import { LIGHT_SELECT, byPriority, chunks, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 import { parseExtra } from "@/components/ViewsStatut";
 import { viewHref } from "@/lib/viewdata";
+import { WEAK, loadSignals } from "@/lib/signals";
+import { SignalList } from "@/components/Signals";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +23,7 @@ export const dynamic = "force-dynamic";
  *   avec une phrase « ce qui est neuf » ou « ce qui a changé ». Un clic déplie la carte complète.
  * - Le reste, par thème : une ligne par thème, le nombre de news et combien sont pour toi.
  * - À côté : la carte du jour, l'état de la veille, les échéances à venir et tes suivis.
- * Rien n'est généré ici : tout vient de la notation. Questions, signaux précoces, duel et promesses viendront ensuite.
+ * Rien n'est généré ici : tout vient de la notation, et les signaux précoces de la base (migration 0046). Questions, duel et promesses viendront ensuite.
  */
 
 /** Sans visite précédente (ou visite trop ancienne), on regarde les dernières 24 h ; au plus 7 jours */
@@ -34,6 +36,7 @@ const SHOWN_FIRST = 6;
 /** Une affaire a bougé si au moins 2 nouvelles sources l'ont reprise depuis ta visite (1 suffit pour une majeure ou un suivi) */
 const MOVED_MIN_SOURCES = 2;
 const DEADLINE_DAYS = 14;
+const SIGNALS_SHOWN = 3;
 /** Les échéances de news hors de tes goûts (un salon local, une journée de coworking) restent dans les vues */
 const DEADLINE_MIN_RELEVANCE = 45;
 
@@ -118,7 +121,7 @@ export default async function Accueil() {
     q.gt("source_count", 0).eq("x_only", false).or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
 
   type Row = LightRow & { kind: string | null; scored_at: string | null };
-  const [windowRes, movedRes, lateRes, catsRes, status, topicList, failingRes, extraRes] = await Promise.all([
+  const [windowRes, movedRes, lateRes, catsRes, status, topicList, failingRes, extraRes, signalRes] = await Promise.all([
     // Nouvelles depuis ta visite (et sur 24 h pour la carte)
     fetchPaged<Row>((from, to) =>
       visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
@@ -167,8 +170,12 @@ export default async function Accueil() {
       .order("relevance", { ascending: false })
       .order("id", { ascending: false })
       .limit(2000),
+    // Signaux précoces (idée 18) : 24 h, sans appel IA ; une lecture ratée masque seulement le bloc
+    loadSignals(supabase, 24, { limit: SIGNALS_SHOWN, minRate: WEAK }),
   ]);
   const error = windowRes.error ?? movedRes.error ?? lateRes.error ?? extraRes.error;
+  // Les émetteurs rarement repris restent dans la vue, pas à l'accueil
+  const signals = signalRes.signals;
   const cats = (catsRes.data ?? []) as { slug: string; name: string }[];
   const catName = new Map(cats.map((c) => [c.slug, c.name]));
   const tMap = topicMap(topicList);
@@ -342,6 +349,19 @@ export default async function Accueil() {
             </>
           )}
         </section>
+
+        {signals.length > 0 && (
+          <section aria-labelledby="h-signaux" className="flex flex-col gap-2">
+            <h2 id="h-signaux" className="m-0 font-sans text-lg/7 font-semibold text-fg">Signaux précoces</h2>
+            <p className="m-0 text-sm text-muted">
+              Sortis ces dernières 24 h avant toutes les rédactions, chez des sources dont les annonces sont souvent reprises ensuite.
+            </p>
+            <SignalList signals={signals} compact />
+            <Link href={viewHref({ periode: "24h" }, "signaux")} className="text-sm text-accent hover:underline">
+              Voir tous les signaux et le bilan des sources
+            </Link>
+          </section>
+        )}
 
         {themes.length > 0 && (
           <section aria-labelledby="h-themes" className="flex flex-col gap-2">

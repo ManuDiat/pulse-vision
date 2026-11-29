@@ -21,6 +21,11 @@ let currentPrefix = "query: ";
 const BATCH = 32;
 const SAVE_EVERY = 128;
 const MAX_PER_RUN = Number(process.env.EMBED_MAX ?? 3000);
+/**
+ * Seuil des liens de sens (idée 18, migration 0046) : deux news de groupes différents au-dessus de ce seuil
+ * sont traitées comme le même événement. Mesuré le 29/11 sur les 3 000 premières empreintes : au-dessus de 0,94, presque toujours le même événement ; entre 0,90 et 0,94, souvent un sujet voisin seulement.
+ */
+export const LINK_MIN = Number(process.env.EMBED_LINK_MIN ?? 0.94);
 
 // Dossier du modèle téléchargé, mis en cache par GitHub Actions entre deux passages
 if (process.env.EMBED_CACHE) env.cacheDir = process.env.EMBED_CACHE;
@@ -110,6 +115,7 @@ async function run() {
   const purged = must(await db().rpc("embedding_purge", { p_days: 30 }), "purge des anciennes empreintes") as number;
   let done = 0;
   let saved = 0;
+  let links = 0;
   // Chaque appel examine au plus PAGE candidates ; on s'arrête quand plus rien n'est à calculer
   const PAGE = 400;
   for (let round = 0; round < 20 && done < MAX_PER_RUN; round++) {
@@ -128,7 +134,18 @@ async function run() {
     }
     done += work.length;
   }
-  console.log(`${done} empreinte(s) calculée(s), ${saved} enregistrée(s), ${purged} purgée(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  // Idée 18 : chaque empreinte nouvelle ou recalculée est reliée à ses voisines (rejouable après une panne),
+  // les liens orphelins sont retirés, puis le bilan des émetteurs est recalculé sur 30 jours
+  for (let round = 0; round < 20; round++) {
+    const n = must(await db().rpc("semantic_links_link", { p_min: LINK_MIN, p_limit: 500 }), "liens de sens") as number;
+    if (!n) break;
+    links += n;
+  }
+  const unlinked = must(await db().rpc("semantic_links_purge"), "purge des liens de sens") as number;
+  const tracked = must(await db().rpc("source_track_refresh"), "bilan des émetteurs") as number;
+  console.log(
+    `${done} empreinte(s) calculée(s), ${saved} enregistrée(s), ${purged} purgée(s) ; ${links} news reliée(s), ${unlinked} lien(s) orphelin(s) retiré(s) ; bilan de ${tracked} émetteur(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`,
+  );
 }
 
 if (process.argv[1]?.endsWith("embed.ts")) {

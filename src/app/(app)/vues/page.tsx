@@ -39,6 +39,7 @@ import { DeuxPanneauxView, PaletteView, PremierePageBisView, SignetsView, Themes
 import { HuggingFaceView, LanguesView, PapiersView, VoixView } from "@/components/ViewsMore";
 import { EnChiffresView, FacettesView, FilContinuView, LectureLongueView, ParDateView, PhrasesView } from "@/components/ViewsNav";
 import { AvisDossierView, EnvahissantsView, ExAequoView, FraicheurView } from "@/components/ViewsTri";
+import { SignauxView } from "@/components/ViewsSignaux";
 import { CoteACoteView, DoublonsView, JournalView, LanceursView, MasquesView, RattachesView, ThermometreView, TweetNewsView, VoixOfficiellesView } from "@/components/ViewsX";
 import { ChineUsaView, CohortesView, EmploisView, EuropeView, FuseauxView, LeveesView, PersistantsView, PlancherView, SansVedetteView } from "@/components/ViewsWorld";
 import { BenchmarksView, CalendrierSortiesView, ConcurrentsView, CouverturesView, CourseModelesView, DirigeantsView, FicheEntrepriseView, FicheProduitView, JoursSemaineView, OuvertFermeView, StatutLancementsView, TrombinoscopeView } from "@/components/ViewsMarket";
@@ -189,6 +190,7 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   habitude: HorsHabitudeView,
   "cote-a-cote": CoteACoteView,
   lanceurs: LanceursView,
+  signaux: SignauxView,
   "tweet-news": TweetNewsView,
   "voix-officielles": VoixOfficiellesView,
   thermometre: ThermometreView,
