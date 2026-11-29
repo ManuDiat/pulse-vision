@@ -9,10 +9,12 @@
  */
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
+import { TitleText } from "@/components/ForeignTitle";
 import { TierTitle } from "@/components/Magnitude";
 import { at, dur, title } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
+import { PENDING, isForeign, loadEnglish, mostlyNonLatin, loadEnglishOfArticles, shownTitle, type English } from "@/lib/foreign";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
 import { VIEW_PERIODS, viewHref, type ViewBase, type ViewPeriod, type ViewRow } from "@/lib/viewdata";
 
@@ -61,7 +63,7 @@ const hostOf = (url: string | null | undefined) => {
   const m = url ? /^https?:\/\/(?:www\.)?([^/:?#]+)/i.exec(url) : null;
   return m ? m[1].toLowerCase() : null;
 };
-type Src = { id: number; name: string; kind: string; url: string; official: boolean };
+type Src = { id: number; name: string; kind: string; url: string; official: boolean; lang: string | null };
 /** Même clé que mention_publisher en base : le vrai média pour Google News, sinon le site du flux */
 function publisherKey(s: Src, originHost: string | null): string {
   if (s.kind !== "rss") return s.kind;
@@ -105,14 +107,16 @@ function placeOf(pubs: Map<string, Publisher>, key: string): Place {
 }
 
 /** Un article de presse d'une news : sa rédaction (clé et nom), son heure, ses liens cités */
-type PressItem = { id: number; cluster: number; key: string; name: string; sourceId: number; official: boolean; title: string; url: string | null; at: number; dated: boolean; hosts: string[] | null; hasHosts: boolean };
-type PostItem = { id: number; cluster: number; sourceId: number; who: string; official: boolean; url: string | null; text: string | null; at: number; views: number | null; tweetId: string | null; conversation: string | null };
+type PressItem = { id: number; cluster: number; key: string; name: string; sourceId: number; official: boolean; title: string; lang: string | null; url: string | null; at: number; dated: boolean; hosts: string[] | null; hasHosts: boolean };
+type PostItem = { id: number; cluster: number; sourceId: number; who: string; official: boolean; lang: string | null; url: string | null; text: string | null; at: number; views: number | null; tweetId: string | null; conversation: string | null };
 type Press = {
   sources: Map<number, Src>;
   pubs: Map<string, Publisher>;
   press: Map<number, PressItem[]>;
   posts: Map<number, PostItem[]>;
   rowsById: Map<number, ViewRow>;
+  /** Titre anglais des news, pour les articles et posts en langue étrangère */
+  english: Map<number, English>;
   read: number;
   error: boolean;
 };
@@ -125,9 +129,9 @@ const ROWS_MAX = 900;
  */
 async function pressData(supabase: ViewProps["supabase"], rows: ViewRow[], withPosts = false, max = ROWS_MAX): Promise<Press> {
   const top = [...rows].sort(byImportance).slice(0, max);
-  const out: Press = { sources: new Map(), pubs: new Map(), press: new Map(), posts: new Map(), rowsById: new Map(top.map((r) => [r.id, r])), read: top.length, error: true };
+  const out: Press = { sources: new Map(), pubs: new Map(), press: new Map(), posts: new Map(), rowsById: new Map(top.map((r) => [r.id, r])), english: new Map(), read: top.length, error: true };
   const [srcs, pubs] = await Promise.all([
-    fetchPaged<Src>((from, to) => supabase.from("sources").select("id, name, kind, url, official").order("id").range(from, to)),
+    fetchPaged<Src>((from, to) => supabase.from("sources").select("id, name, kind, url, official, lang").order("id").range(from, to)),
     fetchPaged<Publisher>((from, to) => supabase.from("publishers").select("key, name, country, owner").order("key").range(from, to)),
   ]);
   if (srcs.error || pubs.error) return out;
@@ -152,7 +156,7 @@ async function pressData(supabase: ViewProps["supabase"], rows: ViewRow[], withP
       if (!m || !src) continue;
       const seen = Date.parse(m.first_seen_at ?? a.first_seen_at);
       if (src.kind === "x") {
-        xArticles.set(a.id, { id: a.id, cluster: a.cluster_id, sourceId: src.id, who: accountOf(src), official: src.official, url: ext(a.url), text: null, at: seen, views: null, tweetId: null, conversation: null });
+        xArticles.set(a.id, { id: a.id, cluster: a.cluster_id, sourceId: src.id, who: accountOf(src), official: src.official, lang: src.lang, url: ext(a.url), text: null, at: seen, views: null, tweetId: null, conversation: null });
         continue;
       }
       const pub = a.published_at ? Date.parse(a.published_at) : NaN;
@@ -161,7 +165,7 @@ async function pressData(supabase: ViewProps["supabase"], rows: ViewRow[], withP
       const key = publisherKey(src, a.origin_host);
       const name = a.origin_name?.trim() || out.pubs.get(key)?.name || src.name;
       const it: PressItem = {
-        id: a.id, cluster: a.cluster_id, key, name, sourceId: src.id, official: src.official && !a.origin_host, title: a.title, url: ext(a.url),
+        id: a.id, cluster: a.cluster_id, key, name, sourceId: src.id, official: src.official && !a.origin_host, title: a.title, lang: src.lang, url: ext(a.url),
         at: dated ? pub : seen, dated, hosts: a.link_hosts, hasHosts: a.link_hosts != null,
       };
       const l = out.press.get(a.cluster_id);
@@ -185,7 +189,7 @@ async function pressData(supabase: ViewProps["supabase"], rows: ViewRow[], withP
         it.tweetId = p.tweet_id;
         it.conversation = p.conversation_id;
         const src = out.sources.get(p.source_id);
-        if (src) Object.assign(it, { sourceId: src.id, who: accountOf(src), official: src.official });
+        if (src) Object.assign(it, { sourceId: src.id, who: accountOf(src), official: src.official, lang: src.lang });
       }
     }
   }
@@ -195,8 +199,18 @@ async function pressData(supabase: ViewProps["supabase"], rows: ViewRow[], withP
     else out.posts.set(it.cluster, [it]);
   }
   for (const l of [...out.press.values(), ...out.posts.values()]) l.sort((a, b) => a.at - b.at);
+  // Titres anglais des seules news qui ont un article ou un post étranger
+  const foreignItems = [...[...out.press.values()].flat().filter((p) => isForeign(p.title, p.lang)), ...[...out.posts.values()].flat().filter((p) => isForeign(p.text, p.lang))];
+  out.english = await loadEnglish(supabase, foreignItems.map((p) => p.cluster));
   return { ...out, error: false };
 }
+/** Titre d'article ou texte de post à afficher : jamais dans sa langue d'origine (titre anglais de la news, sinon en attente) */
+const shownOf = (d: Press, text: string | null, lang: string | null, cluster: number, max = Infinity) => {
+  if (!text) return null;
+  // La langue se juge sur le texte entier ; seul un texte affiché tel quel est coupé
+  const s = shownTitle(text, lang, d.english.get(cluster)) ?? { text: PENDING, lang: null };
+  return s.lang || s.text === PENDING ? s : { ...s, text: s.text.slice(0, max) };
+};
 const ReadNote = ({ d, rows }: { d: Press; rows: ViewRow[] }) => (d.read < rows.length ? <Note>Calcul sur les {d.read} news les plus importantes, sur {rows.length}.</Note> : null);
 
 /** Une rédaction par news (son premier article) */
@@ -484,7 +498,7 @@ export async function FuitesView({ supabase, rows, scope, base }: ViewProps) {
                 {before.length > 1 ? `, puis ${before.length - 1} autre${before.length > 2 ? "s" : ""} rédaction${before.length > 2 ? "s" : ""} avant l'annonce` : ""}.
               </p>
               <p className="m-0 mt-1 text-xs text-subtle">
-                {at(new Date(first.at).toISOString())} : {first.title}
+                {at(new Date(first.at).toISOString())} : <TitleText t={shownOf(d, first.title, first.lang, first.cluster)} />
               </p>
             </li>
           ))}
@@ -527,7 +541,9 @@ export async function PostFoiView({ supabase, rows, scope, base }: ViewProps) {
                   {main.who} · {at(new Date(main.at).toISOString())}
                   {main.views != null ? ` · ${fmtViews(main.views)} vues` : ""}
                 </p>
-                <p className="m-0 mt-1 whitespace-pre-line text-sm text-body">{(main.text ?? "").slice(0, 600) || "(texte pas encore relevé)"}</p>
+                <p className="m-0 mt-1 whitespace-pre-line text-sm text-body">
+                  <TitleText t={shownOf(d, main.text, main.lang, main.cluster, 600)} empty="(texte pas encore relevé)" />
+                </p>
                 {main.url && (
                   <a href={main.url} target="_blank" rel="noopener noreferrer" className="text-xs text-accent underline decoration-accent/40 underline-offset-4">
                     Voir sur X
@@ -685,7 +701,7 @@ export async function TrousView({ supabase }: ViewProps) {
   type Day = { source_id: number; day: string; passes: number; not_modified: number; errors: number; raw: number; too_old: number; over_max: number; ai_filtered: number; known: number; added: number; gap_passes: number; max_gap_min: number };
   const [{ data, error }, srcs] = await Promise.all([
     fetchPaged<Day>((from, to) => supabase.from("source_days").select("*").gte("day", since).order("source_id").order("day").range(from, to), 12000),
-    fetchPaged<Src & { active: boolean }>((from, to) => supabase.from("sources").select("id, name, kind, url, official, active").order("id").range(from, to)),
+    fetchPaged<Src & { active: boolean }>((from, to) => supabase.from("sources").select("id, name, kind, url, official, active, lang").order("id").range(from, to)),
   ]);
   if (error || srcs.error) return <Failed />;
   if (!data.length) return <Empty>Les compteurs démarrent à la prochaine collecte. {SINCE_NOTE}</Empty>;
@@ -1002,7 +1018,10 @@ export async function PassagesView({ supabase, rows, scope, params, base }: View
   const candidates = rows.filter((r) => (r.x_count ?? 0) > 0);
   const d = await pressData(supabase, candidates, true, 120);
   if (d.error) return <Failed />;
-  const withText = [...d.posts.entries()].filter(([id, ps]) => d.press.has(id) && ps.some((p) => p.text));
+  // Articles et posts en langue étrangère laissés de côté : leurs passages seraient affichés dans la langue d'origine
+  for (const [id, l] of d.press) d.press.set(id, l.filter((p) => !isForeign(p.title, p.lang)));
+  for (const [id, l] of d.posts) d.posts.set(id, l.filter((p) => !isForeign(p.text, p.lang)));
+  const withText = [...d.posts.entries()].filter(([id, ps]) => (d.press.get(id) ?? []).length > 0 && ps.some((p) => p.text));
   if (!withText.length) return <Empty>Aucune news {scope} avec à la fois un article et des posts X dont le texte est relevé. {SINCE_NOTE}</Empty>;
   // Texte de l'article le plus long de chaque news
   const articleIds = withText.flatMap(([id]) => (d.press.get(id) ?? []).map((p) => p.id));
@@ -1010,7 +1029,7 @@ export async function PassagesView({ supabase, rows, scope, params, base }: View
   for (const part of chunks(articleIds, 60)) {
     const { data, error } = await supabase.from("articles").select("id, content").in("id", part).eq("content_status", "ok");
     if (error) return <Failed />;
-    for (const a of (data ?? []) as { id: number; content: string | null }[]) if (a.content) texts.set(a.id, a.content);
+    for (const a of (data ?? []) as { id: number; content: string | null }[]) if (a.content && !isForeign(a.content)) texts.set(a.id, a.content);
   }
   const found = withText
     .map(([id, ps]) => {
@@ -1028,7 +1047,8 @@ export async function PassagesView({ supabase, rows, scope, params, base }: View
     .sort((a, b) => byImportance(a.r, b.r));
   if (!found.length) return <Empty>Aucun passage d&apos;article repris mot pour mot sur X {scope}. {SINCE_NOTE}</Empty>;
   const focus = found.find((f) => String(f.r.id) === params.news) ?? found[0];
-  const paras = [...new Set(focus.hits.map((h) => h.para))].sort((a, b) => a - b);
+  // Un paragraphe écrit surtout dans une écriture non latine (citation étrangère) n'est pas affiché
+  const paras = [...new Set(focus.hits.map((h) => h.para))].filter((pi) => !mostlyNonLatin(focus.paragraphs[pi])).sort((a, b) => a - b);
   return (
     <div className="flex flex-col gap-5">
       <nav aria-label="News" className="flex flex-wrap gap-1.5">
@@ -1107,8 +1127,17 @@ export async function AgeEgalView({ supabase, params, base, scope }: ViewProps) 
     if (e) return <Failed />;
     for (const p of (ps ?? []) as { tweet_id: string; source_id: number; text: string | null; posted_at: string; article_id: number | null }[]) posts.set(p.tweet_id, p);
   }
-  const { data: srcs } = await supabase.from("sources").select("id, name, url").eq("kind", "x");
-  const names = new Map(((srcs ?? []) as { id: number; name: string; url: string }[]).map((s) => [s.id, s]));
+  const { data: srcs, error: eSrc } = await supabase.from("sources").select("id, name, url, lang").eq("kind", "x");
+  if (eSrc) return <Failed />;
+  const names = new Map(((srcs ?? []) as { id: number; name: string; url: string; lang: string | null }[]).map((s) => [s.id, s]));
+  // Post d'un compte étranger : le titre anglais de sa news, jamais le texte d'origine
+  const foreignPosts = [...posts.values()].filter((p) => isForeign(p.text, names.get(p.source_id)?.lang));
+  const englishOf = await loadEnglishOfArticles(supabase, foreignPosts.map((p) => p.article_id));
+  const postShown = (p: { source_id: number; text: string | null; article_id: number | null }) => {
+    if (!p.text) return null;
+    const shown = shownTitle(p.text, names.get(p.source_id)?.lang, p.article_id != null ? englishOf.get(p.article_id) : null);
+    return shown ? { text: shown.lang ? shown.text : shown.text.slice(0, 200), lang: shown.lang } : { text: PENDING, lang: null };
+  };
   // Habitude du compte : médiane de ses posts au même âge
   const perAccount = new Map<number, number[]>();
   for (const id of ids) {
@@ -1148,7 +1177,9 @@ export async function AgeEgalView({ supabase, params, base, scope }: ViewProps) 
                   {ageMin.has(id) ? <span className="text-subtle"> (relevé à {gap(ageMin.get(id)! * 60_000)})</span> : null}
                 </span>
               </span>
-              <span className="text-sm text-body">{(p!.text ?? "").slice(0, 200) || "(texte pas encore relevé)"}</span>
+              <span className="text-sm text-body">
+                <TitleText t={postShown(p!)} empty="(texte pas encore relevé)" />
+              </span>
               <span className="text-xs tabular-nums text-subtle">
                 {AGES.filter((a) => v.has(a))
                   .map((a) => `${a} h : ${fmtViews(v.get(a)!)}`)
@@ -1191,8 +1222,15 @@ export async function FilXView({ supabase, scope, base }: ViewProps) {
     if (e) return <Failed />;
     for (const r of (data ?? []) as { tweet_id: string; source_id: number; posted_at: string; text: string | null; views: number | null }[]) roots.set(r.tweet_id, r);
   }
-  const { data: srcs } = await supabase.from("sources").select("id, name, url").eq("kind", "x");
-  const names = new Map(((srcs ?? []) as { id: number; name: string; url: string }[]).map((s) => [s.id, s]));
+  const { data: srcs, error: eSrc } = await supabase.from("sources").select("id, name, url, lang").eq("kind", "x");
+  if (eSrc) return <Failed />;
+  const names = new Map(((srcs ?? []) as { id: number; name: string; url: string; lang: string | null }[]).map((s) => [s.id, s]));
+  // Fils d'un compte en langue étrangère laissés de côté : leurs posts ne s'affichent jamais dans la langue d'origine
+  // Chaque post est testé avec son propre compte, racine comprise ; un seul post étranger écarte le fil
+  for (const [id, ps] of convs) {
+    const all = [...ps, ...(roots.has(id) ? [roots.get(id)!] : [])];
+    if (all.some((p) => isForeign(p.text, names.get(p.source_id)?.lang))) convs.delete(id);
+  }
   const byTime = (a: { posted_at: string; tweet_id: string }, b: { posted_at: string; tweet_id: string }) => Date.parse(a.posted_at) - Date.parse(b.posted_at) || a.tweet_id.length - b.tweet_id.length || a.tweet_id.localeCompare(b.tweet_id);
   type Node = { tweet_id: string; posted_at: string; text: string | null; views: number | null; depth: number; orphan: boolean };
   // Arbre des réponses : chaque maillon sous son parent (parent_id), en profondeur d'abord, dans l'ordre chronologique
@@ -1262,7 +1300,7 @@ export async function FilXView({ supabase, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
-        {plural(list.length, "fil")} {scope}, reconstitués avec les posts déjà lus par la collecte (aucune lecture de plus sur X) : il peut manquer des maillons.
+        {plural(list.length, "fil")} {scope}, reconstitués avec les posts déjà lus par la collecte (aucune lecture de plus sur X) : il peut manquer des maillons. Les fils en langue étrangère sont laissés de côté.
       </p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">{list.slice(0, 20).map((x) => <Thread key={x.id} x={x} />)}</ul>
       <Note>{SINCE_NOTE}</Note>

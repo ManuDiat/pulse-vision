@@ -9,6 +9,7 @@ import { at, t, title, word } from "@/components/ViewsTime";
 import { WIDE_ACTORS, wordIndex, wordsOf } from "@/components/ViewsLinks";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
+import { isForeign } from "@/lib/foreign";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
 import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
 
@@ -37,14 +38,16 @@ async function contentsOf(supabase: ViewProps["supabase"], ids: number[]) {
   const out = new Map<number, string>();
   let seen = 0;
   for (const part of chunks(ids, 10)) {
-    const { data, error } = await fetchPaged<{ cluster_id: number; content: string | null }>(
-      (from, to) => supabase.from("articles").select("cluster_id, content").in("cluster_id", part).eq("content_status", "ok").not("content", "is", null).order("cluster_id").order("id").range(from, to),
+    const { data, error } = await fetchPaged<{ cluster_id: number; content: string | null; mentions: { sources: { lang: string | null } | null }[] | null }>(
+      (from, to) => supabase.from("articles").select("cluster_id, content, mentions(sources(lang))").in("cluster_id", part).eq("content_status", "ok").not("content", "is", null).order("cluster_id").order("id").range(from, to),
       200,
       200,
     );
     if (error) return { contents: out, error: true };
     for (const a of data) {
       const text = a.content?.trim();
+      // Texte d'une rédaction en langue étrangère : jamais affiché dans sa langue d'origine
+      if (text && isForeign(text, (a.mentions ?? []).find((m) => m.sources?.lang)?.sources?.lang)) continue;
       if (text && text.length > (out.get(a.cluster_id)?.length ?? 0)) out.set(a.cluster_id, text);
     }
     seen += data.length;

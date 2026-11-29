@@ -7,6 +7,7 @@ import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge } from "@/components/Magnitude";
 import { dayLabel, dayOf, t, title, word } from "@/components/ViewsTime";
+import { isForeign } from "@/lib/foreign";
 import { amountsOf, LEAD_RE, NOT_RAISE, RAISE, raisedOf, short, VALUATION, type Amount } from "@/components/ViewsWorld";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
@@ -117,14 +118,16 @@ async function contentsOf(supabase: ViewProps["supabase"], ids: number[]) {
   const out = new Map<number, string>();
   let seen = 0;
   for (const part of chunks(ids, 10)) {
-    const { data, error } = await fetchPaged<{ cluster_id: number; content: string | null }>(
-      (from, to) => supabase.from("articles").select("cluster_id, content").in("cluster_id", part).eq("content_status", "ok").not("content", "is", null).order("cluster_id").order("id").range(from, to),
+    const { data, error } = await fetchPaged<{ cluster_id: number; content: string | null; mentions: { sources: { lang: string | null } | null }[] | null }>(
+      (from, to) => supabase.from("articles").select("cluster_id, content, mentions(sources(lang))").in("cluster_id", part).eq("content_status", "ok").not("content", "is", null).order("cluster_id").order("id").range(from, to),
       200,
       200,
     );
     if (error) return { contents: out, error: true };
     for (const a of data) {
       const text = a.content?.trim();
+      // Texte d'une rédaction en langue étrangère : jamais affiché dans sa langue d'origine
+      if (text && isForeign(text, (a.mentions ?? []).find((m) => m.sources?.lang)?.sources?.lang)) continue;
       if (text && text.length > (out.get(a.cluster_id)?.length ?? 0)) out.set(a.cluster_id, text);
     }
     seen += data.length;
@@ -206,7 +209,7 @@ export async function ResumeAncreView({ supabase, rows, scope, params, base }: V
 }
 
 // G3 88. Éventail des éditions : les titres de chaque rédaction, dans l'ordre de parution, sous le titre retenu
-type Ed = { cluster_id: number; title: string | null; published_at: string | null; first_seen_at: string; origin_name: string | null; mentions: { first_seen_at: string; sources: { name: string; kind: string } | null }[] | null };
+type Ed = { cluster_id: number; title: string | null; published_at: string | null; first_seen_at: string; origin_name: string | null; mentions: { first_seen_at: string; sources: { name: string; kind: string; lang: string | null } | null }[] | null };
 export async function EventailView({ supabase, rows, scope, base }: ViewProps) {
   const top = [...rows]
     .filter((r) => r.editors >= 2)
@@ -217,7 +220,7 @@ export async function EventailView({ supabase, rows, scope, base }: ViewProps) {
   for (const part of chunks(top.map((r) => r.id), 30)) {
     const { data, error } = await fetchPaged<Ed>(
       (from, to) =>
-        supabase.from("articles").select("cluster_id, title, published_at, first_seen_at, origin_name, mentions(first_seen_at, sources(name, kind))").in("cluster_id", part).order("cluster_id").order("id").range(from, to),
+        supabase.from("articles").select("cluster_id, title, published_at, first_seen_at, origin_name, mentions(first_seen_at, sources(name, kind, lang))").in("cluster_id", part).order("cluster_id").order("id").range(from, to),
       3000,
     );
     if (error) return <Failed />;
@@ -232,6 +235,8 @@ export async function EventailView({ supabase, rows, scope, base }: ViewProps) {
       const eds = (byCluster.get(r.id) ?? [])
         // Les posts X ne sont pas des éditions : un article dont toutes les mentions viennent de X est écarté
         .filter((a) => a.title?.trim() && !((a.mentions ?? []).length && (a.mentions ?? []).every((m) => m.sources?.kind === "x")))
+        // Titres en langue étrangère laissés de côté : jamais affichés dans leur langue d'origine
+        .filter((a) => !isForeign(a.title, (a.mentions ?? []).find((m) => m.sources?.lang)?.sources?.lang))
         .map((a) => {
           const seens = [...(a.mentions ?? []).map((m) => Date.parse(m.first_seen_at)), Date.parse(a.first_seen_at)].filter(Number.isFinite);
           const seen = seens.length ? Math.min(...seens) : NaN;
@@ -258,7 +263,7 @@ export async function EventailView({ supabase, rows, scope, base }: ViewProps) {
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
         Sous le titre retenu par Pulse Vision, les titres des rédactions qui ont couvert la news, classés par heure de publication ou, à défaut, de premier repérage (notée « vu »), heure de Dubaï. Les {top.length} news les
-        plus importantes reprises par deux rédactions au moins {scope} ; seules celles dont les titres diffèrent sont montrées. Les titres restent dans leur langue.
+        plus importantes reprises par deux rédactions au moins {scope} ; seules celles dont les titres diffèrent sont montrées. Les titres en langue étrangère sont laissés de côté.
       </p>
       {items.map(({ r, eds }) => (
         <section key={r.id} aria-labelledby={`ev-${r.id}`} className="flex flex-col gap-2 rounded-xl border border-line bg-card p-4">
