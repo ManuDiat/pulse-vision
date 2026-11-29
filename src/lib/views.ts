@@ -48,6 +48,9 @@ const FAMILY_OF: Record<string, Family> = {
   "fil-continu": "naviguer", "par-date": "naviguer", facettes: "naviguer", phrases: "naviguer", "lecture-longue": "lire", "en-chiffres": "lire", kiosque: "objets", "carte-jour": "objets", "carte-mentale": "liens", integrations: "marche", contradictions: "liens", proximite: "naviguer", soustraction: "naviguer", "dans-ceux-ci": "naviguer", onglets: "naviguer", fenetre: "objets", volets: "objets", "index-miniature": "naviguer", plateau: "objets", kanban: "toi", voix: "liens", "hugging-face": "marche", papiers: "marche", langues: "monde", "ampleur-recurrente": "temps", provenance: "monde", "deux-panneaux": "lire", signets: "toi", palette: "naviguer", "themes-hesitants": "controle", "tri-aveugle": "toi", "premiere-page-bis": "comparer", escalier: "sources", "arbre-reprises": "sources", "ligne-courbe": "sources", "deux-rives": "monde", "flux-sources": "sources", "semaine-semaine": "temps", mois: "temps", "avant-apres": "temps", "ce-jour-la": "temps", "erreurs-pronostic": "toi", regrets: "toi", "raisons-score": "controle", "mon-journal": "toi", "lectures-monde": "toi", "zones-blanches": "toi", sablier: "toi", historique: "toi", "avis-exposition": "controle", "budget-defilement": "controle", "il-y-a-un-mois": "temps", "courbe-90-jours": "temps", "mots-qui-montent": "mots", "sujets-jumeaux": "liens", edition: "lire", chemins: "liens", "taille-modeles": "marche", "ligne-vie-produit": "marche", villes: "monde", saga: "liens", "reprise-paragraphe": "lire", "requetes-veille": "naviguer", "a-lire-plus-tard": "toi", "ecran-mural": "objets", "resume-ancre": "mots", eventail: "mots", telegramme: "lire", "cases-sans-mesure": "x", "fraicheur-compteurs": "x", "x-par-theme": "x", "rendement-source": "sources", "bruit-source": "sources", "effet-recrutement": "controle", "echelle-montants": "argent", "argent-theme": "argent", "compteur-milliards": "argent", investisseurs: "argent",
   pays: "monde", proprietaires: "sources", fuites: "x", "post-foi": "x", pieces: "sources", recruter: "sources", trous: "controle", parution: "controle", stabilite: "controle", rectifications: "lire", passages: "x", "age-egal": "x", "fil-x": "x", auteurs: "marche",
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
+  // Groupe C, paquet 1a : acteurs et lieux (clusters.ai_extra)
+  chaises: "liens", mandats: "liens", "qui-decide": "liens", positions: "liens", interets: "liens", organigramme: "liens", rachats: "marche", vagues: "marche",
+  "ici-ailleurs": "monde", territoires: "monde", "atlas-calcul": "monde", "pays-sans-relais": "monde",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
 
@@ -295,19 +298,32 @@ export const VIEWS: ViewDef[] = [
   { slug: "fil-x", name: "Fil reconstitué", question: "Que dit un fil X, dans l'ordre ?", from: "4", ready: true },
   { slug: "auteurs", name: "Auteurs des papiers", question: "Qui signe les papiers de la semaine, et quoi d'autre ?", from: "4", ready: true },
   { slug: "depots", name: "Dépôts qui montent", question: "Quels dépôts gagnent le plus d'étoiles ?", from: "4", ready: false, needs: "GitHub, retiré exprès de la collecte le 28/11" },
-  { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
-    { slug: "terrains", name: "Terrains d'effet", question: "Où cette annonce change-t-elle quelque chose ?", from: "2", ready: false, needs: "les pays concernés" },
+  { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: true },
+    { slug: "terrains", name: "Terrains d'effet", question: "Où cette annonce change-t-elle quelque chose ?", from: "2", ready: true },
   { slug: "ricochets", name: "Ricochets", question: "Qu'est-ce qui a déclenché quoi ?", from: "2", ready: false, needs: "les liens de cause à effet" },
   { slug: "edition", name: "Édition pliée", question: "Quelle édition puis-je lire jusqu'au bout ?", from: "2", ready: true },
   { slug: "barre", name: "À la barre", question: "Sur quel fait précis porte le désaccord ?", from: "2", ready: false, needs: "les affirmations et leurs auteurs" },
   { slug: "habitude", name: "Hors habitude", question: "Qu'est-ce qui détonne ?", from: "2", ready: false, needs: "plusieurs semaines d'historique des rédactions par thème (possible vers le 27/12)" },
-  { slug: "acteurs", name: "Carnet d'acteurs", question: "Qui agit sur plusieurs fronts ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
+  { slug: "acteurs", name: "Carnet d'acteurs", question: "Qui agit sur plusieurs fronts ?", from: "2", ready: true },
   { slug: "angles-morts", name: "Angles morts", question: "Que manquerais-je en suivant une seule source ?", from: "2", ready: true },
   { slug: "banc", name: "Banc d'essai", question: "Quelles annonces de modèles sont comparables ?", from: "2", ready: false, needs: "les scores revendiqués" },
   { slug: "agenda", name: "Agenda des suites", question: "Quand revenir sur cette affaire ?", from: "2", ready: false, needs: "les échéances annoncées" },
   { slug: "chemins", name: "Chemins de lecture", question: "Où poursuivre ma lecture ?", from: "2", ready: true },
   { slug: "questions", name: "Questions ouvertes", question: "Quelle question reste en suspens dans chaque affaire ?", from: "C", ready: false, needs: "la question de chaque dossier" },
   { slug: "statut", name: "Confirmé, rapporté, rumeur", question: "Qu'est-ce qui est sûr, et qu'est-ce qui ne l'est pas encore ?", from: "C", ready: false, needs: "le degré de confirmation" },
+  // Groupe C, paquet 1a : acteurs et lieux relevés à chaque tri depuis le 29/11 (clusters.ai_extra) ; face-a-face, acteurs et terrains plus haut
+  { slug: "chaises", name: "Chaises musicales", question: "Qui arrive, qui part, qui change de poste ?", from: "C", ready: true },
+  { slug: "mandats", name: "Mandats simultanés", question: "Qui porte plusieurs casquettes à la fois ?", from: "C", ready: true },
+  { slug: "qui-decide", name: "Qui décide", question: "Qui autorise, interdit ou tranche dans l'actu ?", from: "C", ready: true },
+  { slug: "positions", name: "Positions signées", question: "Qui prend position en son nom, et sur quoi ?", from: "C", ready: true },
+  { slug: "interets", name: "Intérêts déclarés", question: "Celui qui parle, pour qui travaille-t-il ?", from: "C", ready: true },
+  { slug: "organigramme", name: "Organigramme", question: "Qui travaille pour qui, d'après les news ?", from: "C", ready: true },
+  { slug: "rachats", name: "Rachats et alliances", question: "Qui rachète qui, qui s'allie avec qui ?", from: "C", ready: true },
+  { slug: "vagues", name: "Adoption par vagues", question: "Qui adopte quoi, et dans quel ordre ?", from: "C", ready: true },
+  { slug: "ici-ailleurs", name: "Ici vu d'ailleurs", question: "Qu'est-ce qui se décide ailleurs et touche ce pays ?", from: "C", ready: true },
+  { slug: "territoires", name: "Territoires concernés", question: "Quels pays, régions et villes sont dans l'actu ?", from: "C", ready: true },
+  { slug: "atlas-calcul", name: "Atlas du calcul", question: "Où se construisent les centres de données et les puces ?", from: "C", ready: true },
+  { slug: "pays-sans-relais", name: "Pays sans relais", question: "Quels pays font l'actu sans rédaction de chez eux ?", from: "C", ready: true },
 ];
 
 export const viewBySlug = new Map(VIEWS.map((v) => [v.slug, v]));
