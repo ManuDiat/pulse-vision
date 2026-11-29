@@ -32,6 +32,7 @@ export type SourcePatch = {
   default_category?: string | null;
   needs_ai_filter?: boolean;
   active?: boolean;
+  official?: boolean;
 };
 
 function refresh() {
@@ -64,6 +65,10 @@ function cleanPatch(p: SourcePatch): SourcePatch | null {
   if (p.active !== undefined) {
     if (typeof p.active !== "boolean") return null;
     out.active = p.active;
+  }
+  if (p.official !== undefined) {
+    if (typeof p.official !== "boolean") return null;
+    out.official = p.official;
   }
   return Object.keys(out).length ? out : null;
 }

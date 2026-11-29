@@ -38,6 +38,7 @@ import { ChineUsaView, CohortesView, EmploisView, EuropeView, FuseauxView, Levee
 import { BenchmarksView, CalendrierSortiesView, ConcurrentsView, CouverturesView, CourseModelesView, DirigeantsView, FicheEntrepriseView, FicheProduitView, JoursSemaineView, OuvertFermeView, StatutLancementsView, TrombinoscopeView } from "@/components/ViewsMarket";
 import { BinomesView, CarteSourceView, DuelsView, EndormiesView, ExclusivitesView, HorairesView, MurSourcesView, PremiersView, SansElleView, SourceSujetView, SuiveursView, TableauSourcesView, TicketView } from "@/components/ViewsSources";
 import { BristolView, ChiffresView, CitationsView, ConcordanceView, ConsequenceView, ExpressionsView, IncipitsView, LexiqueView, MargeView, OrphelinesView, SiglesView } from "@/components/ViewsWords";
+import { AgeEgalView, AuteursView, FilXView, FuitesView, ParutionView, PassagesView, PaysView, PiecesView, PostFoiView, ProprietairesView, ProvenanceView, RecruterView, RectificationsView, StabiliteView, TrousView } from "@/components/ViewsDonnees";
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 
 export const dynamic = "force-dynamic";
@@ -148,6 +149,21 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   fuseaux: FuseauxView,
   "chine-usa": ChineUsaView,
   europe: EuropeView,
+  provenance: ProvenanceView,
+  pays: PaysView,
+  proprietaires: ProprietairesView,
+  fuites: FuitesView,
+  "post-foi": PostFoiView,
+  pieces: PiecesView,
+  recruter: RecruterView,
+  trous: TrousView,
+  parution: ParutionView,
+  stabilite: StabiliteView,
+  rectifications: RectificationsView,
+  passages: PassagesView,
+  "age-egal": AgeEgalView,
+  "fil-x": FilXView,
+  auteurs: AuteursView,
   "cote-a-cote": CoteACoteView,
   lanceurs: LanceursView,
   "tweet-news": TweetNewsView,
