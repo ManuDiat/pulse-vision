@@ -4,18 +4,31 @@ import { loadFull } from "@/lib/tiers";
 
 /**
  * Idée 18, signaux précoces (maquette validée le 29/11) : les news où un compte X ou un site a parlé avant
- * toutes les rédactions, avec le bilan de cet émetteur sur 30 jours (migration 0046, calculé à chaque collecte).
- * Aucun appel IA. Un bilan ne s'affiche qu'à partir de MIN_TRACKED news jugées.
+ * toutes les rédactions, avec le bilan de cet émetteur sur 30 jours (migration 0046, calculé à chaque collecte) :
+ * la part de ses annonces en avance reprises ensuite par une rédaction en 72 h. Aucun appel IA. Un bilan ne
+ * s'affiche qu'à partir de MIN_TRACKED annonces jugées (72 h d'observation finies).
  */
 export const MIN_TRACKED = 5;
-/** Bilan sur 10 à partir duquel un émetteur est « souvent en avance » ; en dessous de WEAK, ses annonces sont grisées */
+/** Taux à partir duquel un émetteur est « souvent repris » ; en dessous de WEAK, ses annonces sont grisées */
 export const STRONG = 0.4;
 export const WEAK = 0.2;
 
 export type Track = { emitter: string; label: string; isX: boolean; tracked: number; confirmed: number; leadHours: number | null };
 export type Signal = Track & { c: Cluster; title: string; at: number; picked: number; tone: "fort" | "moyen" | "faible" };
 
-type SignalRow = { cluster_id: number; emitter: string; source_id: number | null; label: string; t: string; tracked: number; confirmed: number; lead_hours: number | null; picked: number };
+type SignalRow = {
+  cluster_id: number;
+  emitter: string;
+  label: string;
+  t: string;
+  tracked: number;
+  confirmed: number;
+  rate: number;
+  lead_hours: number | null;
+  picked: number;
+  total: number;
+  fresh: number;
+};
 
 /** « X · Sam Altman » devient « Sam Altman » */
 export const cleanLabel = (label: string) => label.replace(/^X\s*·\s*/u, "");
@@ -33,21 +46,31 @@ export function hoursLabel(h: number | null): string {
 }
 
 /**
- * Signaux des `hours` dernières heures (72 au plus), une ligne par news : l'émetteur au meilleur bilan.
- * Les news masquées (promo, spam, vide), écartées (« Pas pour moi ») ou pas encore traduites sont retirées.
+ * Signaux des `hours` dernières heures (72 au plus), une ligne par news (l'émetteur au meilleur bilan), déjà triés
+ * et limités par la base (early_signals) : seules les news affichées sont chargées en entier. `total` et `fresh`
+ * comptent toutes les news de la période. Les news masquées (promo, spam, vide), écartées (« Pas pour moi ») ou
+ * pas encore traduites sont retirées de l'affichage.
  */
-export async function loadSignals(supabase: SupabaseClient, hours: number): Promise<{ signals: Signal[]; error: string | null }> {
-  const { data, error } = await supabase.rpc("early_signals", { p_hours: Math.min(72, Math.max(1, Math.round(hours))), p_min_tracked: MIN_TRACKED });
-  if (error) return { signals: [], error: error.message };
-  const best = new Map<number, SignalRow>();
-  for (const r of (data ?? []) as SignalRow[]) {
-    const prev = best.get(r.cluster_id);
-    if (!prev || ratio(r) > ratio(prev) || (ratio(r) === ratio(prev) && Date.parse(r.t) < Date.parse(prev.t))) best.set(r.cluster_id, r);
-  }
-  const { byId, error: fullError } = await loadFull(supabase, [...best.keys()]);
-  if (fullError) return { signals: [], error: fullError.message };
+export async function loadSignals(
+  supabase: SupabaseClient,
+  hours: number,
+  opts: { limit: number; minRate?: number },
+): Promise<{ signals: Signal[]; total: number; fresh: number; error: string | null }> {
+  const { data, error } = await supabase.rpc("early_signals", {
+    p_hours: Math.min(72, Math.max(1, Math.round(hours))),
+    p_min_tracked: MIN_TRACKED,
+    p_strong: STRONG,
+    p_weak: WEAK,
+    p_min_rate: opts.minRate ?? 0,
+    // Un peu de marge pour les news retirées à l'affichage
+    p_limit: Math.min(200, opts.limit + 10),
+  });
+  if (error) return { signals: [], total: 0, fresh: 0, error: error.message };
+  const rows = (data ?? []) as SignalRow[];
+  const { byId, error: fullError } = await loadFull(supabase, rows.map((r) => r.cluster_id));
+  if (fullError) return { signals: [], total: 0, fresh: 0, error: fullError.message };
   const signals: Signal[] = [];
-  for (const r of best.values()) {
+  for (const r of rows) {
     const c = byId.get(r.cluster_id);
     if (!c || c.ai_hidden || c.verdict === -1) continue;
     const d = describe(c);
@@ -65,24 +88,23 @@ export async function loadSignals(supabase: SupabaseClient, hours: number): Prom
       picked: r.picked,
       tone: toneOf(track),
     });
+    if (signals.length >= opts.limit) break;
   }
-  // Les émetteurs fiables d'abord, puis les plus récents ; à bilan égal, ceux que la presse n'a pas encore repris
-  const rank = { fort: 0, moyen: 1, faible: 2 } as const;
-  signals.sort((a, b) => rank[a.tone] - rank[b.tone] || (a.picked > 0 ? 1 : 0) - (b.picked > 0 ? 1 : 0) || ratio(b) - ratio(a) || b.at - a.at);
-  return { signals, error: null };
+  return { signals, total: rows[0]?.total ?? 0, fresh: rows[0]?.fresh ?? 0, error: null };
 }
 
-/** Bilan des émetteurs jugés sur au moins MIN_TRACKED news, les plus souvent confirmés d'abord */
-export async function loadTracks(supabase: SupabaseClient): Promise<{ tracks: Track[]; updatedAt: string | null; error: string | null }> {
-  const { data, error } = await supabase
+/** Bilan des émetteurs jugés sur au moins MIN_TRACKED événements, les plus souvent repris d'abord (tri en base) */
+export async function loadTracks(supabase: SupabaseClient, limit: number): Promise<{ tracks: Track[]; total: number; updatedAt: string | null; error: string | null }> {
+  const { data, error, count } = await supabase
     .from("source_track")
-    .select("emitter, label, tracked, confirmed, lead_hours, updated_at")
+    .select("emitter, label, tracked, confirmed, lead_hours, updated_at", { count: "exact" })
     .gte("tracked", MIN_TRACKED)
-    .limit(2000);
-  if (error) return { tracks: [], updatedAt: null, error: error.message };
+    .order("rate", { ascending: false })
+    .order("tracked", { ascending: false })
+    .order("emitter")
+    .limit(limit);
+  if (error) return { tracks: [], total: 0, updatedAt: null, error: error.message };
   const rows = (data ?? []) as { emitter: string; label: string; tracked: number; confirmed: number; lead_hours: number | null; updated_at: string }[];
-  const tracks = rows
-    .map((r) => ({ emitter: r.emitter, label: cleanLabel(r.label), isX: r.emitter.startsWith("x:"), tracked: r.tracked, confirmed: r.confirmed, leadHours: r.lead_hours }))
-    .sort((a, b) => ratio(b) - ratio(a) || b.tracked - a.tracked || a.label.localeCompare(b.label, "fr"));
-  return { tracks, updatedAt: rows[0]?.updated_at ?? null, error: null };
+  const tracks = rows.map((r) => ({ emitter: r.emitter, label: cleanLabel(r.label), isX: r.emitter.startsWith("x:"), tracked: r.tracked, confirmed: r.confirmed, leadHours: r.lead_hours }));
+  return { tracks, total: count ?? tracks.length, updatedAt: rows[0]?.updated_at ?? null, error: null };
 }

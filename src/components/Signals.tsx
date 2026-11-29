@@ -4,7 +4,7 @@ import { hoursLabel, onTen, type Signal, type Track } from "@/lib/signals";
 
 /**
  * Idée 18, signaux précoces : une ligne par news où un émetteur a parlé avant toutes les rédactions (maquette 18).
- * Le bilan « N fois sur 10 » dit combien de ses news en avance ont été reprises ensuite par une rédaction (30 jours).
+ * Le bilan « N fois sur 10 » dit combien de ses annonces en avance ont été reprises ensuite par une rédaction (30 jours).
  */
 
 const ago = (ms: number) => {
@@ -39,7 +39,7 @@ export function SignalRow({ s, compact = false }: { s: Signal; compact?: boolean
         </Link>
         <span className={`text-sm ${faint ? "text-subtle" : "text-body"}`}>
           {emitterLabel(s)}
-          {faint ? " · ses annonces se confirment rarement" : ""}
+          {faint ? " · ses annonces sont rarement reprises" : ""}
         </span>
         <span className="text-xs text-subtle">
           Avance médiane {hoursLabel(s.leadHours)} · {ago(s.at)} · {pickedLabel(s.picked)}

@@ -12,7 +12,7 @@ import { Dismissable } from "@/components/Dismissable";
 import { LIGHT_SELECT, byPriority, chunks, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 import { parseExtra } from "@/components/ViewsStatut";
 import { viewHref } from "@/lib/viewdata";
-import { loadSignals } from "@/lib/signals";
+import { WEAK, loadSignals } from "@/lib/signals";
 import { SignalList } from "@/components/Signals";
 
 export const dynamic = "force-dynamic";
@@ -171,11 +171,11 @@ export default async function Accueil() {
       .order("id", { ascending: false })
       .limit(2000),
     // Signaux précoces (idée 18) : 24 h, sans appel IA ; une lecture ratée masque seulement le bloc
-    loadSignals(supabase, 24),
+    loadSignals(supabase, 24, { limit: SIGNALS_SHOWN, minRate: WEAK }),
   ]);
   const error = windowRes.error ?? movedRes.error ?? lateRes.error ?? extraRes.error;
-  // Les émetteurs qui se confirment rarement restent dans la vue, pas à l'accueil
-  const signals = signalRes.signals.filter((x) => x.tone !== "faible");
+  // Les émetteurs rarement repris restent dans la vue, pas à l'accueil
+  const signals = signalRes.signals;
   const cats = (catsRes.data ?? []) as { slug: string; name: string }[];
   const catName = new Map(cats.map((c) => [c.slug, c.name]));
   const tMap = topicMap(topicList);
@@ -356,9 +356,9 @@ export default async function Accueil() {
             <p className="m-0 text-sm text-muted">
               Sortis ces dernières 24 h avant toutes les rédactions, chez des sources dont les annonces sont souvent reprises ensuite.
             </p>
-            <SignalList signals={signals.slice(0, SIGNALS_SHOWN)} compact />
+            <SignalList signals={signals} compact />
             <Link href={viewHref({ periode: "24h" }, "signaux")} className="text-sm text-accent hover:underline">
-              {signals.length > SIGNALS_SHOWN ? `Voir les ${signals.length} signaux et le bilan des sources` : "Voir le bilan des sources"}
+              Voir tous les signaux et le bilan des sources
             </Link>
           </section>
         )}

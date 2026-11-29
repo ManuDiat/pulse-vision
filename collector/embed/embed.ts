@@ -131,15 +131,20 @@ async function run() {
       const vecs = await embed(part.map((r) => r.txt));
       const items = part.map((r, k) => ({ id: r.id, embedding: toVector(vecs[k]), src_hash: r.src_hash }));
       saved += must(await db().rpc("embedding_save", { p_model: MODEL, p_items: items }), "enregistrement des empreintes") as number;
-      links += must(await db().rpc("semantic_links_add", { p_ids: part.map((r) => r.id), p_min: LINK_MIN }), "liens de sens") as number;
     }
     done += work.length;
   }
-  // Idée 18 : liens orphelins retirés, puis bilan des émetteurs recalculé sur 30 jours
+  // Idée 18 : chaque empreinte nouvelle ou recalculée est reliée à ses voisines (rejouable après une panne),
+  // les liens orphelins sont retirés, puis le bilan des émetteurs est recalculé sur 30 jours
+  for (let round = 0; round < 20; round++) {
+    const n = must(await db().rpc("semantic_links_link", { p_min: LINK_MIN, p_limit: 500 }), "liens de sens") as number;
+    if (!n) break;
+    links += n;
+  }
   const unlinked = must(await db().rpc("semantic_links_purge"), "purge des liens de sens") as number;
   const tracked = must(await db().rpc("source_track_refresh"), "bilan des émetteurs") as number;
   console.log(
-    `${done} empreinte(s) calculée(s), ${saved} enregistrée(s), ${purged} purgée(s) ; ${links} lien(s) de sens, ${unlinked} retiré(s) ; bilan de ${tracked} émetteur(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`,
+    `${done} empreinte(s) calculée(s), ${saved} enregistrée(s), ${purged} purgée(s) ; ${links} news reliée(s), ${unlinked} lien(s) orphelin(s) retiré(s) ; bilan de ${tracked} émetteur(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`,
   );
 }
 
