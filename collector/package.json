@@ -15,6 +15,7 @@
     "analysis": "tsx ai/analysis.ts",
     "refit": "tsx ai/refit.ts",
     "long": "tsx ai/long.ts",
+    "annexes": "tsx ai/annexes.ts",
     "usage": "tsx ai/usage.ts"
   },
   "dependencies": {
