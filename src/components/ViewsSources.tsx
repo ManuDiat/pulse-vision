@@ -62,9 +62,9 @@ type Source = {
  * Une reprise : la première publication d'une rédaction sur une news. `dated` dit si l'heure de publication vient
  * du flux (sinon c'est l'heure d'entrée dans Pulse) ; les comparaisons de vitesse n'utilisent que les reprises datées.
  */
-type Pub = { cluster: number; editor: string; slug: string; published: number; seen: number; dated: boolean; minute: number };
+export type Pub = { cluster: number; editor: string; slug: string; published: number; seen: number; dated: boolean; minute: number };
 type Editor = { slug: string; name: string; pubs: Pub[] };
-type SourceData = {
+export type SourceData = {
   pubs: Pub[];
   /** Reprises de chaque news, de la plus ancienne à la plus récente */
   byCluster: Map<number, Pub[]>;
@@ -80,7 +80,7 @@ type SourceData = {
 };
 
 const ROWS_MAX = 2500;
-async function sourceData(supabase: ViewProps["supabase"], rows: ViewRow[], withPubs = true): Promise<SourceData> {
+export async function sourceData(supabase: ViewProps["supabase"], rows: ViewRow[], withPubs = true): Promise<SourceData> {
   const top = rows.length > ROWS_MAX ? [...rows].sort(byImportance).slice(0, ROWS_MAX) : rows;
   const rowsById = new Map(top.map((r) => [r.id, r]));
   const { data: sources, error: e1 } = await fetchPaged<Source>((from, to) =>

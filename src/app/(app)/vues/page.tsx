@@ -25,6 +25,7 @@ import { BandeauContexteView, BourseView, DefilantView, EprouvettesView, Etagere
 import { CarteJourView, CarteMentaleView, IntegrationsView, KiosqueView } from "@/components/ViewsShow";
 import { ContradictionsView, DansCeuxCiView, OngletsView, ProximiteView, SoustractionView } from "@/components/ViewsSearch";
 import { FenetreView, IndexMiniView, KanbanView, PlateauView, VoletsView } from "@/components/ViewsFormats";
+import { AccelerationsView, ArbreReprisesView, AvantApresView, CeJourLaView, DeuxRivesView, EscalierView, FluxSourcesView, LigneCourbeView, MoisPageView, SemaineSemaineView } from "@/components/ViewsReprises";
 import { DeuxPanneauxView, PaletteView, PremierePageBisView, SignetsView, ThemesHesitantsView, TriAveugleView } from "@/components/ViewsApp";
 import { HuggingFaceView, LanguesView, PapiersView, VoixView } from "@/components/ViewsMore";
 import { EnChiffresView, FacettesView, FilContinuView, LectureLongueView, ParDateView, PhrasesView } from "@/components/ViewsNav";
@@ -187,6 +188,16 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   "themes-hesitants": ThemesHesitantsView,
   "tri-aveugle": TriAveugleView,
   "premiere-page-bis": PremierePageBisView,
+  escalier: EscalierView,
+  "arbre-reprises": ArbreReprisesView,
+  "ligne-courbe": LigneCourbeView,
+  accelerations: AccelerationsView,
+  "deux-rives": DeuxRivesView,
+  "flux-sources": FluxSourcesView,
+  "semaine-semaine": SemaineSemaineView,
+  mois: MoisPageView,
+  "avant-apres": AvantApresView,
+  "ce-jour-la": CeJourLaView,
   consequence: ConsequenceView,
   archipel: ArchipelView,
   metro: MetroView,
