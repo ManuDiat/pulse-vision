@@ -131,12 +131,13 @@ export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) 
 
 // 2. Carte d'un sujet suivi : tes sujets (Réglages) ou une grande entreprise
 export async function SujetView({ supabase, rows, dossiers, cats, scope, params, base }: ViewProps) {
-  const { data: topics, error: topicsError } = await supabase.from("topics").select("id, name").order("name");
+  const { data: topics, error: topicsError } = await supabase.from("topics").select("id, slug, name").order("name");
   if (topicsError) return <Empty>Tes sujets suivis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
-  const mine = ((topics ?? []) as { id: number; name: string }[]).map((tp) => ({ key: `s${tp.id}`, name: tp.name, topic: tp.id }));
-  const actors = ACTORS.map(([name]) => ({ key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), name, topic: null as number | null }));
+  const mine = ((topics ?? []) as { id: number; slug: string; name: string }[]).map((tp) => ({ key: `s${tp.id}`, slug: tp.slug as string | null, name: tp.name, topic: tp.id }));
+  const actors = ACTORS.map(([name]) => ({ key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), slug: null as string | null, name, topic: null as number | null }));
   const choices = [...mine, ...actors];
-  const pick = choices.find((c) => c.key === params.sujet) ?? choices[0];
+  // Avec le filtre « Sujet suivi », la carte s'ouvre sur ce sujet
+  const pick = choices.find((c) => c.key === params.sujet) ?? (base.suivi ? choices.find((c) => c.slug === base.suivi) : undefined) ?? choices[0];
   let list: ViewRow[];
   if (pick.topic != null) {
     const ids = new Set<number>();
@@ -156,7 +157,7 @@ export async function SujetView({ supabase, rows, dossiers, cats, scope, params,
     <div className="flex flex-col gap-5">
       <nav aria-label="Sujet" className="flex flex-wrap gap-1.5">
         {choices.map((c) => (
-          <Link key={c.key} href={viewHref(base, "sujet", { sujet: c === choices[0] ? undefined : c.key })} aria-current={c === pick ? "true" : undefined} className={chip(c === pick)}>
+          <Link key={c.key} href={viewHref({ ...base, suivi: undefined }, "sujet", { sujet: c === choices[0] ? undefined : c.key })} aria-current={c === pick ? "true" : undefined} className={chip(c === pick)}>
             {c.name}
           </Link>
         ))}

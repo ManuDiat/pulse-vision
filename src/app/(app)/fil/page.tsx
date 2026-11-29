@@ -7,6 +7,7 @@ import { CollectAlerts, formatTime, getCollectStatus } from "@/components/Collec
 import { FilterSelect } from "@/components/FilterSelect";
 import { IconChevron, IconClock, IconEmpty, IconError, IconFollow, IconHot, IconNext, IconPrev } from "@/components/Icons";
 import { getTopics, topicMap } from "@/lib/topics";
+import { TopicViews } from "@/components/TopicViews";
 import { getSeries } from "@/lib/trends";
 import { Sparkline } from "@/components/Trends";
 import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
@@ -250,6 +251,21 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const list = tiers ? [...tiers.une, ...tiers.pourToi, ...tiers.notables, ...tiers.brief] : rows.slice(0, PAGE_SIZE);
   const catLabel = p.cat ? catName.get(p.cat) : null;
   const tMap = topicMap(topics);
+  // Bloc « Vues utiles » : nombre de news du sujet sur 7 jours (même base que les vues)
+  let topicWeek: number | null = null;
+  if (topic) {
+    const { count } = await supabase
+      .from("clusters")
+      .select("id, ft:cluster_topics!inner(topic_id)", { count: "exact", head: true })
+      .eq("ft.topic_id", topic.id)
+      .gte("first_at", new Date(Date.now() - 168 * 3600_000).toISOString())
+      .gt("source_count", 0)
+      .eq("x_only", false)
+      .not("scored_at", "is", null)
+      .or("kind.is.null,kind.neq.depot")
+      .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
+    topicWeek = count ?? null;
+  }
   const isNew = (c: Cluster) => prevVisit !== null && new Date(c.first_seen_at).getTime() > prevVisit;
   const chip = (active: boolean) =>
     `flex min-h-9 items-center whitespace-nowrap rounded-full border px-3.5 text-sm transition ${
@@ -298,6 +314,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
           </div>
           {status.lastAt && <span className="text-[13px] text-subtle">Dernière collecte à {formatTime(status.lastAt)}</span>}
         </div>
+        {topic && <TopicViews topic={topic} count={topicWeek} />}
         <nav aria-label="News ou tweets" className="inline-flex w-fit gap-0.5 rounded-full border border-line-strong p-1">
           {(["news", "tweets"] as const).map((t) => {
             const on = tab === t;

@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { db } from "@/lib/supabase";
 import { colorOf } from "@/components/BubbleMap";
-import { IconError } from "@/components/Icons";
+import { IconError, IconFollow } from "@/components/Icons";
 import { FAMILIES, VIEWS, familyOf, viewBySlug, type ViewDef } from "@/lib/views";
 import { VIEW_PERIODS, loadViewData, viewHref, type ViewPeriod } from "@/lib/viewdata";
+import { getTopics } from "@/lib/topics";
+import { NOT_TOPIC_FILTERABLE, TOPIC_PERIOD } from "@/lib/topicviews";
 import { CountOpen } from "./CountOpen";
 import {
   BruitView,
@@ -356,7 +358,7 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const p = await searchParams;
   const view = viewBySlug.get(one(p.v) ?? "");
   const Component = view?.ready ? COMPONENTS[view.slug] : undefined;
-  if (!view || !Component) return <Index />;
+  if (!view || !Component) return <Index suivi={one(p.suivi)} />;
 
   const supabase = db();
   const asked = one(p.periode);
@@ -365,7 +367,11 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const { data: categories } = await supabase.from("categories").select("slug, name").eq("active", true).order("position");
   const cats = (categories ?? []) as { slug: string; name: string }[];
   const theme = cats.find((c) => c.slug === one(p.theme)) ?? null;
-  const { rows, dossiers, error } = await loadViewData(supabase, hours, theme?.slug ?? null);
+  // Filtre « Sujet suivi » : seulement pour les vues qui lisent les news de la période
+  const topicFilterable = !NOT_TOPIC_FILTERABLE.has(view.slug);
+  const topics = await getTopics();
+  const followed = topicFilterable ? topics.find((t) => t.slug === one(p.suivi)) ?? null : null;
+  const { rows, dossiers, error } = await loadViewData(supabase, hours, theme?.slug ?? null, followed?.id ?? null);
   // Seuls des paramètres validés arrivent aux vues : identifiants entiers, choix dans une liste fermée
   const id = (v: string | undefined) => (v && /^\d{1,12}$/.test(v) ? v : undefined);
   const short = (v: string | undefined, re: RegExp) => (v && re.test(v) ? v : undefined);
@@ -389,15 +395,15 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
     q: short(one(p.q)?.replace(/\s+/g, " ").trim(), /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,79}$/u),
     date: short(one(p.date), /^\d{4}-\d{2}-\d{2}$/),
   };
-  const base = { periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug };
-  const scope = `${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${theme ? ` en ${theme.name}` : ""}`;
-  const href = (change: { periode?: string; theme?: string }) => viewHref({ ...base, ...change }, view.slug, params);
+  const base = { periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug, suivi: followed?.slug };
+  const scope = `${followed ? `sur ${followed.name}, ` : ""}${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${theme ? ` en ${theme.name}` : ""}`;
+  const href = (change: { periode?: string; theme?: string; suivi?: string }) => viewHref({ ...base, ...change }, view.slug, params);
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8">
       <header className="flex flex-col gap-3">
         <p className="m-0 text-sm">
-          <Link href="/vues" className="text-muted hover:text-fg">
+          <Link href={followed ? `/vues?suivi=${encodeURIComponent(followed.slug)}` : "/vues"} className="text-muted hover:text-fg">
             Toutes les vues
           </Link>
         </p>
@@ -422,6 +428,29 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
             </Link>
           ))}
         </nav>
+        {topics.length > 0 &&
+          (topicFilterable ? (
+            <nav aria-label="Sujet suivi" className="flex flex-wrap gap-1.5">
+              <Link href={href({ suivi: undefined })} aria-current={!followed ? "page" : undefined} className={chip(!followed)}>
+                Tous les sujets
+              </Link>
+              {topics.map((t) => (
+                <Link key={t.slug} href={href({ suivi: t.slug })} aria-current={followed?.slug === t.slug ? "page" : undefined} className={chip(followed?.slug === t.slug)}>
+                  {followed?.slug === t.slug && <IconFollow size={14} />}
+                  {t.name}
+                </Link>
+              ))}
+            </nav>
+          ) : (
+            <p className="m-0 text-sm text-subtle">Cette vue ne se filtre pas par sujet suivi.</p>
+          ))}
+        {followed && (
+          <p className="m-0 text-sm">
+            <Link href={`/fil?sujet=${encodeURIComponent(followed.slug)}`} className="text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
+              Retour à la page {followed.name}
+            </Link>
+          </p>
+        )}
       </header>
       {error ? (
         <p role="alert" className="m-0 flex items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
@@ -435,7 +464,11 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
 }
 
 /** Sommaire : les vues prêtes rangées par famille, avec leurs ouvertures des 30 derniers jours, puis celles à venir */
-async function Index() {
+async function Index({ suivi }: { suivi?: string }) {
+  // Arrivée depuis la page d'un sujet : chaque vue s'ouvre filtrée sur lui, sur 7 jours
+  const followed = suivi ? (await getTopics()).find((t) => t.slug === suivi) ?? null : null;
+  const open = (slug: string) =>
+    followed && !NOT_TOPIC_FILTERABLE.has(slug) ? viewHref({ periode: TOPIC_PERIOD, suivi: followed.slug }, slug) : `/vues?v=${slug}`;
   const ready = VIEWS.filter((v) => v.ready);
   const soon = VIEWS.filter((v) => !v.ready);
   const since = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
@@ -449,6 +482,17 @@ async function Index() {
         <p className="m-0 max-w-2xl text-base text-muted">
           D&apos;autres façons de regarder les news, rangées par famille. Chaque vue a trois semaines pour faire ses preuves : celles qu&apos;on n&apos;ouvre presque pas te seront proposées au retrait.
         </p>
+        {followed && (
+          <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm text-accent-fg">
+            <IconFollow size={16} />
+            <span>
+              Les vues s&apos;ouvrent filtrées sur <strong>{followed.name}</strong>, sur 7 jours. Celles marquées « tous sujets » ne se filtrent pas.
+            </span>
+            <Link href="/vues" className="underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
+              Retirer le sujet
+            </Link>
+          </p>
+        )}
         <p className="m-0 text-sm text-subtle">
           {ready.length} vues prêtes · ouvertures sur 30 jours{error ? " (compteur indisponible)" : ""}
         </p>
@@ -465,11 +509,11 @@ async function Index() {
             <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
               {list.map((v) => (
                 <li key={v.slug}>
-                  <Link href={`/vues?v=${v.slug}`} className="flex h-full flex-col gap-1.5 rounded-xl border border-line bg-card p-4 transition-colors hover:border-accent/50 motion-reduce:transition-none">
+                  <Link href={open(v.slug)} className="flex h-full flex-col gap-1.5 rounded-xl border border-line bg-card p-4 transition-colors hover:border-accent/50 motion-reduce:transition-none">
                     <span className="font-serif text-lg/6 font-semibold text-fg">{v.name}</span>
                     <span className="text-sm text-muted">{v.question}</span>
                     <span className="mt-auto flex justify-between gap-2 pt-1 text-xs text-subtle">
-                      <span>{FROM_LABEL[v.from]}</span>
+                      <span>{FROM_LABEL[v.from]}{followed && NOT_TOPIC_FILTERABLE.has(v.slug) ? " · tous sujets" : ""}</span>
                       <span className="tabular-nums">{plural(opens.get(v.slug) ?? 0, "ouverture")}</span>
                     </span>
                   </Link>

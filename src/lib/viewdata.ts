@@ -9,7 +9,7 @@ export const VIEW_PERIODS = { "1h": ["1 h", 1], "4h": ["4 h", 4], "6h": ["6 h", 
 export type ViewPeriod = keyof typeof VIEW_PERIODS;
 
 /** Filtres communs à toutes les vues (déjà validés) */
-export type ViewBase = { periode?: string; theme?: string };
+export type ViewBase = { periode?: string; theme?: string; suivi?: string };
 /** Lien vers une vue en gardant la période et le thème ; les valeurs sont encodées */
 export function viewHref(base: ViewBase, v: string, extra: Record<string, string | number | undefined> = {}): string {
   const qs = new URLSearchParams();
@@ -21,12 +21,13 @@ export function viewHref(base: ViewBase, v: string, extra: Record<string, string
 export type ViewRow = Ranked & { kind: string | null; x_views: number | null; x_count: number | null };
 export type ViewData = { rows: ViewRow[]; dossiers: Map<number, string>; error: { message: string } | null };
 
-export async function loadViewData(supabase: SupabaseClient, hours: number, theme: string | null): Promise<ViewData> {
+/** `topicId` : ne garder que les news d'un sujet suivi (filtre « Sujet suivi » de la page Vues) */
+export async function loadViewData(supabase: SupabaseClient, hours: number, theme: string | null, topicId: number | null = null): Promise<ViewData> {
   const since = new Date(Date.now() - hours * 3600_000).toISOString();
   const { data, error } = await fetchPaged<LightRow & { kind: string | null; scored_at: string | null; x_views: number | null; x_count: number | null }>((from, to) => {
     let q = supabase
       .from("clusters")
-      .select(`${LIGHT_SELECT}, kind, scored_at, x_views, x_count`)
+      .select(`${LIGHT_SELECT}, kind, scored_at, x_views, x_count${topicId != null ? ", ft:cluster_topics!inner(topic_id)" : ""}`)
       .gte("first_at", since)
       .gt("source_count", 0)
       .eq("x_only", false)
@@ -34,6 +35,7 @@ export async function loadViewData(supabase: SupabaseClient, hours: number, them
       .or("kind.is.null,kind.neq.depot")
       .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
     if (theme) q = q.eq("category", theme);
+    if (topicId != null) q = q.eq("ft.topic_id", topicId);
     return q.order("first_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
   });
   if (error) return { rows: [], dossiers: new Map(), error };
