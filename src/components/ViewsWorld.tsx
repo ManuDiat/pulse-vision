@@ -49,8 +49,8 @@ const weekLabel = (w: string) => `sem. du ${new Date(`${w}T12:00:00Z`).toLocaleD
 const norm = (s: string) => s.replace(/[   ]/g, " ");
 // Montants : nombre (avec milliers séparés), multiplicateur et devise, jamais repris au milieu d'un autre nombre
 const AMOUNT = /(?<![\p{L}\p{N},.])(\d{1,3}(?:[ .]\d{3})+(?:,\d+)?|\d+(?:[,.]\d+)?)\s*(milliards?|mds?|millions?|M|Md)?\s*(?:d['’]\s*|de\s+)?(\$|dollars?(?:\s+(?:canadiens|australiens|singapouriens|de Hong Kong|taïwanais|néo-zélandais))?|€|euros?)(?![\p{L}])/giu;
-type Amount = { text: string; value: number; cur: string; index: number };
-function amountsOf(raw: string): Amount[] {
+export type Amount = { text: string; value: number; cur: string; index: number };
+export function amountsOf(raw: string): Amount[] {
   const s = norm(raw);
   const out: Amount[] = [];
   for (const m of s.matchAll(AMOUNT)) {
@@ -64,15 +64,15 @@ function amountsOf(raw: string): Amount[] {
   return out;
 }
 /** Le montant levé : le premier montant qui ne suit pas « valorisée à » ou « valorisation de » */
-const raisedOf = (s: string) => amountsOf(s).find((a) => !/valoris[\p{L}]*\s+(?:à|de|d['’])?\s*(?:plus de\s+|près de\s+)?$/iu.test(norm(s).slice(Math.max(0, a.index - 40), a.index))) ?? null;
-const short = (v: number, cur: string) => (v >= 1e9 ? `${fmt(v / 1e9)} Md${cur}` : v >= 1e6 ? `${fmt(v / 1e6)} M${cur}` : `${fmt(v)} ${cur}`);
+export const raisedOf = (s: string) => amountsOf(s).find((a) => !/valoris[\p{L}]*\s+(?:à|de|d['’])?\s*(?:plus de\s+|près de\s+)?$/iu.test(norm(s).slice(Math.max(0, a.index - 40), a.index))) ?? null;
+export const short = (v: number, cur: string) => (v >= 1e9 ? `${fmt(v / 1e9)} Md${cur}` : v >= 1e6 ? `${fmt(v / 1e6)} M${cur}` : `${fmt(v)} ${cur}`);
 
 // 93. Levées de la semaine : montant, investisseur principal et thème
-const RAISE = word("lève|lèvent|levée|levées|tour de table|boucle un tour|tour de financement|financement de|série A|série B|série C|série D|seed|amorçage");
+export const RAISE = word("lève|lèvent|levée|levées|tour de table|boucle un tour|tour de financement|financement de|série A|série B|série C|série D|seed|amorçage");
 // Faux amis : « lève le voile », « levée des restrictions », valorisation sans montant
-const NOT_RAISE = /lèv(?:e|ent) le voile|levée (?:des|de la|de l['’]|du) (?:restrictions?|sanctions?|interdiction|embargo|suspension|doute|voile|secret|immunité)/giu;
-const VALUATION = word("valorisée|valorisé|valorisation");
-const LEAD_RE = /(?:mené|menée|menés|menées|conduit|conduite|piloté|pilotée)\s+par\s+((?:a16z|[\p{Lu}\d])[\p{L}\d&'’.-]*(?:\s+[\p{Lu}][\p{L}\d&'’.-]*){0,3})|auprès d['’]\s*([\p{Lu}][\p{L}\d&'’.-]*(?:\s+[\p{Lu}][\p{L}\d&'’.-]*){0,3})|auprès de\s+([\p{Lu}][\p{L}\d&'’.-]*(?:\s+[\p{Lu}][\p{L}\d&'’.-]*){0,3})/u;
+export const NOT_RAISE = /lèv(?:e|ent) le voile|levée (?:des|de la|de l['’]|du) (?:restrictions?|sanctions?|interdiction|embargo|suspension|doute|voile|secret|immunité)/giu;
+export const VALUATION = word("valorisée|valorisé|valorisation");
+export const LEAD_RE = /(?:mené|menée|menés|menées|conduit|conduite|piloté|pilotée)\s+par\s+((?:a16z|[\p{Lu}\d])[\p{L}\d&'’.-]*(?:\s+[\p{Lu}][\p{L}\d&'’.-]*){0,3})|auprès d['’]\s*([\p{Lu}][\p{L}\d&'’.-]*(?:\s+[\p{Lu}][\p{L}\d&'’.-]*){0,3})|auprès de\s+([\p{Lu}][\p{L}\d&'’.-]*(?:\s+[\p{Lu}][\p{L}\d&'’.-]*){0,3})/u;
 export function LeveesView({ rows, cats, scope, base }: ViewProps) {
   const list = rows
     .filter((r) => {
