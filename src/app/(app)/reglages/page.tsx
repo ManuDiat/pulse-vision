@@ -304,19 +304,12 @@ async function ConsoTab() {
 }
 
 async function UsageTab() {
-  // 30 jours, aujourd'hui compris, en dates de Dubaï comme les compteurs
-  const todayDubai = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });
-  const since = new Date(Date.parse(`${todayDubai}T00:00:00Z`) - 29 * 86400_000).toISOString().slice(0, 10);
-  const { data, error } = await db().from("view_usage").select("view, day, opens, last_at").gte("day", since);
+  // Totaux calculés en base (migration 0044) : 30 jours de Dubaï, aujourd'hui compris, comme les compteurs
+  const { data, error } = await db().from("view_usage_totals").select("view, opens30, days30, seconds, last_open_at");
   if (error) return <LoadError what="l'usage des vues" message={error.message} />;
-  const stats = new Map<string, { opens: number; days: number; last: string }>();
-  for (const r of (data ?? []) as { view: string; opens: number; last_at: string }[]) {
-    const s = stats.get(r.view) ?? { opens: 0, days: 0, last: r.last_at };
-    s.opens += r.opens;
-    s.days += 1;
-    if (r.last_at > s.last) s.last = r.last_at;
-    stats.set(r.view, s);
-  }
+  const stats = new Map<string, { opens: number; days: number; seconds: number; last: string | null }>();
+  for (const r of (data ?? []) as { view: string; opens30: number | null; days30: number | null; seconds: number | null; last_open_at: string | null }[])
+    stats.set(r.view, { opens: r.opens30 ?? 0, days: r.days30 ?? 0, seconds: r.seconds ?? 0, last: r.last_open_at });
   const list = VIEWS.filter((v) => v.ready)
     .map((v) => ({ v, s: stats.get(v.slug) }))
     .sort((a, b) => (b.s?.opens ?? 0) - (a.s?.opens ?? 0));
@@ -324,14 +317,18 @@ async function UsageTab() {
   return (
     <section>
       <h2 className="m-0 mb-1 text-lg font-semibold text-fg">Usage des vues, 30 derniers jours</h2>
-      <p className="m-0 mb-4 max-w-prose text-sm text-muted">Chaque ouverture d&apos;une vue est comptée. Celles qui restent à zéro sont candidates au retrait.</p>
+      <p className="m-0 mb-4 max-w-prose text-sm text-muted">
+        Chaque ouverture d&apos;une vue est comptée, avec le temps passé (depuis le début). Celles qui restent à zéro sont candidates au retrait. Tri et filtres par avis dans la page{" "}
+        <Link href="/vues?tri=moins" className="text-accent hover:underline">Vues</Link>.
+      </p>
       <div className="max-w-2xl overflow-x-auto" tabIndex={0} role="region" aria-label="Usage des vues">
-      <table className="w-full min-w-[420px] border-collapse text-sm">
+      <table className="w-full min-w-[480px] border-collapse text-sm">
         <thead>
           <tr className="border-b border-line text-left text-subtle">
             <th scope="col" className="py-2 pr-4 font-medium">Vue</th>
             <th scope="col" className="py-2 pr-4 text-right font-medium">Ouvertures</th>
             <th scope="col" className="py-2 pr-4 text-right font-medium">Jours</th>
+            <th scope="col" className="py-2 pr-4 text-right font-medium">Temps</th>
             <th scope="col" className="py-2 font-medium">Dernière</th>
           </tr>
         </thead>
@@ -345,7 +342,8 @@ async function UsageTab() {
               </th>
               <td className={`py-2 pr-4 text-right tabular-nums ${s ? "text-fg" : "text-subtle"}`}>{s?.opens ?? 0}</td>
               <td className="py-2 pr-4 text-right tabular-nums text-muted">{s?.days ?? 0}</td>
-              <td className="py-2 text-muted">{s ? fmt(s.last) : "jamais"}</td>
+              <td className="py-2 pr-4 text-right tabular-nums text-muted">{s && s.seconds > 0 ? (s.seconds < 60 ? "< 1 min" : `${Math.round(s.seconds / 60)} min`) : "0"}</td>
+              <td className="py-2 text-muted">{s?.last ? fmt(s.last) : "jamais"}</td>
             </tr>
           ))}
         </tbody>
