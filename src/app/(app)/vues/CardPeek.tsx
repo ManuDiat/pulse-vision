@@ -1,7 +1,8 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconClose } from "@/components/Icons";
-import { peekCard } from "./peek";
+import { NewsCard } from "@/components/NewsCard";
+import { peekCard, type PeekResult } from "./peek";
 
 /**
  * Dans les vues, un clic sur une news ouvre la carte complète du site (la même que dans le Fil et le Briefing)
@@ -11,7 +12,19 @@ import { peekCard } from "./peek";
 export function CardPeek() {
   const dialog = useRef<HTMLDialogElement>(null);
   const asked = useRef(0);
-  const [state, setState] = useState<{ id: number; loupe: string; card: ReactNode; status: "loading" | "ok" | "missing" } | null>(null);
+  const [state, setState] = useState<{ id: number; loupe: string; result: PeekResult | null } | null>(null);
+
+  const load = useCallback((id: number, loupe: string) => {
+    const n = ++asked.current;
+    setState({ id, loupe, result: null });
+    peekCard(id)
+      .then((result) => {
+        if (n === asked.current) setState((s) => (s ? { ...s, result } : s));
+      })
+      .catch(() => {
+        if (n === asked.current) setState((s) => (s ? { ...s, result: { status: "error" } } : s));
+      });
+  }, []);
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -39,27 +52,20 @@ export function CardPeek() {
       }
       if (!Number.isInteger(id) || id <= 0) return;
       e.preventDefault();
-      const n = ++asked.current;
-      setState({ id, loupe, card: null, status: "loading" });
       if (!dialog.current?.open) dialog.current?.showModal();
-      peekCard(id)
-        .then((card) => {
-          if (n === asked.current) setState((s) => (s ? { ...s, card, status: card ? "ok" : "missing" } : s));
-        })
-        .catch(() => {
-          if (n === asked.current) setState((s) => (s ? { ...s, status: "missing" } : s));
-        });
+      load(id, loupe);
     };
     // Phase de capture : passe avant les liens Next, qui ne naviguent plus quand le clic est déjà pris
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
-  }, []);
+  }, [load]);
 
   const close = () => dialog.current?.close();
 
   return (
     <dialog
       ref={dialog}
+      data-no-peek
       aria-label="Carte de la news"
       onClose={() => {
         asked.current++;
@@ -71,7 +77,7 @@ export function CardPeek() {
       }}
       className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-xl border border-line-strong bg-bg p-0 text-fg backdrop:bg-black/70"
     >
-      <div data-no-peek className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-bg px-4 py-2 sm:px-6">
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-bg px-4 py-2 sm:px-6">
         {state ? (
           <a href={state.loupe} className="text-sm text-accent-fg underline decoration-accent/40 underline-offset-4 hover:text-accent">
             Voir toute l&apos;affaire dans la loupe
@@ -89,16 +95,30 @@ export function CardPeek() {
         </button>
       </div>
       <div className="px-4 sm:px-6 [&_article]:border-b-0">
-        {state?.status === "loading" && <p className="m-0 py-10 text-center text-sm text-subtle">Chargement de la carte…</p>}
-        {state?.status === "missing" && (
+        {state && !state.result && <p className="m-0 py-10 text-center text-sm text-subtle">Chargement de la carte…</p>}
+        {state?.result?.status === "missing" && (
           <p className="m-0 py-10 text-center text-sm text-subtle">
-            Carte introuvable (news écartée ou retirée).{" "}
+            Cette news n&apos;est plus affichée (écartée ou retirée).{" "}
             <a href={state.loupe} className="text-accent-fg underline">
               Ouvrir la loupe
             </a>
           </p>
         )}
-        {state?.status === "ok" && state.card}
+        {state?.result?.status === "error" && (
+          <p role="alert" className="m-0 py-10 text-center text-sm text-subtle">
+            La carte n&apos;a pas pu être chargée.{" "}
+            <button type="button" onClick={() => load(state.id, state.loupe)} className="text-accent-fg underline">
+              Réessayer
+            </button>
+          </p>
+        )}
+        {state?.result?.status === "ok" && (
+          <NewsCard
+            c={state.result.c}
+            categoryName={state.result.categoryName ?? undefined}
+            topics={new Map(state.result.topics.map((t) => [t.id, t]))}
+          />
+        )}
       </div>
     </dialog>
   );
