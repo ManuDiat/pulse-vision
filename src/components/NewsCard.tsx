@@ -34,7 +34,7 @@ function outletOf(a: Article, s: NonNullable<Mention["sources"]>): { key: string
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_fr, summary_fr, title_en, summary_en, lang, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, origin_host, origin_name, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind, url, lang)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
+  "id, title, title_full, title_fr, summary_fr, title_en, summary_en, lang, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, origin_host, origin_name, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind, url, lang)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
 
 type XStats = { views: number | null; likes: number; reposts: number; quotes: number; posted_at?: string | null };
 export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; origin_host?: string | null; origin_name?: string | null; mentions: Mention[]; x_posts?: XStats[] };
@@ -42,6 +42,8 @@ export type Article = { id: number; url: string; title: string; excerpt: string 
 export type Cluster = {
   id: number;
   title: string;
+  /** Titre complet retrouvé à la notation quand l'agrégateur l'a coupé (affiché avec « titre reconstitué ») */
+  title_full?: string | null;
   title_fr: string | null;
   summary_fr: string | null;
   /** Traduction anglaise d'une news venue d'une source en langue étrangère (affichée par défaut) */
@@ -130,6 +132,21 @@ const RELAY_MIN_MS = 3600_000;
 
 type SourceLink = { name: string; url: string; reliability: number; discussion: string | null };
 
+/** Mots courts qui peuvent vraiment finir un titre (anglais, français, sigles) */
+const SHORT_END = new Set(["ai", "ia", "us", "uk", "eu", "un", "it", "is", "be", "do", "go", "up", "on", "in", "of", "to", "at", "by", "me", "we", "tv", "vr", "ar", "x", "a", "i", "y", "ou", "où", "là", "le", "la", "et", "en", "il", "va", "pc", "5g", "4k"]);
+
+/**
+ * Google News coupe parfois un titre trop long en plein mot (« …for completely different r »), sans le signaler.
+ * On retire alors le bout de mot et on met « … » : le titre reste incomplet, mais il ne finit plus sur un fragment.
+ */
+export function tidyCutTitle(t: string): string {
+  const s = t.trim();
+  if (s.length < 90 || /[.!?…»"”')\]]$/.test(s)) return s;
+  const m = s.match(/^(.*\S)\s+(\p{L}{1,2})$/u);
+  if (!m || SHORT_END.has(m[2].toLowerCase())) return s;
+  return `${m[1].replace(/[,;:–-]+$/, "")}…`;
+}
+
 /**
  * Ce qu'on affiche d'un sujet, partagé entre le fil et le Briefing.
  * L'article principal est celui de la rédaction la plus fiable (sinon le premier enregistré) : il fournit le lien, la source principale,
@@ -157,7 +174,10 @@ export function describe(c: Cluster) {
   const frenchOnly = Boolean(foreignLang && !c.title_en && c.title_fr);
   /** Source étrangère pas encore traduite : la carte attend la prochaine notation (moins d'une heure) */
   const awaitingTranslation = Boolean(foreignLang && !c.title_en && !c.title_fr);
-  const title = englishReady ? c.title_en! : frenchOnly ? c.title_fr! : original;
+  // Titre coupé par l'agrégateur : le titre complet retrouvé à la notation, s'il prolonge bien celui-ci
+  const head = original.trim().replace(/\s+\S{1,2}$/, "").slice(0, 60).toLowerCase();
+  const rebuilt = !englishReady && !frenchOnly && !!c.title_full && head.length >= 20 && c.title_full.toLowerCase().startsWith(head) && c.title_full.trim() !== original.trim();
+  const title = englishReady ? c.title_en! : frenchOnly ? c.title_fr! : rebuilt ? c.title_full! : main?.origin_host ? tidyCutTitle(original) : original;
   const bySource = new Map<string, SourceLink>();
   for (const a of articles) {
     for (const m of a.mentions) {
@@ -198,6 +218,8 @@ export function describe(c: Cluster) {
     foreignLang,
     /** Source étrangère pas encore traduite : ne pas afficher la carte (jamais le texte d'origine) */
     awaitingTranslation,
+    /** Titre coupé par Google News, complété à la notation (version d'origine) */
+    titleRebuilt: rebuilt,
     sources: [...sources].sort((x, y) => y.reliability - x.reliability),
     mainSource,
     others,
@@ -236,6 +258,11 @@ export function MetaLine({ d, category, isNew, topics }: { d: Info; category?: s
         <span>
           {d.mainSource}
           {d.others > 0 && <span className="text-subtle"> +{d.others}</span>}
+        </span>
+      )}
+      {d.titleRebuilt && (
+        <span className="text-xs text-subtle" title="Titre coupé par Google News, complété à la notation">
+          titre reconstitué
         </span>
       )}
       {d.x && (

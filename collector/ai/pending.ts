@@ -5,6 +5,7 @@ import { writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
 import { logStep } from "../lib/steplog";
 import { makeIdf, nearest, textWords, titleWords, type Doc } from "./similar";
+import { looksCut } from "../lib/cut";
 
 const out = process.argv[2] ?? "ai-pending.json";
 const limit = Number(process.argv[3] ?? 60);
@@ -24,6 +25,8 @@ type Item = {
   candidates?: unknown[];
   /** Langue d'origine d'une news étrangère (ja, zh, ko, de…) : la notation doit aussi la traduire en anglais */
   translate?: string;
+  /** Titre coupé par l'agrégateur : la notation doit donner title_full (titre complet, langue d'origine) */
+  cut_title?: string;
 };
 
 /** News étrangère : texte lu raccourci (le japonais ou le chinois coûte bien plus de jetons à lire). */
@@ -69,6 +72,12 @@ async function main() {
         if (a.excerpt) a.excerpt = a.excerpt.slice(0, 500);
       }
     }
+  }
+
+  // Titres coupés par Google News : on demande à l'IA le titre complet
+  for (const item of data.items) {
+    const cut = [item.title, ...(item.articles ?? []).map((a) => a.title)].find((t) => looksCut(t));
+    if (cut) item.cut_title = cut;
   }
 
   // Regroupement par sens : on propose à l'IA les news proches, et la base les retient pour
