@@ -130,6 +130,21 @@ const RELAY_MIN_MS = 3600_000;
 
 type SourceLink = { name: string; url: string; reliability: number; discussion: string | null };
 
+/** Mots courts qui peuvent vraiment finir un titre (anglais, français, sigles) */
+const SHORT_END = new Set(["ai", "ia", "us", "uk", "eu", "un", "it", "is", "be", "do", "go", "up", "on", "in", "of", "to", "at", "by", "me", "we", "tv", "vr", "ar", "x", "a", "i", "y", "ou", "où", "là", "le", "la", "et", "en", "il", "va", "pc", "5g", "4k"]);
+
+/**
+ * Google News coupe parfois un titre trop long en plein mot (« …for completely different r »), sans le signaler.
+ * On retire alors le bout de mot et on met « … » : le titre reste incomplet, mais il ne finit plus sur un fragment.
+ */
+export function tidyCutTitle(t: string): string {
+  const s = t.trim();
+  if (s.length < 90 || /[.!?…»"”')\]]$/.test(s)) return s;
+  const m = s.match(/^(.*\S)\s+(\p{L}{1,2})$/u);
+  if (!m || SHORT_END.has(m[2].toLowerCase())) return s;
+  return `${m[1].replace(/[,;:–-]+$/, "")}…`;
+}
+
 /**
  * Ce qu'on affiche d'un sujet, partagé entre le fil et le Briefing.
  * L'article principal est celui de la rédaction la plus fiable (sinon le premier enregistré) : il fournit le lien, la source principale,
@@ -157,7 +172,7 @@ export function describe(c: Cluster) {
   const frenchOnly = Boolean(foreignLang && !c.title_en && c.title_fr);
   /** Source étrangère pas encore traduite : la carte attend la prochaine notation (moins d'une heure) */
   const awaitingTranslation = Boolean(foreignLang && !c.title_en && !c.title_fr);
-  const title = englishReady ? c.title_en! : frenchOnly ? c.title_fr! : original;
+  const title = englishReady ? c.title_en! : frenchOnly ? c.title_fr! : main?.origin_host ? tidyCutTitle(original) : original;
   const bySource = new Map<string, SourceLink>();
   for (const a of articles) {
     for (const m of a.mentions) {
