@@ -32,8 +32,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: collector/package-lock.json
-      # Seulement les dépendances du collecteur (pas Next.js, ni le modèle des empreintes) : installation en quelques secondes
-      - run: npm ci --omit=dev --omit=optional --no-audit --no-fund
+      # Seulement les dépendances du collecteur (pas Next.js ; le modèle des empreintes a son propre paquet, collector/embed) : installation en quelques secondes
+      - run: npm ci --omit=dev --no-audit --no-fund
       - run: npx tsx collect.ts
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -62,7 +62,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: collector/package-lock.json
-      - run: npm ci --omit=dev --omit=optional --no-audit --no-fund
+      - run: npm ci --omit=dev --no-audit --no-fund
       - run: npx tsx collect.ts
         env:
           COLLECT_KIND: x
@@ -93,17 +93,22 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: collector/package-lock.json
+          cache-dependency-path: |
+            collector/package-lock.json
+            collector/embed/package-lock.json
       # Le modèle (~120 Mo) est gardé entre deux passages
       - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: /home/runner/.cache/pulse-embed
-          key: embed-multilingual-e5-small-q8
+          key: embed-multilingual-e5-small-q8-761b726
       - run: npm ci --omit=dev --no-audit --no-fund
+      # Paquet à part : seul ce job installe le modèle et onnxruntime
+      - run: npm ci --no-audit --no-fund
+        working-directory: collector/embed
         env:
-          # Pas de GPU sur le runner : ne pas télécharger la version CUDA d'onnxruntime (sinon le module est retiré en silence)
+          # Pas de GPU sur le runner : ne pas télécharger la version CUDA d'onnxruntime
           npm_config_onnxruntime_node_install_cuda: skip
-      - run: npx tsx ai/embed.ts
+      - run: npx tsx embed/embed.ts
         env:
           EMBED_CACHE: /home/runner/.cache/pulse-embed
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

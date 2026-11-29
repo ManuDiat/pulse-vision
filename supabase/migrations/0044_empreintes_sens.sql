@@ -47,34 +47,42 @@ $$;
 
 -- News à traiter : sans empreinte, d'un autre modèle, ou notées après le calcul (le titre a pu être
 -- reconstitué) et dont le texte a changé, sur les p_days derniers jours. Le texte n'est calculé que pour
--- ces candidates ; une empreinte dont le texte n'a pas changé est marquée vue pour ne pas revenir.
--- Les plus récentes d'abord, pour que les nouvelles news soient prêtes dès la collecte.
+-- p_limit candidates au plus, les plus récentes d'abord (borne le temps de chaque appel). Une empreinte dont
+-- le texte n'a pas changé est marquée vue et renvoyée avec txt null : la page suivante avance d'autant.
+-- Plus aucune ligne renvoyée = plus rien à faire.
 create or replace function embedding_todo(p_model text, p_limit int default 500, p_days int default 30)
 returns table (id bigint, txt text, src_hash text)
 language plpgsql
 set search_path = public
 as $$
+#variable_conflict use_column
 begin
   create temporary table if not exists _emb_todo (id bigint, first_seen_at timestamptz, old_hash text, txt text) on commit drop;
   truncate _emb_todo;
   insert into _emb_todo
-  select c.id, c.first_seen_at, e.src_hash, _embedding_text(c.id)
+  select k.id, k.first_seen_at, k.src_hash, _embedding_text(k.id)
+  from (
+  select c.id, c.first_seen_at, e.src_hash
   from clusters c
   left join cluster_embeddings e on e.cluster_id = c.id
   where c.first_seen_at >= now() - make_interval(days => least(greatest(p_days, 1), 30))
     and c.source_count > 0
-    and (e.cluster_id is null or e.model <> p_model or c.scored_at > e.created_at);
+    and (e.cluster_id is null or e.model <> p_model or c.scored_at > e.created_at)
+  order by c.first_seen_at desc, c.id desc
+  limit least(greatest(p_limit, 1), 2000)
+  ) k;
   -- Texte inchangé et même modèle : rien à recalculer
   update cluster_embeddings e set created_at = now()
   from _emb_todo t
   where e.cluster_id = t.id and e.model = p_model and t.old_hash = md5(t.txt);
   return query
-    select t.id, t.txt, md5(t.txt)
+    select t.id,
+           case when t.old_hash is not null and t.old_hash = md5(t.txt) and e.model = p_model then null else t.txt end,
+           md5(t.txt)
     from _emb_todo t
     left join cluster_embeddings e on e.cluster_id = t.id
-    where t.txt is not null and (e.cluster_id is null or e.model <> p_model or e.src_hash <> md5(t.txt))
-    order by t.first_seen_at desc, t.id desc
-    limit least(greatest(p_limit, 1), 2000);
+    where t.txt is not null
+    order by t.first_seen_at desc, t.id desc;
 end;
 $$;
 
@@ -90,8 +98,9 @@ begin
   insert into cluster_embeddings (cluster_id, embedding, model, src_hash, created_at)
   select (i->>'id')::bigint, (i->>'embedding')::halfvec(384), p_model, i->>'src_hash', now()
   from jsonb_array_elements(p_items) i
-  -- Une news effacée entre-temps est ignorée
-  where exists (select 1 from clusters c where c.id = (i->>'id')::bigint)
+  -- Une news effacée entre-temps, ou dont le texte a changé depuis la lecture (titre corrigé), est ignorée :
+  -- elle reviendra au passage suivant avec son nouveau texte
+  where md5(_embedding_text((i->>'id')::bigint)) = i->>'src_hash'
   on conflict (cluster_id) do update
     set embedding = excluded.embedding, model = excluded.model, src_hash = excluded.src_hash, created_at = now();
   get diagnostics n = row_count;
@@ -124,10 +133,11 @@ stable
 set search_path = public, extensions
 as $$
   -- Forme « order by distance à une constante » pour que l'index HNSW serve
-  with q as (select embedding from cluster_embeddings where cluster_id = p_cluster)
+  -- Même modèle seulement : deux modèles n'ont pas le même espace de sens
+  with q as (select embedding, model from cluster_embeddings where cluster_id = p_cluster)
   select e.cluster_id, (1 - (e.embedding <=> (select embedding from q)))::real
   from cluster_embeddings e
-  where e.cluster_id <> p_cluster and exists (select 1 from q)
+  where e.cluster_id <> p_cluster and e.model = (select model from q)
   order by e.embedding <=> (select embedding from q)
   limit least(greatest(p_k, 1), 50)
 $$;

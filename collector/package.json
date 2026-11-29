@@ -16,8 +16,7 @@
     "refit": "tsx ai/refit.ts",
     "long": "tsx ai/long.ts",
     "annexes": "tsx ai/annexes.ts",
-    "usage": "tsx ai/usage.ts",
-    "embed": "tsx ai/embed.ts"
+    "usage": "tsx ai/usage.ts"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
@@ -28,8 +27,5 @@
   },
   "devDependencies": {
     "@types/node": "^20"
-  },
-  "optionalDependencies": {
-    "@huggingface/transformers": "3.7.6"
   }
 }

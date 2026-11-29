@@ -1,17 +1,20 @@
 // Socle 13 : empreintes de sens des news, calculées gratuitement dans GitHub Actions (job « embed » de collect.yml).
+// Paquet à part (collector/embed) : seul ce job installe le modèle et onnxruntime ; la collecte n'en dépend pas.
 // Modèle open source multilingue intfloat/multilingual-e5-small (port ONNX Xenova, quantifié 8 bits, ~120 Mo),
 // exécuté sur le processeur du runner : aucun appel IA payant, aucune clé externe.
 // Chaque news reçoit 384 nombres ; deux news proches par le sens ont des empreintes proches (similarité cosinus),
 // quelle que soit leur langue. Texte : titre + début de l'extrait (fonction SQL _embedding_text, migration 0044).
 // Usage :
-//   npx tsx ai/embed.ts            calcule les empreintes manquantes (3 000 au plus par passage), puis purge > 30 jours
-//   EMBED_DRY=1 [EMBED_MODELS=a,b] npx tsx ai/embed.ts   essai sans écriture : compare des modèles sur de vraies paires
+//   npx tsx embed/embed.ts         calcule les empreintes manquantes (3 000 au plus par passage), puis purge > 30 jours
+//   EMBED_DRY=1 [EMBED_MODELS=a,b] npx tsx embed/embed.ts   essai sans écriture : compare des modèles sur de vraies paires
 // Choix du 29/11 : multilingual-e5-small sépare mieux les doublons (AUC 0,973, 83 % des vraies paires trouvées
 // à 2 % de faux positifs) que paraphrase-multilingual-MiniLM-L12-v2 (0,961, 75 %), pour un temps égal (~6 s pour 240 textes).
 import { env, pipeline, type FeatureExtractionPipeline } from "@huggingface/transformers";
 import { db, must } from "../lib/db";
 
 export const MODEL = "Xenova/multilingual-e5-small";
+/** Révision épinglée du modèle (commit Hugging Face du 22/07/2025) : un changement côté dépôt ne passe pas en silence */
+const REVISION = process.env.EMBED_REVISION ?? "761b726dd34fb83930e26aab4e9ac3899aa1fa78";
 /** Préfixe attendu par la famille e5 ; « query: » pour tous les textes, car on compare des news entre elles */
 let currentModel = MODEL;
 let currentPrefix = "query: ";
@@ -25,8 +28,8 @@ if (process.env.EMBED_CACHE) env.cacheDir = process.env.EMBED_CACHE;
 let extractor: FeatureExtractionPipeline | null = null;
 async function model(): Promise<FeatureExtractionPipeline> {
   // Typage simplifié : la signature générique de pipeline() est trop lourde pour TypeScript
-  const load = pipeline as unknown as (task: string, model: string, opts: { dtype: string }) => Promise<FeatureExtractionPipeline>;
-  if (!extractor) extractor = await load("feature-extraction", currentModel, { dtype: "q8" });
+  const load = pipeline as unknown as (task: string, model: string, opts: { dtype: string; revision?: string }) => Promise<FeatureExtractionPipeline>;
+  if (!extractor) extractor = await load("feature-extraction", currentModel, { dtype: "q8", revision: currentModel === MODEL ? REVISION : undefined });
   return extractor;
 }
 
@@ -103,30 +106,29 @@ async function dryRun() {
 
 async function run() {
   const t0 = Date.now();
-  let done = 0;
-  let pending: { id: number; embedding: string; src_hash: string }[] = [];
-  const flush = async () => {
-    if (!pending.length) return;
-    must(await db().rpc("embedding_save", { p_model: MODEL, p_items: pending }), "enregistrement des empreintes");
-    pending = [];
-  };
-  while (done < MAX_PER_RUN) {
-    const todo = must(
-      await db().rpc("embedding_todo", { p_model: MODEL, p_limit: Math.min(500, MAX_PER_RUN - done) }),
-      "news à traiter",
-    ) as { id: number; txt: string; src_hash: string }[];
-    if (!todo.length) break;
-    for (let i = 0; i < todo.length; i += SAVE_EVERY) {
-      const part = todo.slice(i, i + SAVE_EVERY);
-      const vecs = await embed(part.map((r) => r.txt));
-      pending.push(...part.map((r, k) => ({ id: r.id, embedding: toVector(vecs[k]), src_hash: r.src_hash })));
-      await flush();
-    }
-    done += todo.length;
-    if (todo.length < Math.min(500, MAX_PER_RUN)) break;
-  }
+  // Purge d'abord : un échec du calcul ne doit pas laisser grossir la table
   const purged = must(await db().rpc("embedding_purge", { p_days: 30 }), "purge des anciennes empreintes") as number;
-  console.log(`${done} empreinte(s) calculée(s), ${purged} purgée(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  let done = 0;
+  let saved = 0;
+  // Chaque appel examine au plus PAGE candidates ; on s'arrête quand plus rien n'est à calculer
+  const PAGE = 400;
+  for (let round = 0; round < 20 && done < MAX_PER_RUN; round++) {
+    const todo = must(
+      await db().rpc("embedding_todo", { p_model: MODEL, p_limit: Math.min(PAGE, MAX_PER_RUN - done) }),
+      "news à traiter",
+    ) as { id: number; txt: string | null; src_hash: string }[];
+    if (!todo.length) break;
+    // txt null : texte inchangé, déjà marqué vu par la base
+    const work = todo.filter((r): r is { id: number; txt: string; src_hash: string } => r.txt != null);
+    for (let i = 0; i < work.length; i += SAVE_EVERY) {
+      const part = work.slice(i, i + SAVE_EVERY);
+      const vecs = await embed(part.map((r) => r.txt));
+      const items = part.map((r, k) => ({ id: r.id, embedding: toVector(vecs[k]), src_hash: r.src_hash }));
+      saved += must(await db().rpc("embedding_save", { p_model: MODEL, p_items: items }), "enregistrement des empreintes") as number;
+    }
+    done += work.length;
+  }
+  console.log(`${done} empreinte(s) calculée(s), ${saved} enregistrée(s), ${purged} purgée(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
 
 if (process.argv[1]?.endsWith("embed.ts")) {
