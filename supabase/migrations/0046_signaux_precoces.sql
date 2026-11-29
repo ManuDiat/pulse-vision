@@ -71,6 +71,27 @@ as $$
   select case when p_kind = 'x' then 'x:' || p_id else mention_publisher(p_kind, p_url, p_id, p_origin_host) end
 $$;
 
+-- Nom d'un émetteur sans texte dans un autre alphabet (règle du site : jamais de texte d'origine non traduit).
+-- Site : la partie latine du nom (« 雷锋网 Leiphone » devient « Leiphone »), sinon son domaine. Compte X : son @identifiant.
+create or replace function _signal_label(p_name text, p_kind text, p_url text, p_host text, p_id int)
+returns text
+language sql
+immutable
+set search_path = public
+as $$
+  with x as (
+    select btrim(regexp_replace(regexp_replace(p_name, '[^\x01-\u024F\u2000-\u206F]+', ' ', 'g'), '\s+', ' ', 'g')) as latin
+  )
+  select case
+    when p_name !~ '[^\x01-\u024F\u2000-\u206F]' then p_name
+    when p_kind = 'x' and p_url ~ '^[A-Za-z0-9_]{1,15}$' then 'X · @' || p_url
+    when p_kind = 'x' then 'X · compte ' || p_id
+    when p_kind <> 'x' and latin ~ '[A-Za-z]{4}' then latin
+    else coalesce(nullif(regexp_replace(lower(p_host), '^www\.', ''), ''), 'site ' || p_id)
+  end
+  from x
+$$;
+
 -- Apparitions : une ligne par (news, émetteur) avec sa première heure. L'heure de publication sert si elle est
 -- plausible (au plus 72 h avant le repérage) ; sinon l'heure de repérage. Seuls les émetteurs « rédaction »
 -- (site: ou rss:) comptent comme reprise.
@@ -83,8 +104,8 @@ as $$
   select a.cluster_id,
          signal_emitter(s.kind, s.url, s.id, a.origin_host),
          min(s.id),
-         -- Nom affiché : le vrai média pour Google News, sinon le nom de la source
-         min(coalesce(nullif(a.origin_name, ''), s.name)),
+         -- Nom affiché : le vrai média pour Google News, sinon le nom de la source (jamais dans un autre alphabet)
+         min(_signal_label(coalesce(nullif(a.origin_name, ''), s.name), s.kind, s.url, coalesce(nullif(a.origin_host, ''), substring(s.url from '^https?://([^/:?#]+)')), s.id)),
          bool_or(s.kind = 'rss'),
          min(case when a.published_at between a.first_seen_at - interval '72 hours' and a.first_seen_at + interval '1 hour'
                   then a.published_at else a.first_seen_at end)
@@ -123,38 +144,35 @@ begin
   create temporary table if not exists _sig_ev (cluster_id bigint, emitter text, source_id int, label text, is_press boolean, t timestamptz) on commit drop;
   truncate _sig_ev;
   insert into _sig_ev select * from _signal_events(30);
-  create index on _sig_ev (cluster_id);
+  -- Apparitions des rédactions, rangées sous chaque news de leur groupe élargi : la news elle-même et
+  -- celles que les liens de sens lui rattachent
+  create temporary table if not exists _sig_press (cluster_id bigint, emitter text, label text, t timestamptz) on commit drop;
+  truncate _sig_press;
+  insert into _sig_press
+    select e.cluster_id, e.emitter, e.label, e.t from _sig_ev e where e.is_press
+    union all
+    select l.a, e.emitter, e.label, e.t from semantic_links l join _sig_ev e on e.cluster_id = l.b and e.is_press
+    union all
+    select l.b, e.emitter, e.label, e.t from semantic_links l join _sig_ev e on e.cluster_id = l.a and e.is_press;
   analyze _sig_ev;
-  -- Groupe élargi : la news et celles que les liens de sens lui rattachent
-  create temporary table if not exists _sig_grp (cluster_id bigint, other bigint) on commit drop;
-  truncate _sig_grp;
-  insert into _sig_grp
-    select distinct e.cluster_id, e.cluster_id from _sig_ev e
-    union select l.a, l.b from semantic_links l
-    union select l.b, l.a from semantic_links l;
-  create index on _sig_grp (cluster_id);
-  analyze _sig_grp;
+  analyze _sig_press;
 
   delete from source_track;
   insert into source_track (emitter, source_id, label, tracked, confirmed, lead_hours)
   select x.emitter, min(x.source_id), min(x.label),
-         count(*) filter (where x.ahead and (x.picked or x.t < now() - interval '48 hours')),
-         count(*) filter (where x.ahead and x.picked),
+         count(*) filter (where not x.behind and (x.first_pick is not null or x.t < now() - interval '48 hours')),
+         count(*) filter (where not x.behind and x.first_pick is not null),
          (percentile_cont(0.5) within group (order by extract(epoch from x.first_pick - x.t) / 3600)
-            filter (where x.ahead and x.picked))::real
+            filter (where not x.behind and x.first_pick is not null))::real
   from (
-    select e.emitter, e.source_id, e.label, e.t,
-           not exists (select 1 from _sig_grp g join _sig_ev r on r.cluster_id = g.other
-                       where g.cluster_id = e.cluster_id and r.is_press and r.emitter <> e.emitter and r.t < e.t) as ahead,
-           p.first_pick is not null as picked,
-           p.first_pick
+    -- Pour chaque apparition : une autre rédaction l'avait-elle déjà ? quand arrive la première reprise (72 h) ?
+    select e.cluster_id, e.emitter, e.source_id, e.label, e.t,
+           coalesce(bool_or(p.t < e.t), false) as behind,
+           min(p.t) filter (where p.t >= e.t and p.t <= e.t + interval '72 hours') as first_pick
     from _sig_ev e
-    left join lateral (
-      select min(r.t) as first_pick
-      from _sig_grp g join _sig_ev r on r.cluster_id = g.other
-      where g.cluster_id = e.cluster_id and r.is_press and r.emitter <> e.emitter
-        and r.t >= e.t and r.t <= e.t + interval '72 hours'
-    ) p on true
+    -- Le même média par un deuxième flux (même nom) ne compte pas comme une reprise
+    left join _sig_press p on p.cluster_id = e.cluster_id and p.emitter <> e.emitter and p.label <> e.label
+    group by e.cluster_id, e.emitter, e.source_id, e.label, e.t
   ) x
   group by x.emitter;
   get diagnostics n = row_count;
@@ -170,22 +188,32 @@ language sql
 stable
 set search_path = public
 as $$
-  with ev as (select * from _signal_events(4)),
-  grp as (
-    select distinct e.cluster_id, e.cluster_id as other from ev e
-    union select l.a, l.b from semantic_links l
-    union select l.b, l.a from semantic_links l
+  with ev as materialized (select * from _signal_events(4)),
+  press as materialized (
+    select e.cluster_id, e.emitter, e.label, e.t from ev e where e.is_press
+    union all
+    select l.a, e.emitter, e.label, e.t from semantic_links l join ev e on e.cluster_id = l.b and e.is_press
+    union all
+    select l.b, e.emitter, e.label, e.t from semantic_links l join ev e on e.cluster_id = l.a and e.is_press
+  ),
+  recent as (
+    select e.cluster_id, e.emitter, e.label, e.t
+    from ev e
+    where e.t >= now() - make_interval(hours => least(greatest(p_hours, 1), 72))
+  ),
+  judged as (
+    select r.cluster_id, r.emitter, r.t,
+           coalesce(bool_or(p.t < r.t), false) as behind,
+           count(distinct p.emitter) filter (where p.t >= r.t)::int as picked
+    from recent r
+    left join press p on p.cluster_id = r.cluster_id and p.emitter <> r.emitter and p.label <> r.label
+    group by r.cluster_id, r.emitter, r.t
   )
-  select e.cluster_id, e.emitter, s.source_id, s.label, e.t, s.tracked, s.confirmed, s.lead_hours,
-         (select count(distinct r.emitter)::int from grp g join ev r on r.cluster_id = g.other
-          where g.cluster_id = e.cluster_id and r.is_press and r.emitter <> e.emitter and r.t >= e.t)
-  from ev e
-  join source_track s on s.emitter = e.emitter
-  where e.t >= now() - make_interval(hours => least(greatest(p_hours, 1), 72))
-    and s.tracked >= p_min_tracked
-    and not exists (select 1 from grp g join ev r on r.cluster_id = g.other
-                    where g.cluster_id = e.cluster_id and r.is_press and r.emitter <> e.emitter and r.t < e.t)
-  order by e.t desc
+  select j.cluster_id, j.emitter, s.source_id, s.label, j.t, s.tracked, s.confirmed, s.lead_hours, j.picked
+  from judged j
+  join source_track s on s.emitter = j.emitter
+  where not j.behind and s.tracked >= p_min_tracked
+  order by j.t desc
   limit 500
 $$;
 
@@ -193,14 +221,21 @@ $$;
 revoke all on function semantic_links_add(bigint[], real) from public, anon, authenticated;
 revoke all on function semantic_links_purge() from public, anon, authenticated;
 revoke all on function signal_emitter(text, text, integer, text) from public, anon, authenticated;
+revoke all on function _signal_label(text, text, text, text, int) from public, anon, authenticated;
 revoke all on function _signal_events(int) from public, anon, authenticated;
 revoke all on function source_track_refresh() from public, anon, authenticated;
 revoke all on function early_signals(int, int) from public, anon, authenticated;
 grant execute on function semantic_links_add(bigint[], real) to service_role;
 grant execute on function semantic_links_purge() to service_role;
 grant execute on function signal_emitter(text, text, integer, text) to service_role;
+grant execute on function _signal_label(text, text, text, text, int) to service_role;
 grant execute on function _signal_events(int) to service_role;
 grant execute on function source_track_refresh() to service_role;
 grant execute on function early_signals(int, int) to service_role;
 grant all on semantic_links to service_role;
 grant all on source_track to service_role;
+
+-- Premier remplissage des liens pour les empreintes déjà calculées (même seuil que collector/embed/embed.ts),
+-- puis premier bilan ; ensuite, le job « embed » s'en charge à chaque collecte
+select semantic_links_add(array_agg(cluster_id), 0.94) from cluster_embeddings;
+select source_track_refresh();

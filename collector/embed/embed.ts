@@ -23,9 +23,9 @@ const SAVE_EVERY = 128;
 const MAX_PER_RUN = Number(process.env.EMBED_MAX ?? 3000);
 /**
  * Seuil des liens de sens (idée 18, migration 0046) : deux news de groupes différents au-dessus de ce seuil
- * sont traitées comme le même événement. Mesuré le 29/11 sur les vraies empreintes (voir la PR).
+ * sont traitées comme le même événement. Mesuré le 29/11 sur les 3 000 premières empreintes : au-dessus de 0,94, presque toujours le même événement ; entre 0,90 et 0,94, souvent un sujet voisin seulement.
  */
-export const LINK_MIN = Number(process.env.EMBED_LINK_MIN ?? 0.9);
+export const LINK_MIN = Number(process.env.EMBED_LINK_MIN ?? 0.94);
 
 // Dossier du modèle téléchargé, mis en cache par GitHub Actions entre deux passages
 if (process.env.EMBED_CACHE) env.cacheDir = process.env.EMBED_CACHE;
