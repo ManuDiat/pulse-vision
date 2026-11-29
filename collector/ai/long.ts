@@ -5,6 +5,7 @@
 //   npm run long -- apply [ai-long-results.json] [ai-long.json]     envoie les textes
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { logStep } from "../lib/steplog";
 
 const MIN = 600;
 const MAX = 6000;
@@ -57,8 +58,8 @@ async function main() {
   const [mode, a, b] = process.argv.slice(2);
   const token = process.env.SCORER_TOKEN;
   if (!token) throw new Error("SCORER_TOKEN manquant");
-  if (mode === "prepare") return prepare(a ?? "ai-long.json", token);
-  if (mode === "apply") return apply(a ?? "ai-long-results.json", b ?? "ai-long.json", token);
+  if (mode === "prepare") return prepare(a ?? "ai-long.json", token).then(() => logStep("long", "in", a ?? "ai-long.json"));
+  if (mode === "apply") return apply(a ?? "ai-long-results.json", b ?? "ai-long.json", token).then(() => logStep("long", "out", a ?? "ai-long-results.json"));
   throw new Error("Usage : npm run long -- prepare|apply …");
 }
 

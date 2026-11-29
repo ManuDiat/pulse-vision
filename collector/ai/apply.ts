@@ -5,6 +5,7 @@
 // ex. npm run apply -- ai-results-1.json,ai-results-2.json ai-pending.json
 import { readFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
+import { logStep } from "../lib/steplog";
 
 const resultsFile = process.argv[2] ?? "ai-results.json";
 const pendingFile = process.argv[3] ?? "ai-pending.json";
@@ -97,6 +98,7 @@ async function main() {
   }
   const foreign = new Set(pending.items.filter((i) => i.translate).map((i) => i.id));
   const results = validate(raw, new Set(pending.items.map((i) => i.id)), candidates, light, foreign);
+  logStep("notation", "out", resultsFile);
 
   // Traductions anglaises d'abord : elles ne sont acceptées que tant que la news n'est pas notée.
   // Une news étrangère dont la traduction est refusée n'est pas notée : elle revient au passage suivant.
