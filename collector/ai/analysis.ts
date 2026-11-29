@@ -7,7 +7,7 @@
 //   npm run analysis -- apply [ai-analysis-results.json] [ai-analysis.json]      envoie les analyses de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
-import { InputError, isMain } from "../lib/cli";
+import { InputError, isMain, StaleError } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import { arr, date, isNull, items, jsonbBytes, obj, objKeys, oneOf, str, withTimeout } from "./fields";
 
@@ -133,9 +133,9 @@ export async function apply(resultsFile: string, pendingFile: string, token: str
     if (count > res.rejected.length) console.log(`… et ${count - res.rejected.length} autres.`);
   }
   console.log(`${saved} dossiers analysés sur ${dossiers.length}.`);
-  if (valid.length && !saved) throw new Error("Aucune analyse enregistrée alors que des analyses valides ont été envoyées.");
+  if (valid.length && !saved) throw new StaleError("Aucune analyse enregistrée alors que des analyses valides ont été envoyées (dossiers changés entre-temps ?).");
   // Les analyses valides sont déjà enregistrées ; les autres sont à corriger puis renvoyer
-  if (errors.length) throw new InputError(`Analyses refusées par le script (${saved} autres enregistrées) :\n` + errors.join("\n"));
+  if (errors.length) throw new InputError(`Analyses refusées par le script (${saved} autres enregistrées) :\n` + errors.join("\n"), saved);
   return saved;
 }
 
@@ -146,7 +146,14 @@ async function main() {
   if (mode === "prepare") return prepare(a ?? "ai-analysis.json", token).then(() => logStep("analyse", "in", a ?? "ai-analysis.json"));
   if (mode === "apply") {
     const file = a ?? "ai-analysis-results.json";
-    return apply(file, b ?? "ai-analysis.json", token).then((saved) => logStep("analyse", "out", file, saved));
+    return apply(file, b ?? "ai-analysis.json", token).then(
+      (saved) => logStep("analyse", "out", file, saved),
+      (e: unknown) => {
+        // Écriture partielle : les analyses enregistrées sont journalisées quand même
+        if (e instanceof InputError && e.done !== undefined) logStep("analyse", "out", file, e.done);
+        throw e;
+      },
+    );
   }
   throw new Error("Usage : npm run analysis -- prepare|apply …");
 }

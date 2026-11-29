@@ -53,6 +53,10 @@ export async function apply(resultsFile: string, pendingFile: string, token: str
   if (!items.length) return console.log("Rien à envoyer.");
   const res = must(await publicDb().rpc("long_apply", { p_token: token, p_items: items }), "enregistrement des versions longues") as { written: number; skipped: number };
   console.log(`${res.written} versions longues enregistrées, ${res.skipped} news sans texte utile.`);
+  // Une news fusionnée, déjà rédigée ou trop ancienne entre-temps est ignorée par la base : on le signale
+  const ignored = items.length - res.written - res.skipped;
+  if (ignored > 0) console.log(`${ignored} news ignorées par la base (fusionnées, déjà rédigées ou trop anciennes entre-temps).`);
+  return res.written + res.skipped;
 }
 
 async function main() {

@@ -8,7 +8,7 @@
 //   npm run refit -- apply [ai-refit-results.json] [ai-refit.json]   envoie les sous-notes de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
-import { InputError, isMain } from "../lib/cli";
+import { InputError, isMain, StaleError } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 
 export async function prepare(out: string, limit: number, token: string) {
@@ -56,7 +56,7 @@ export async function apply(resultsFile: string, pendingFile: string, token: str
     rejected: { item: unknown; error: string }[];
   };
   console.log(`${res.updated} news renotées.`);
-  if (res.updated === 0 && res.rejected.length > 0) throw new Error("Aucune note acceptée : vérifier le fichier de résultats.");
+  if (res.updated === 0 && res.rejected.length > 0) throw new StaleError("Aucune note acceptée par la base (news fusionnées ou déjà renotées entre-temps).");
   // Une news fusionnée entre-temps n'existe plus : ce n'est pas une erreur à corriger
   if (res.rejected.length) console.log(`Laissées de côté : ${res.rejected.map((r) => `${JSON.stringify(r.item)} (${r.error})`).join(", ")}`);
 }

@@ -103,10 +103,12 @@ et faire les étapes annexes en un seul aller-retour :
 - Les règles de décision ne changent pas : celles des étapes 5 à 10 ci-dessous. Seule la mécanique change.
 - `long` (étape 10) ne se fait que s'il reste du temps : si le temps manque, laisser `"long": []` ou omettre la clé,
   les news repasseront plus tard. Les autres sections passent avant.
-- Une étape en échec n'empêche pas les autres. Si le script sort en erreur, il dit quelles étapes ont des entrées
-  mal formées : écrire un fichier avec ces seules étapes corrigées et relancer `apply` avec lui.
-- Une news traitée par une étape (ampleur, dossier) n'est proposée aux suivantes qu'au passage d'après : c'est normal.
-Les commandes `prepare` / `apply` de chaque étape, décrites ci-dessous, restent utilisables une par une.
+- Le script termine par un **bilan** par étape (ok, rien à faire, à corriger, échec technique, à repréparer) et une
+  ligne « Reprise ». N'exécuter **que** la reprise indiquée : corriger les seules étapes « à corriger » dans un fichier
+  qui ne contient qu'elles, puis `npm run annexes -- apply ai-annexes-fix.json ai-annexes.json --reprise`.
+  Ne jamais relancer les étapes une par une ni refaire `prepare` dans le même passage : le reste repassera au suivant.
+- Une news traitée par une étape (ampleur, dossier) n'est proposée aux suivantes qu'au passage d'après, et une news
+  fusionnée entre-temps est refusée par la base : c'est normal.
 
 5. **Rattacher les posts X seuls à leur news** (une fois, à la fin du passage, même s'il n'y avait rien à noter) :
    `npm run xlink -- prepare ai-xlink.json`. Le script compare chaque post X resté seul aux news notées
