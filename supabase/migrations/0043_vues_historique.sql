@@ -25,7 +25,11 @@ as $$
   with c as (
     select c.id, c.category, (c.first_at at time zone 'Asia/Dubai')::date as day
     from clusters c
-    where c.first_at >= now() - make_interval(days => least(greatest(p_days, 1), 120))
+    -- p_days jours locaux, aujourd'hui compris, jamais avant la première collecte (27/11 minuit, heure locale)
+    where c.first_at >= greatest(
+        timestamptz '2026-11-27 00:00:00+04',
+        ((now() at time zone 'Asia/Dubai')::date - (least(greatest(p_days, 1), 120) - 1))::timestamp at time zone 'Asia/Dubai')
+      and c.first_at <= now()
       and _view_visible(c)
   )
   select c.day, 'total', 'all', 'Toutes les news', count(*)::int from c group by c.day

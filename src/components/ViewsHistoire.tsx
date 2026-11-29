@@ -62,10 +62,13 @@ function Waiting({ have, need, unit, when }: { have: number; need: number; unit:
 const readyOn = (days: number) => new Date(COLLECT_START + days * D).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: TZ });
 
 type Daily = { day: string; dimension: "total" | "category" | "topic"; key: string; label: string; n: number };
+/** Les fonctions de la base renvoient au plus 1 000 lignes par appel : on pagine, dans un ordre stable */
 async function dailyCounts(supabase: ViewProps["supabase"], days: number): Promise<Daily[] | null> {
-  const { data, error } = await supabase.rpc("daily_counts", { p_days: days });
-  if (error || !Array.isArray(data)) return null;
-  return data as Daily[];
+  const { data, error } = await fetchPaged<Daily>(
+    (from, to) => supabase.rpc("daily_counts", { p_days: days }).order("day").order("dimension").order("key").range(from, to),
+    50000,
+  );
+  return error ? null : data;
 }
 
 // ───────────── Ampleur récurrente ─────────────
@@ -93,19 +96,19 @@ export async function AmpleurRecurrenteView({ supabase, cats, base }: ViewProps)
         .or("consequence.eq.2,source_count.gte.5")
         .order("id")
         .range(from, to),
-    20000,
+    200000,
   );
   if (error) return <Failed />;
   const editors = new Map<number, number>();
   const topicsOf = new Map<number, number[]>();
   for (const part of chunks(data.map((r) => r.id))) {
     const [ed, tp] = await Promise.all([
-      supabase.from("cluster_editors").select("cluster_id, editors").in("cluster_id", part),
-      supabase.from("cluster_topics").select("cluster_id, topic_id").in("cluster_id", part),
+      fetchPaged<{ cluster_id: number; editors: number }>((from, to) => supabase.from("cluster_editors").select("cluster_id, editors").in("cluster_id", part).order("cluster_id").range(from, to), 100000),
+      fetchPaged<{ cluster_id: number; topic_id: number }>((from, to) => supabase.from("cluster_topics").select("cluster_id, topic_id").in("cluster_id", part).order("cluster_id").order("topic_id").range(from, to), 100000),
     ]);
     if (ed.error || tp.error) return <Failed />;
-    for (const e of (ed.data ?? []) as { cluster_id: number; editors: number }[]) editors.set(e.cluster_id, e.editors);
-    for (const t of (tp.data ?? []) as { cluster_id: number; topic_id: number }[]) {
+    for (const e of ed.data) editors.set(e.cluster_id, e.editors);
+    for (const t of tp.data) {
       const l = topicsOf.get(t.cluster_id);
       if (l) l.push(t.topic_id);
       else topicsOf.set(t.cluster_id, [t.topic_id]);
@@ -138,12 +141,15 @@ export async function AmpleurRecurrenteView({ supabase, cats, base }: ViewProps)
     }
   }
   const sorted = lines
-    .map((l) => ({ ...l, every: months.every((m) => l.cells.has(m)), total: [...l.cells.values()].reduce((s, x) => s + x.length, 0) }))
+    .map((l) => ({ ...l, every: full.length > 0 && full.every((m) => l.cells.has(m)), total: [...l.cells.values()].reduce((s, x) => s + x.length, 0) }))
     .sort((a, b) => Number(b.every) - Number(a.every) || b.cells.size - a.cells.size || b.total - a.total);
-  const fullMonths = Math.max(0, months.length - 1);
+  // Mois entièrement collectés : ni le mois en cours, ni un mois commencé avant la collecte ou coupé par la limite des 90 jours
+  const monthStartMs = (k: string) => Date.parse(`${k}-01T00:00:00+04:00`);
+  const full = months.filter((m) => m !== monthKey(Date.now()) && monthStartMs(m) >= since);
+  const fullMonths = full.length;
   return (
     <div className="flex flex-col gap-5">
-      {fullMonths < 3 && <Waiting have={fullMonths} need={3} unit="mois complet" when={`vers le ${readyOn(95)}`} />}
+      {fullMonths < 3 && <Waiting have={fullMonths} need={3} unit="mois complet" when="début mars (décembre, janvier et février entiers)" />}
       <p className="m-0 text-sm text-muted">
         Pour chaque thème et chaque sujet suivi, le nombre de news majeures par mois. Un thème qui en a une tous les mois est un sujet de fond, pas un coup. La période choisie plus haut ne s&apos;applique pas ici.
       </p>
@@ -169,7 +175,7 @@ export async function AmpleurRecurrenteView({ supabase, cats, base }: ViewProps)
                   <span className="flex items-center gap-2 text-body">
                     <Dot slug={l.slug} />
                     {l.name}
-                    {l.every && months.length > 1 ? <span className="text-xs text-accent-fg">tous les mois</span> : null}
+                    {l.every ? <span className="text-xs text-accent-fg">tous les mois complets</span> : null}
                   </span>
                 </th>
                 {months.map((m) => {
@@ -177,7 +183,11 @@ export async function AmpleurRecurrenteView({ supabase, cats, base }: ViewProps)
                   return (
                     <td key={m} className="px-2 py-2 text-center align-top">
                       {cell.length ? (
-                        <Link href={loupe(base, cell[0].id)} title={cell[0].title_fr ?? undefined} className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-full bg-accent-soft px-2 tabular-nums text-accent-fg hover:text-fg">
+                        <Link
+                          href={loupe(base, cell[0].id)}
+                          title={cell[0].title_fr ?? undefined}
+                          aria-label={`${l.name}, ${monthLabel(m)} : ${plural(cell.length, "news majeure")}, ouvrir ${cell[0].title_fr ?? "la plus reprise"}`}
+                          className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-full bg-accent-soft px-2 tabular-nums text-accent-fg hover:text-fg">
                           {cell.length}
                         </Link>
                       ) : (
@@ -193,7 +203,7 @@ export async function AmpleurRecurrenteView({ supabase, cats, base }: ViewProps)
           </tbody>
         </table>
       </div>
-      <Note>Le chiffre ouvre la majeure la plus reprise du mois. Les news sont gardées 90 jours : la vue couvre au plus les trois derniers mois. Collecte depuis le 27 novembre.</Note>
+      <Note>Le chiffre ouvre la majeure la plus reprise du mois. « Tous les mois complets » ne compte que les mois entièrement collectés. Les news sont gardées 90 jours : la vue couvre au plus les trois derniers mois. Collecte depuis le 27 novembre.</Note>
     </div>
   );
 }
@@ -244,7 +254,15 @@ export async function IlYaUnMoisView({ supabase, base }: ViewProps) {
     const { data: snap, error } = await supabase.from("rank_snapshots").select("cluster_id, rank").eq("at", shotAt).order("rank").limit(15);
     if (error) return <Failed />;
     const ranks = new Map(((snap ?? []) as { cluster_id: number; rank: number }[]).map((s) => [s.cluster_id, s.rank]));
-    const { data: light, error: e1 } = await supabase.from("clusters").select(LIGHT_SELECT).in("id", [...ranks.keys()]);
+    // Une news masquée depuis la photo ne réapparaît pas ; les autres gardent leur rang d'alors
+    const { data: light, error: e1 } = await supabase
+      .from("clusters")
+      .select(LIGHT_SELECT)
+      .in("id", [...ranks.keys()])
+      .gt("source_count", 0)
+      .eq("x_only", false)
+      .or("kind.is.null,kind.neq.depot")
+      .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
     if (e1) return <Failed />;
     const ranked = await rankRows(supabase, (light ?? []) as LightRow[], 24);
     if (ranked.error) return <Failed />;
@@ -260,17 +278,21 @@ export async function IlYaUnMoisView({ supabase, base }: ViewProps) {
       .slice(0, 15)
       .map((r) => ({ r, rank: null }));
   }
-  const label = new Date(shown).toLocaleString("fr-FR", { timeZone: TZ, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const label = early
+    ? `${new Date(COLLECT_START + H).toLocaleDateString("fr-FR", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" })}, premier jour collecté`
+    : new Date(shown).toLocaleString("fr-FR", { timeZone: TZ, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
   return (
     <div className="flex flex-col gap-5">
       {early && <Waiting have={collectedDays()} need={30} unit="jour" when={`le ${readyOn(30)}`} />}
       <header className="flex flex-col gap-1 border-b border-line-strong pb-3">
-        <p className="m-0 text-xs uppercase tracking-[0.2em] text-subtle">{early ? "Le plus ancien Briefing disponible" : "Il y a un mois"}</p>
+        <p className="m-0 text-xs uppercase tracking-[0.2em] text-subtle">{early ? "En attendant : le plus ancien jour disponible" : "Il y a un mois"}</p>
         <h2 className="m-0 font-serif text-2xl font-bold first-letter:uppercase">{label}</h2>
         <p className="m-0 text-sm text-muted">
           {shotAt
             ? `Le classement tel qu'il était à ${at(shotAt)} (photo prise à la collecte), avec l'ampleur et la reprise d'aujourd'hui pour voir ce qui a tenu.`
-            : "Pas de photo du classement à ce moment-là : la liste est reconstituée avec les news parues dans les 24 h d'avant, rangées par ampleur et par poids, avec les scores d'aujourd'hui."}
+            : early
+              ? "Reconstitué avec les news parues ce jour-là, rangées par ampleur et par poids, avec les scores d'aujourd'hui (il n'y a pas de photo du classement de ce jour)."
+              : "Pas de photo du classement à ce moment-là : la liste est reconstituée avec les news parues dans les 24 h d'avant, rangées par ampleur et par poids, avec les scores d'aujourd'hui."}
         </p>
       </header>
       {!list.length ? (
@@ -309,13 +331,15 @@ export async function Courbe90View({ supabase, params, base }: ViewProps) {
   if (!rows) return <Failed />;
   const { data: tps, error } = await supabase.from("topics").select("slug, name").is("archived_at", null).order("position");
   if (error) return <Failed />;
-  const { data: cs } = await supabase.from("categories").select("slug, name").eq("active", true).order("position");
+  const { data: cs, error: ce } = await supabase.from("categories").select("slug, name").eq("active", true).order("position");
+  if (ce) return <Failed />;
   const topics = (tps ?? []) as { slug: string; name: string }[];
   const themes = (cs ?? []) as { slug: string; name: string }[];
-  const choices = [...topics.map((t) => ({ ...t, dim: "topic" as const })), ...themes.map((t) => ({ ...t, dim: "category" as const }))];
+  // Un thème et un sujet peuvent porter le même nom court : le lien d'un thème est préfixé
+  const choices = [...topics.map((t) => ({ ...t, dim: "topic" as const, param: t.slug })), ...themes.map((t) => ({ ...t, dim: "category" as const, param: `theme-${t.slug}` }))];
   if (!choices.length) return <Empty>Aucun sujet suivi ni thème à suivre.</Empty>;
   const asked = params.sujet ?? base.suivi;
-  const sel = choices.find((c) => c.slug === asked) ?? choices[0];
+  const sel = choices.find((c) => c.param === asked) ?? choices[0];
   const days = lastDays(90);
   const val = new Map(rows.filter((r) => r.dimension === sel.dim && r.key === sel.slug).map((r) => [r.day, r.n]));
   const series = days.map((d) => (d < START_DAY ? null : val.get(d) ?? 0));
@@ -335,6 +359,9 @@ export async function Courbe90View({ supabase, params, base }: ViewProps) {
   const sum = (a: (number | null)[]) => a.reduce<number>((s, x) => s + (x ?? 0), 0);
   const last7 = sum(series.slice(-7));
   const prev7 = sum(series.slice(-14, -7));
+  const observed = series.filter((x) => x != null).length;
+  // Comparaison seulement si les 14 derniers jours sont tous collectés
+  const comparable = series.slice(-14).every((x) => x != null);
   const have = collectedDays();
   const firstIdx = days.findIndex((d) => d >= START_DAY);
   return (
@@ -342,7 +369,7 @@ export async function Courbe90View({ supabase, params, base }: ViewProps) {
       {have < 90 && <Waiting have={have} need={90} unit="jour" when={`le ${readyOn(90)}`} />}
       <nav aria-label="Sujet ou thème" className="flex flex-wrap gap-1.5">
         {choices.map((c) => (
-          <Link key={`${c.dim}:${c.slug}`} href={viewHref(base, "courbe-90-jours", { sujet: c.slug })} aria-current={c === sel ? "true" : undefined} className={chip(c === sel)}>
+          <Link key={`${c.dim}:${c.slug}`} href={viewHref(base, "courbe-90-jours", { sujet: c.param })} aria-current={c === sel ? "true" : undefined} className={chip(c === sel)}>
             {c.dim === "category" && <Dot slug={c.slug} />}
             {c.name}
           </Link>
@@ -350,7 +377,7 @@ export async function Courbe90View({ supabase, params, base }: ViewProps) {
       </nav>
       <p className="m-0 text-sm text-muted">
         {sel.dim === "topic" ? "Sujet suivi" : "Thème"} « {sel.name} » : {plural(last7, "news")} ces 7 derniers jours
-        {prev7 || firstIdx < days.length - 14 ? `, contre ${prev7} les 7 jours d'avant` : ""}. Barres : chaque jour ; ligne : moyenne sur 7 jours.
+        {comparable ? `, contre ${prev7} les 7 jours d'avant` : ""}, sur {plural(observed, "jour")} observés. Barres : chaque jour ; ligne : moyenne sur 7 jours.
       </p>
       <svg viewBox={`0 0 ${W} ${HT}`} role="img" aria-label={`Nombre de news par jour sur 90 jours, ${sel.name}`} className="w-full">
         {firstIdx > 0 && (
@@ -375,6 +402,38 @@ export async function Courbe90View({ supabase, params, base }: ViewProps) {
           {max}
         </text>
       </svg>
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted">Voir les chiffres jour par jour</summary>
+        <table className="mt-2 w-full border-collapse text-xs">
+          <thead>
+            <tr className="text-left text-subtle">
+              <th scope="col" className="py-1 font-normal">
+                Jour
+              </th>
+              <th scope="col" className="py-1 text-right font-normal">
+                News
+              </th>
+              <th scope="col" className="py-1 text-right font-normal">
+                Moyenne 7 jours
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {days
+              .map((day, i) => ({ day, v: series[i], a: avg[i] }))
+              .filter((x) => x.v != null)
+              .reverse()
+              .map((x) => (
+                <tr key={x.day} className="border-t border-line">
+                  <td className="py-1 text-body">{shortDay(x.day)}</td>
+                  <td className="py-1 text-right tabular-nums text-body">{x.v}</td>
+                  <td className="py-1 text-right tabular-nums text-muted">{x.a == null ? "–" : x.a.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+        {firstIdx > 0 && <p className="m-0 mt-1 text-xs text-subtle">Les jours d&apos;avant le 27 novembre ne sont pas collectés et ne figurent pas.</p>}
+      </details>
       <Note>Jours en heure locale. Les news sont gardées 90 jours : la courbe glisse avec le temps. La période choisie plus haut ne s&apos;applique pas ici.</Note>
     </div>
   );
@@ -390,8 +449,11 @@ const weekOf = (day: string) => {
 
 // Les mots des titres dont la part grimpe depuis 8 semaines
 export async function MotsQuiMontentView({ supabase }: ViewProps) {
-  const [{ data, error }, daily] = await Promise.all([supabase.rpc("title_word_weeks", { p_weeks: 8 }), dailyCounts(supabase, 60)]);
-  if (error || !Array.isArray(data) || !daily) return <Failed />;
+  const [{ data, error }, daily] = await Promise.all([
+    fetchPaged<{ week_start: string; word: string; n: number }>((from, to) => supabase.rpc("title_word_weeks", { p_weeks: 8 }).order("week_start").order("word").range(from, to), 200000),
+    dailyCounts(supabase, 60),
+  ]);
+  if (error || !daily) return <Failed />;
   const startWeek = weekOf(START_DAY);
   const weeks: string[] = [];
   for (let i = 7; i >= 0; i--) weeks.push(weekOf(dayOf(Date.now() - i * 7 * D)));
@@ -400,7 +462,7 @@ export async function MotsQuiMontentView({ supabase }: ViewProps) {
   for (const r of daily) if (r.dimension === "total" && r.day >= START_DAY) totals.set(weekOf(r.day), (totals.get(weekOf(r.day)) ?? 0) + r.n);
   // Mots vides et noms d'acteurs écartés, comme dans les autres vues de mots
   const by = new Map<string, Map<string, number>>();
-  for (const r of data as { week_start: string; word: string; n: number }[]) {
+  for (const r of data) {
     if (r.week_start < startWeek || !wordsOf({ title_fr: r.word } as ViewRow).has(r.word)) continue;
     let m = by.get(r.word);
     if (!m) by.set(r.word, (m = new Map()));
@@ -443,7 +505,7 @@ export async function MotsQuiMontentView({ supabase }: ViewProps) {
               <span className="min-w-0 flex-1 text-body">{x.w}</span>
               <span className="text-xs tabular-nums text-subtle">
                 {plural(x.count, "news")}
-                {x.was > 0 ? ` · part ×${x.lift.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}` : ""}
+                {x.was > 0 ? ` · part ×${(x.now / x.was).toLocaleString("fr-FR", { maximumFractionDigits: 1 })}` : ""}
               </span>
             </li>
           ))}
@@ -496,9 +558,10 @@ export async function SujetsJumeauxView({ supabase }: ViewProps) {
   if (!rows) return <Failed />;
   const today = dayOf(Date.now());
   // Jours entiers seulement : aujourd'hui est partiel
-  const days = lastDays(57).filter((d) => d >= START_DAY && d < today);
   const MIN_DAYS = 14;
   const total = new Map(rows.filter((r) => r.dimension === "total").map((r) => [r.day, r.n]));
+  // Un jour sans aucune news (collecte arrêtée) ajouterait un zéro partout et fausserait la corrélation
+  const days = lastDays(57).filter((d) => d >= START_DAY && d < today && (total.get(d) ?? 0) > 0);
   const series = new Map<string, { label: string; slug: string | null; n: Map<string, number> }>();
   for (const r of rows) {
     if (r.dimension === "total") continue;
@@ -574,6 +637,13 @@ export async function HorsHabitudeView({ supabase, rows, cats, scope, base }: Vi
   const since = sinceOf(base);
   const habitFrom = Math.max(COLLECT_START, since - 56 * D);
   const habitDays = Math.max(0, Math.floor((since - habitFrom) / D));
+  if (habitDays < 1)
+    return (
+      <div className="flex flex-col gap-5">
+        <Waiting have={0} need={28} unit="jour" when={`vers le ${readyOn(29)}`} />
+        <Empty>La période choisie commence avant la collecte : il n&apos;y a pas encore d&apos;habitudes à comparer. Choisis une période plus courte.</Empty>
+      </div>
+    );
   const [{ data, error }, d] = await Promise.all([
     supabase.rpc("publisher_theme_counts", { p_from: new Date(habitFrom).toISOString(), p_to: new Date(since).toISOString() }),
     pressData(supabase, rows),
@@ -611,8 +681,11 @@ export async function HorsHabitudeView({ supabase, rows, cats, scope, base }: Vi
       <p className="m-0 text-sm text-muted">
         Les news {scope} reprises par une rédaction qui ne parle presque jamais de ce thème (moins de {Math.round(RARE * 100)} % de ses news, sur ses {plural(habitDays, "jour")} d&apos;avant la période). {plural(eligible, "rédaction")} ont assez d&apos;historique pour juger (au moins {MIN_HABIT} news).
       </p>
-      {!found.length ? (
-        <Empty>Rien ne détonne {scope}.</Empty>
+      {d.read < rows.length && <Note>Examen limité aux {d.read} news les plus importantes, sur {rows.length}.</Note>}
+      {!eligible ? (
+        <Empty>Aucune rédaction n&apos;a encore {MIN_HABIT} news d&apos;historique avant la période : impossible de dire ce qui détonne pour l&apos;instant.</Empty>
+      ) : !found.length ? (
+        <Empty>Rien ne détonne {scope}{d.read < rows.length ? ` parmi les ${d.read} news examinées` : ""}.</Empty>
       ) : (
         <ul className="m-0 flex list-none flex-col p-0">
           {found.slice(0, 30).map(({ r, odd }) => (

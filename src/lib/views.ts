@@ -303,7 +303,7 @@ export const VIEWS: ViewDef[] = [
   { slug: "age-egal", name: "Vues à âge égal", question: "Quels posts marchent vraiment, à âge égal ?", from: "4", ready: true },
   { slug: "fil-x", name: "Fil reconstitué", question: "Que dit un fil X, dans l'ordre ?", from: "4", ready: true },
   { slug: "auteurs", name: "Auteurs des papiers", question: "Qui signe les papiers de la semaine, et quoi d'autre ?", from: "4", ready: true },
-  { slug: "depots", name: "Dépôts qui montent", question: "Quels dépôts gagnent le plus d'étoiles ?", from: "4", ready: false, needs: "GitHub, retiré exprès de la collecte le 28/11" },
+  { slug: "depots", name: "Dépôts qui montent", question: "Quels dépôts gagnent le plus d'étoiles ?", from: "4", ready: false, needs: "GitHub, retiré exprès de la collecte le 28/11 (Emmanuel ne le réactive pas pour cette vue, 29/11)" },
   { slug: "ricochets", name: "Ricochets", question: "Qu'est-ce qui a déclenché quoi ?", from: "2", ready: true },
   { slug: "face-a-face", name: "Face-à-face", question: "Où divergent les choix de deux labos ?", from: "2", ready: true },
     { slug: "terrains", name: "Terrains d'effet", question: "Où cette annonce change-t-elle quelque chose ?", from: "2", ready: true },
