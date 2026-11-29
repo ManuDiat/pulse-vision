@@ -28,6 +28,26 @@ create table if not exists questions (
 alter table questions enable row level security;
 revoke all on questions from anon, authenticated;
 
+-- 20 questions suivies au plus, garanti en base (deux ajouts simultanés ne peuvent pas dépasser le plafond)
+create or replace function _questions_cap()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.archived_at is null and (tg_op = 'INSERT' or old.archived_at is not null) then
+    perform pg_advisory_xact_lock(hashtext('questions_cap'));
+    if (select count(*) from questions q where q.archived_at is null and q.id <> new.id) >= 20 then
+      raise exception '20 questions suivies au plus' using errcode = 'check_violation';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists questions_cap on questions;
+create trigger questions_cap before insert or update of archived_at on questions
+  for each row execute function _questions_cap();
+
 -- 2. News présélectionnées pour une question, en attente du tri par l'IA (judged_at vide)
 create table if not exists question_candidates (
   question_id bigint not null references questions (id) on delete cascade,
@@ -94,6 +114,8 @@ $$;
 
 -- Présélection : pour chaque question suivie, les news visibles et triées des dernières 24 h les plus proches
 -- par le sens (similarité >= p_min), p_daily au plus par question sur 24 h glissantes, les plus proches d'abord.
+-- Calcul exact sur les seules news des 24 dernières heures (environ 1 500) : aucune news récente ne peut être
+-- évincée par des voisines plus anciennes, et le coût reste de quelques millisecondes par question.
 -- Une news déjà présélectionnée pour la question n'est jamais reproposée. Renvoie le nombre de news ajoutées.
 create or replace function question_candidates_refresh(p_model text, p_min real default 0.80, p_daily int default 20)
 returns int
@@ -107,25 +129,22 @@ begin
   insert into question_candidates (question_id, cluster_id, similarity)
   select x.question_id, x.cluster_id, x.similarity
   from (
-    select q.id as question_id, nb.cluster_id, nb.similarity,
-           row_number() over (partition by q.id order by nb.similarity desc, nb.cluster_id desc) as rn,
+    select q.id as question_id, r.cluster_id, (1 - (r.embedding <=> q.embedding))::real as similarity,
+           row_number() over (partition by q.id order by r.embedding <=> q.embedding, r.cluster_id desc) as rn,
            (select count(*) from question_candidates qc
             where qc.question_id = q.id and qc.found_at > now() - interval '24 hours') as taken
     from questions q
-    cross join lateral (
-      -- 200 plus proches sur 30 jours par l'index, puis filtrées sur les 24 dernières heures
-      select e.cluster_id, (1 - (e.embedding <=> q.embedding))::real as similarity
+    cross join (
+      select e.cluster_id, e.embedding
       from cluster_embeddings e
+      join clusters c on c.id = e.cluster_id
       where e.model = p_model
-      order by e.embedding <=> q.embedding
-      limit 200
-    ) nb
-    join clusters c on c.id = nb.cluster_id
+        and coalesce(c.first_at, c.first_seen_at) > now() - interval '24 hours'
+        and c.scored_at is not null and c.ai_hidden is null and c.verdict is distinct from -1 and c.source_count > 0
+    ) r
     where q.archived_at is null and q.embedding is not null and q.embedding_model = p_model
-      and nb.similarity >= p_min
-      and coalesce(c.first_at, c.first_seen_at) > greatest(now() - interval '24 hours', q.created_at - interval '24 hours')
-      and c.scored_at is not null and c.ai_hidden is null and c.verdict is distinct from -1 and c.source_count > 0
-      and not exists (select 1 from question_candidates qc where qc.question_id = q.id and qc.cluster_id = nb.cluster_id)
+      and (1 - (r.embedding <=> q.embedding)) >= p_min
+      and not exists (select 1 from question_candidates qc where qc.question_id = q.id and qc.cluster_id = r.cluster_id)
   ) x
   where x.rn <= greatest(p_daily - x.taken, 0)
   on conflict do nothing;
@@ -136,6 +155,8 @@ $$;
 
 -- Étape de notation « questions » (clé publique + jeton de notation) : les questions qui ont des news à trier,
 -- avec leur état et leurs trois derniers apports, et les news (titre et résumé en français, date, sources).
+-- version = empreinte du texte de la question : un tri préparé avant une correction de la question est refusé.
+-- 30 news au plus par question (les plus proches d'abord) : le reste attend le passage suivant.
 create or replace function public.questions_pending(p_token text)
 returns jsonb
 language plpgsql
@@ -146,15 +167,17 @@ begin
   perform public._check_scorer(p_token);
   return coalesce((
     select jsonb_agg(jsonb_build_object(
-             'id', q.id, 'question', q.text, 'status', q.status, 'summary', q.summary, 'open', q.open_points,
+             'id', q.id, 'version', md5(btrim(q.text)), 'question', q.text, 'status', q.status, 'summary', q.summary, 'open', q.open_points,
              'recent', (select coalesce(jsonb_agg(jsonb_build_object('date', to_char(h.created_at, 'YYYY-MM-DD'), 'apport', h.contribution) order by h.created_at desc), '[]'::jsonb)
                         from (select * from public.question_hits h where h.question_id = q.id order by h.created_at desc limit 3) h),
              'news', (select jsonb_agg(jsonb_build_object(
                                 'id', c.id, 'title', coalesce(c.title_fr, c.title), 'summary', left(c.summary_fr, 400),
                                 'date', to_char(coalesce(c.first_at, c.first_seen_at), 'YYYY-MM-DD'), 'sources', c.source_count)
                               order by qc.similarity desc)
-                      from public.question_candidates qc join public.clusters c on c.id = qc.cluster_id
-                      where qc.question_id = q.id and qc.judged_at is null)
+                      from (select * from public.question_candidates qc
+                            where qc.question_id = q.id and qc.judged_at is null
+                            order by qc.similarity desc limit 30) qc
+                      join public.clusters c on c.id = qc.cluster_id)
            ) order by q.id)
     from public.questions q
     where q.archived_at is null
@@ -165,10 +188,12 @@ $$;
 revoke execute on function public.questions_pending(text) from public, authenticated;
 grant execute on function public.questions_pending(text) to anon;
 
--- Enregistre le tri : [{ "id": question, "judged": [news triées], "hits": [{ "id", "apport" }],
+-- Enregistre le tri : [{ "id": question, "version", "judged": [news triées], "hits": [{ "id", "apport" }],
 --   "status": "ouverte|partielle|repondue" | null, "summary": "…" | null, "open": "…" | null }]
 -- judged liste toutes les news lues (retenues ou non) ; seules les news en attente pour cette question comptent.
--- status, summary et open ne changent que si au moins une news est retenue (sinon null, l'état reste).
+-- status, summary et open ne changent que si au moins une news est retenue (sinon null, l'état reste) ; avec une news
+-- retenue, status et summary sont obligatoires. Une question rangée ou corrigée depuis la préparation est ignorée
+-- (stale), sans rien écrire : ses news repasseront.
 create or replace function public.questions_apply(p_token text, p_items jsonb)
 returns jsonb
 language plpgsql
@@ -184,6 +209,8 @@ declare
   v_new int;
   v_n int;
   v_status text;
+  v_stale int := 0;
+  v_ok boolean;
 begin
   perform public._check_scorer(p_token);
   if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) > 50 then
@@ -201,6 +228,22 @@ begin
     if v_status is not null and v_status not in ('ouverte', 'partielle', 'repondue') then
       raise exception 'question % : status ouverte, partielle ou repondue attendu', v_q;
     end if;
+    if jsonb_array_length(v_item -> 'hits') > 0 and (
+         v_status is null
+         or length(btrim(coalesce(v_item ->> 'summary', ''))) not between 1 and 400
+         or (jsonb_typeof(v_item -> 'open') not in ('string', 'null'))
+         or length(coalesce(v_item ->> 'open', '')) > 300) then
+      raise exception 'question % : avec une news retenue, status, summary (1 à 400 caractères) et open (300 au plus, ou null) attendus', v_q;
+    end if;
+    -- Question verrouillée, encore suivie et non corrigée depuis la préparation ; sinon rien n'est écrit
+    select true into v_ok from public.questions q
+    where q.id = v_q and q.archived_at is null and md5(btrim(q.text)) = (v_item ->> 'version')
+    for update;
+    if v_ok is null then
+      v_stale := v_stale + 1;
+      continue;
+    end if;
+    v_ok := null;
     v_new := 0;
     for v_hit in select * from jsonb_array_elements(v_item -> 'hits') loop
       if coalesce(jsonb_typeof(v_hit -> 'id'), '') <> 'number' or length(btrim(coalesce(v_hit ->> 'apport', ''))) not between 10 and 300 then
@@ -222,19 +265,41 @@ begin
     v_judged := v_judged + v_n;
     if v_new > 0 then
       update public.questions q
-      set status = coalesce(v_status, q.status),
-          summary = coalesce(left(nullif(btrim(v_item ->> 'summary'), ''), 400), q.summary),
-          open_points = case when v_item ? 'open' then left(nullif(btrim(v_item ->> 'open'), ''), 300) else q.open_points end,
+      set status = v_status,
+          summary = btrim(v_item ->> 'summary'),
+          open_points = nullif(btrim(v_item ->> 'open'), ''),
           progress_at = now()
-      where q.id = v_q and q.archived_at is null;
+      where q.id = v_q;
     end if;
     v_hits := v_hits + v_new;
   end loop;
-  return jsonb_build_object('judged', v_judged, 'hits', v_hits);
+  return jsonb_build_object('judged', v_judged, 'hits', v_hits, 'stale', v_stale);
 end;
 $$;
 revoke execute on function public.questions_apply(text, jsonb) from public, authenticated;
 grant execute on function public.questions_apply(text, jsonb) to anon;
+
+-- Pour le site : les questions (suivies, ou rangées), avec par question le nombre d'apports, de news en attente
+-- de tri, et ses p_hits derniers apports
+create or replace function questions_overview(p_archived boolean default false, p_hits int default 10)
+returns table (id bigint, text text, created_at timestamptz, archived_at timestamptz, status text, summary text,
+               open_points text, progress_at timestamptz, hit_count int, waiting int, hits jsonb)
+language sql
+stable
+set search_path = public
+as $$
+  select q.id, q.text, q.created_at, q.archived_at, q.status, q.summary, q.open_points, q.progress_at,
+         (select count(*)::int from question_hits h where h.question_id = q.id),
+         (select count(*)::int from question_candidates c where c.question_id = q.id and c.judged_at is null),
+         case when p_hits > 0 then coalesce((
+           select jsonb_agg(jsonb_build_object('cluster_id', h.cluster_id, 'contribution', h.contribution, 'created_at', h.created_at) order by h.created_at desc)
+           from (select * from question_hits h where h.question_id = q.id order by h.created_at desc limit least(p_hits, 50)) h
+         ), '[]'::jsonb) else '[]'::jsonb end
+  from questions q
+  where (q.archived_at is not null) = p_archived
+  order by case when p_archived then q.archived_at end desc nulls last, q.progress_at desc nulls last, q.id desc
+  limit 200
+$$;
 
 -- Réservées à la clé secrète
 revoke all on function questions_to_embed(text) from public, anon, authenticated;
@@ -243,4 +308,7 @@ revoke all on function question_candidates_refresh(text, real, int) from public,
 grant execute on function questions_to_embed(text) to service_role;
 grant execute on function question_embedding_save(text, jsonb) to service_role;
 grant execute on function question_candidates_refresh(text, real, int) to service_role;
+revoke all on function questions_overview(boolean, int) from public, anon, authenticated;
+grant execute on function questions_overview(boolean, int) to service_role;
+revoke all on function _questions_cap() from public, anon, authenticated;
 grant all on questions, question_candidates, question_hits to service_role;

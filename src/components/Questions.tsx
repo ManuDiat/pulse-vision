@@ -7,6 +7,8 @@ import { STATUS_LABEL, progressLabel, type Question } from "@/lib/questions";
  * ce qui reste ouvert, et l'historique des news qui ont fait avancer la question.
  */
 
+/** La loupe cherche sur 7 jours de publication ; un apport peut arriver jusqu'à un jour après la news : lien sur 6 jours */
+const LINK_DAYS = 6;
 const day = (ms: number) => new Date(ms).toLocaleDateString("fr-FR", { timeZone: "Asia/Dubai", day: "numeric", month: "short" });
 
 function StatusChip({ q }: { q: Question }) {
@@ -20,6 +22,7 @@ function StatusChip({ q }: { q: Question }) {
 }
 
 export function QuestionCard({ q, compact = false, children }: { q: Question; compact?: boolean; children?: React.ReactNode }) {
+  const linkSince = Date.now() - LINK_DAYS * 86400_000;
   return (
     <article className="flex flex-col gap-2 rounded-xl border border-line bg-card px-5 py-4">
       <h3 className={`m-0 font-serif ${compact ? "text-base/6" : "text-lg/7"} font-semibold text-fg`}>{q.text}</h3>
@@ -30,7 +33,7 @@ export function QuestionCard({ q, compact = false, children }: { q: Question; co
       </p>
       {q.summary ? (
         <p className="m-0 text-sm text-body">
-          <span className="text-subtle">Dernier élément : </span>
+          <span className="text-subtle">Où en est la réponse : </span>
           {q.summary}
         </p>
       ) : (
@@ -56,11 +59,12 @@ export function QuestionCard({ q, compact = false, children }: { q: Question; co
                 <span className="w-14 shrink-0 text-xs text-subtle tabular-nums">{day(h.at)}</span>
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="text-body">{h.contribution}</span>
-                  {h.title && (
+                  {h.title && h.at >= linkSince && (
                     <Link href={viewHref({ periode: "7j" }, "loupe", { news: h.clusterId })} className="text-xs text-accent hover:underline">
                       {h.title}
                     </Link>
                   )}
+                  {h.title && h.at < linkSince && <span className="text-xs text-subtle">{h.title}</span>}
                 </span>
               </li>
             ))}

@@ -1,5 +1,5 @@
 import { db } from "@/lib/supabase";
-import { MAX_ACTIVE, loadQuestions } from "@/lib/questions";
+import { LIST_CAP, MAX_ACTIVE, loadQuestions } from "@/lib/questions";
 import { QuestionCard } from "@/components/Questions";
 import { IconError } from "@/components/Icons";
 import { addQuestion, archiveQuestion, deleteQuestion, restoreQuestion } from "./actions";
@@ -100,6 +100,7 @@ export default async function QuestionsPage({ searchParams }: { searchParams: Pr
               </li>
             ))}
           </ul>
+          {archived.questions.length >= LIST_CAP && <p className="m-0 pt-2 text-xs text-subtle">Les {LIST_CAP} plus récentes sont montrées.</p>}
         </details>
       )}
     </div>

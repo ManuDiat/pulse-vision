@@ -39,7 +39,12 @@ type Row = {
   summary: string | null;
   open_points: string | null;
   progress_at: string | null;
+  hit_count: number;
+  waiting: number;
+  hits: { cluster_id: number; contribution: string; created_at: string }[] | null;
 };
+/** La base renvoie au plus LIST_CAP questions par liste */
+export const LIST_CAP = 200;
 
 /** « a avancé il y a 3 h », « rien de neuf depuis 2 jours », « en attente du premier tri » */
 export function progressLabel(q: Pick<Question, "progressAt" | "createdAt" | "waiting">, now = Date.now()): string {
@@ -54,32 +59,16 @@ export function progressLabel(q: Pick<Question, "progressAt" | "createdAt" | "wa
 
 /**
  * Questions (suivies, ou rangées si `archived`), avec les derniers apports (titres passés par describe : jamais de
- * texte étranger non traduit) et le nombre de news en attente de tri.
+ * texte étranger non traduit) et le nombre de news en attente de tri. Comptes et apports calculés par question
+ * dans la base (questions_overview), sans plafond global qui fausserait les chiffres.
  */
 export async function loadQuestions(supabase: SupabaseClient, opts: { archived?: boolean; withHits?: boolean } = {}): Promise<{ questions: Question[]; error: string | null }> {
-  let q = supabase.from("questions").select("id, text, created_at, archived_at, status, summary, open_points, progress_at");
-  q = opts.archived ? q.not("archived_at", "is", null).order("archived_at", { ascending: false }) : q.is("archived_at", null).order("progress_at", { ascending: false, nullsFirst: false }).order("id", { ascending: false });
-  const { data, error } = await q.limit(100);
+  const withHits = opts.withHits !== false;
+  const { data, error } = await supabase.rpc("questions_overview", { p_archived: !!opts.archived, p_hits: withHits ? HISTORY : 0 });
   if (error) return { questions: [], error: error.message };
   const rows = (data ?? []) as Row[];
   if (!rows.length) return { questions: [], error: null };
-  const ids = rows.map((r) => r.id);
-  const [hitsRes, waitRes] = await Promise.all([
-    supabase.from("question_hits").select("question_id, cluster_id, contribution, created_at").in("question_id", ids).order("created_at", { ascending: false }).limit(2000),
-    supabase.from("question_candidates").select("question_id").in("question_id", ids).is("judged_at", null).limit(5000),
-  ]);
-  if (hitsRes.error) return { questions: [], error: hitsRes.error.message };
-  if (waitRes.error) return { questions: [], error: waitRes.error.message };
-  const hitsBy = new Map<number, { cluster_id: number; contribution: string; created_at: string }[]>();
-  for (const h of (hitsRes.data ?? []) as { question_id: number; cluster_id: number; contribution: string; created_at: string }[]) {
-    const list = hitsBy.get(h.question_id) ?? [];
-    list.push(h);
-    hitsBy.set(h.question_id, list);
-  }
-  const waiting = new Map<number, number>();
-  for (const w of (waitRes.data ?? []) as { question_id: number }[]) waiting.set(w.question_id, (waiting.get(w.question_id) ?? 0) + 1);
-  // Titres des news des derniers apports
-  const shownIds = opts.withHits === false ? [] : [...new Set([...hitsBy.values()].flatMap((l) => l.slice(0, HISTORY).map((h) => h.cluster_id)))];
+  const shownIds = withHits ? [...new Set(rows.flatMap((r) => (r.hits ?? []).map((h) => h.cluster_id)))] : [];
   const { byId } = shownIds.length ? await loadFull(supabase, shownIds) : { byId: new Map() };
   const titleOf = (id: number): string | null => {
     const c = byId.get(id);
@@ -88,22 +77,19 @@ export async function loadQuestions(supabase: SupabaseClient, opts: { archived?:
     return d.awaitingTranslation ? null : d.title;
   };
   return {
-    questions: rows.map((r) => {
-      const list = hitsBy.get(r.id) ?? [];
-      return {
-        id: r.id,
-        text: r.text,
-        createdAt: Date.parse(r.created_at),
-        archivedAt: r.archived_at ? Date.parse(r.archived_at) : null,
-        status: r.status,
-        summary: r.summary,
-        open: r.open_points,
-        progressAt: r.progress_at ? Date.parse(r.progress_at) : null,
-        waiting: waiting.get(r.id) ?? 0,
-        hitCount: list.length,
-        hits: opts.withHits === false ? [] : list.slice(0, HISTORY).map((h) => ({ clusterId: h.cluster_id, title: titleOf(h.cluster_id), contribution: h.contribution, at: Date.parse(h.created_at) })),
-      };
-    }),
+    questions: rows.map((r) => ({
+      id: Number(r.id),
+      text: r.text,
+      createdAt: Date.parse(r.created_at),
+      archivedAt: r.archived_at ? Date.parse(r.archived_at) : null,
+      status: r.status,
+      summary: r.summary,
+      open: r.open_points,
+      progressAt: r.progress_at ? Date.parse(r.progress_at) : null,
+      waiting: r.waiting ?? 0,
+      hitCount: r.hit_count ?? 0,
+      hits: (r.hits ?? []).map((h) => ({ clusterId: Number(h.cluster_id), title: titleOf(Number(h.cluster_id)), contribution: h.contribution, at: Date.parse(h.created_at) })),
+    })),
     error: null,
   };
 }
