@@ -44,6 +44,9 @@ import { ArdoiseView, ArgentVerseView, BancView, CanauxView, CompatibilitesView,
 import { AnneauxView, DemiVieView, DureesView, HeuresView, HorlogeView, IntervallesView, NuitView, SilenceView } from "@/components/ViewsTime";
 // Groupe C, paquet 2 : passe par dossier
 import { AnnuleesView, ApportView, BarreView, ConditionsView, DiffereesView, EnVigueurView, PapierUsageView, PrecedentsView, PromessesEchuesView, QuestionsView, RicochetsView, SuitesView } from "@/components/ViewsDossiers";
+// Groupe C, paquet 1b
+import { AgendaView, DatesDeplaceesView, DepartsView, MaturationView, ProcesView, StatutView } from "@/components/ViewsStatut";
+import { BoussoleView, CertitudeView, HumeurView, LangueDocumentView, TonaliteView } from "@/components/ViewsStatut2";
 
 export const dynamic = "force-dynamic";
 
@@ -305,6 +308,18 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   compatibilites: CompatibilitesView,
   recus: RecusView,
   ardoise: ArdoiseView,
+  // Groupe C, paquet 1b
+  agenda: AgendaView,
+  statut: StatutView,
+  departs: DepartsView,
+  boussole: BoussoleView,
+  proces: ProcesView,
+  "dates-deplacees": DatesDeplaceesView,
+  maturation: MaturationView,
+  humeur: HumeurView,
+  tonalite: TonaliteView,
+  "langue-document": LangueDocumentView,
+  certitude: CertitudeView,
 };
 const DEFAULT_PERIOD: ViewPeriod = "24h";
 const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", "3": "Galerie 3", "4": "Galerie 4", C: "Idée de Claude" };

@@ -52,6 +52,8 @@ const FAMILY_OF: Record<string, Family> = {
   diptyque: "controle", echos: "controle", bruit: "controle", entonnoir: "controle", "angles-morts": "controle", habitude: "controle",
   // Groupe C, paquet 2 : passe par dossier (dossier_analysis)
   questions: "liens", apport: "liens", "promesses-echues": "temps", precedents: "temps", conditions: "temps", annulees: "liens", "papier-usage": "liens", differees: "temps", "en-vigueur": "liens", suites: "liens", barre: "liens",
+  // Groupe C, paquet 1b
+  statut: "lire", departs: "temps", boussole: "toi", proces: "liens", "dates-deplacees": "temps", maturation: "temps", humeur: "temps", tonalite: "sources", "langue-document": "sources", certitude: "controle",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
 
@@ -308,10 +310,8 @@ export const VIEWS: ViewDef[] = [
   { slug: "acteurs", name: "Carnet d'acteurs", question: "Qui agit sur plusieurs fronts ?", from: "2", ready: false, needs: "les acteurs de chaque news" },
   { slug: "angles-morts", name: "Angles morts", question: "Que manquerais-je en suivant une seule source ?", from: "2", ready: true },
   { slug: "banc", name: "Banc d'essai", question: "Quelles annonces de modèles sont comparables ?", from: "2", ready: true },
-  { slug: "agenda", name: "Agenda des suites", question: "Quand revenir sur cette affaire ?", from: "2", ready: false, needs: "les échéances annoncées" },
   { slug: "chemins", name: "Chemins de lecture", question: "Où poursuivre ma lecture ?", from: "2", ready: true },
   { slug: "questions", name: "Questions ouvertes", question: "Quelle question reste en suspens dans chaque affaire ?", from: "C", ready: true },
-  { slug: "statut", name: "Confirmé, rapporté, rumeur", question: "Qu'est-ce qui est sûr, et qu'est-ce qui ne l'est pas encore ?", from: "C", ready: false, needs: "le degré de confirmation" },
   // Groupe C, paquet 2 (29/11) : passe par dossier, lue dans dossier_analysis (remplie à la notation depuis le 29/11)
   { slug: "apport", name: "Apport propre", question: "Qu'apporte de neuf chaque news d'une affaire ?", from: "C", ready: true },
   { slug: "promesses-echues", name: "Promesses échues", question: "Qu'est-ce qui était promis pour une date déjà passée ?", from: "C", ready: true },
@@ -332,6 +332,18 @@ export const VIEWS: ViewDef[] = [
   { slug: "compatibilites", name: "Compatibilités croisées", question: "Où peut-on utiliser chaque produit, et quels canaux vont ensemble ?", from: "C", ready: true },
   { slug: "recus", name: "Reçus de lancement", question: "Que contient chaque lancement : canaux, prix, scores, ce qu'il remplace ?", from: "C", ready: true },
   { slug: "ardoise", name: "Ardoise tarifaire", question: "Combien coûtent les produits annoncés ?", from: "C", ready: true },
+  // Groupe C, paquet 1b (29/11) : dates, statut et ton, lus dans clusters.ai_extra (notation depuis le 29/11)
+  { slug: "agenda", name: "Agenda des suites", question: "Quand revenir sur cette affaire ?", from: "2", ready: true },
+  { slug: "statut", name: "Confirmé, rapporté, rumeur", question: "Qu'est-ce qui est sûr, et qu'est-ce qui ne l'est pas encore ?", from: "C", ready: true },
+  { slug: "departs", name: "Tableau des départs", question: "Quelles échéances tombent dans les prochains jours ?", from: "C", ready: true },
+  { slug: "boussole", name: "Boussole personnelle", question: "Mes goûts penchent-ils vers l'ouvert ou le fermé, la prudence ou l'accélération ?", from: "C", ready: true },
+  { slug: "proces", name: "Procès en cours", question: "Où en sont les affaires judiciaires, et quand est la prochaine audience ?", from: "C", ready: true },
+  { slug: "dates-deplacees", name: "Dates déplacées", question: "Quelle échéance a été repoussée ou avancée en cours de route ?", from: "C", ready: true },
+  { slug: "maturation", name: "Maturation des usages", question: "Quelles rumeurs ont fini par être confirmées, lesquelles attendent encore ?", from: "C", ready: true },
+  { slug: "humeur", name: "Humeur de la semaine", question: "La presse a-t-elle été plutôt critique ou enthousiaste ?", from: "C", ready: true },
+  { slug: "tonalite", name: "Tonalité par source", question: "Quelles rédactions sont les plus sévères, lesquelles les plus enthousiastes ?", from: "C", ready: true },
+  { slug: "langue-document", name: "Langue du document", question: "Dans quelle langue chaque info est-elle née ?", from: "C", ready: true },
+  { slug: "certitude", name: "Certitude du tri", question: "Sur quelles news l'IA a-t-elle hésité en les notant ?", from: "C", ready: true },
 ];
 
 export const viewBySlug = new Map(VIEWS.map((v) => [v.slug, v]));
