@@ -7,6 +7,7 @@ import { VIEW_PERIODS, loadViewData, viewHref, type ViewPeriod } from "@/lib/vie
 import { getTopics } from "@/lib/topics";
 import { NOT_TOPIC_FILTERABLE, TOPIC_PERIOD } from "@/lib/topicviews";
 import { CountOpen } from "./CountOpen";
+import { CardPeek } from "./CardPeek";
 import {
   BruitView,
   CarteView,
@@ -421,6 +422,7 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
         <h1 className="m-0 font-serif text-4xl/10 font-bold">{view.name}</h1>
         <p className="m-0 text-base text-muted">{view.question}</p>
         <CountOpen slug={view.slug} />
+        <CardPeek />
         <nav aria-label="Période" className="flex flex-wrap gap-1.5">
           {(Object.keys(VIEW_PERIODS) as ViewPeriod[]).map((k) => (
             <Link key={k} href={href({ periode: k === DEFAULT_PERIOD ? undefined : k })} aria-current={period === k ? "page" : undefined} className={chip(period === k)}>
