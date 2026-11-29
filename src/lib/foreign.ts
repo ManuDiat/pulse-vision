@@ -7,18 +7,21 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { chunks } from "@/lib/tiers";
 
 /** Écritures non latines (cyrillique, hébreu, arabe, thaï, kana, idéogrammes, hangûl) */
-export const NON_LATIN = /[Ѐ-ӿ֐-ۿ฀-๿぀-ヿ㐀-鿿가-힯豈-﫿ｦ-ﾟ]/;
+export const NON_LATIN = /[\u0370-\u03FF\u0400-\u04FF\u0590-\u06FF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF66-\uFF9F]/;
 
 /** Texte étranger dont la news n'est pas encore traduite (rare : les vues ne lisent que des news notées) */
 export const PENDING = "Texte en langue étrangère, traduit au prochain tri";
 
+/** Langue étrangère portée par l'une des sources d'un article (toutes ses mentions sont regardées) */
+export const langOfMentions = (ms: { sources: { lang?: string | null } | null }[] | null | undefined) => (ms ?? []).find((m) => m.sources?.lang)?.sources?.lang ?? null;
+
 export type English = { lang: string | null; title_en: string | null };
 
-const NON_LATIN_ALL = new RegExp(NON_LATIN.source, "g");
 /** Écrit surtout dans une écriture non latine (au moins 30 % des lettres) : un nom chinois cité dans un texte anglais ne compte pas */
 export const mostlyNonLatin = (text: string) => {
-  const letters = text.match(/\p{L}/gu)?.length ?? 0;
-  return letters > 0 && (text.match(NON_LATIN_ALL)?.length ?? 0) / letters >= 0.3;
+  // Lettres seulement, des deux côtés du rapport : les chiffres d'une écriture non latine ne comptent pas
+  const letters = text.match(/\p{L}/gu) ?? [];
+  return letters.length > 0 && letters.filter((l) => NON_LATIN.test(l)).length / letters.length >= 0.3;
 };
 
 /** Texte venu d'une source étrangère (sources.lang renseignée) ou écrit surtout dans une écriture non latine */
@@ -29,7 +32,8 @@ export const isForeign = (text: string | null | undefined, srcLang?: string | nu
  * sinon le titre anglais de sa news avec la langue d'origine (pour le drapeau), sinon null (à masquer).
  */
 export function shownTitle(text: string | null | undefined, srcLang: string | null | undefined, en: English | null | undefined): { text: string; lang: string | null } | null {
-  if (!isForeign(text, srcLang)) return text ? { text, lang: null } : null;
+  if (!text) return null;
+  if (!isForeign(text, srcLang)) return { text, lang: null };
   if (en?.title_en) return { text: en.title_en, lang: srcLang ?? en.lang ?? "xx" };
   return null;
 }

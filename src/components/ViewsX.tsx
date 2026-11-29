@@ -11,7 +11,7 @@ import { TierTitle } from "@/components/Magnitude";
 import { at, dur, t, title } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
-import { PENDING, isForeign, loadEnglish, shownTitle } from "@/lib/foreign";
+import { PENDING, isForeign, langOfMentions, loadEnglish, shownTitle } from "@/lib/foreign";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
 import { VIEW_PERIODS, viewHref, type ViewBase, type ViewPeriod, type ViewRow } from "@/lib/viewdata";
 
@@ -135,7 +135,8 @@ async function xData(supabase: ViewProps["supabase"], rows: ViewRow[]): Promise<
     else out.posts.set(it.cluster, [it]);
   }
   // Texte étranger (compte ou rédaction en langue étrangère) : le titre anglais de la news, jamais l'original
-  const english = await loadEnglish(supabase, mixed.map((r) => r.id));
+  const items = [...out.press.values(), ...out.posts.values()].flat();
+  const english = await loadEnglish(supabase, items.filter((it) => isForeign(it.title, out.sources.get(it.sourceId)?.lang)).map((it) => it.cluster));
   for (const l of [...out.press.values(), ...out.posts.values()]) {
     for (const it of l) {
       const shown = shownTitle(it.title, out.sources.get(it.sourceId)?.lang, english.get(it.cluster));
@@ -392,7 +393,10 @@ export async function VoixOfficiellesView({ supabase, scope, base }: ViewProps) 
     return c == null || !hidden.has(c);
   });
   // Post d'un compte étranger : le titre anglais de sa news, jamais le texte d'origine
-  const english = await loadEnglish(supabase, cids);
+  const english = await loadEnglish(
+    supabase,
+    posts.filter((p) => p.article_id != null && isForeign(arts.get(p.article_id)?.title ?? null, byId.get(p.source_id)?.lang)).map((p) => arts.get(p.article_id!)?.cluster_id),
+  );
   const textOf = (p: (typeof posts)[number]) => {
     const a = p.article_id != null ? arts.get(p.article_id) : undefined;
     const raw = postText(a?.title ?? null);
@@ -494,7 +498,7 @@ export async function DoublonsView({ supabase, rows, scope, base }: ViewProps) {
     for (const a of data) {
       const s = (a.mentions ?? []).map((m) => m.sources).find((x) => x?.kind === "rss");
       // Titres en langue étrangère laissés de côté : jamais affichés dans leur langue d'origine
-      if (!s || s.kind !== "rss" || !a.title || isForeign(a.title, s.lang)) continue;
+      if (!s || s.kind !== "rss" || !a.title || isForeign(a.title, langOfMentions(a.mentions))) continue;
       const l = arts.get(a.cluster_id) ?? [];
       l.push({ title: a.title, who: a.origin_name?.trim() || s.name, url: a.url });
       arts.set(a.cluster_id, l);

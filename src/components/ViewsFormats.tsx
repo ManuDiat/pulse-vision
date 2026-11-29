@@ -10,7 +10,7 @@ import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
 import { at, dayOf, t, title } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
-import { shownTitle } from "@/lib/foreign";
+import { langOfMentions, shownTitle } from "@/lib/foreign";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
 import { viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
 
@@ -86,7 +86,7 @@ export async function VoletsView({ supabase, rows, scope, params, base }: ViewPr
   if (e1 || e2) return <Failed />;
   // Article étranger : le titre anglais de la news avec son drapeau, jamais le texte d'origine ; masqué sans traduction
   const en = c ? { lang: (c as { lang: string | null }).lang, title_en: (c as { title_en: string | null }).title_en } : null;
-  const titled = new Map(arts.map((a) => [a.id, shownTitle(a.title, (a.mentions ?? []).find((m) => m.sources?.lang)?.sources?.lang, en)]));
+  const titled = new Map(arts.map((a) => [a.id, a.title ? shownTitle(a.title, langOfMentions(a.mentions), en) : { text: "Sans titre", lang: null }]));
   const kindOf = (a: (typeof arts)[number]) => ((a.mentions ?? []).some((m) => m.sources?.kind === "x") ? "x" : "autre");
   const press = arts.filter((a) => titled.get(a.id) && kindOf(a) !== "x").sort((a, b) => Date.parse(a.published_at ?? a.first_seen_at) - Date.parse(b.published_at ?? b.first_seen_at) || a.id - b.id);
   const posts = arts.filter((a) => titled.get(a.id) && kindOf(a) === "x").sort((a, b) => Date.parse(a.first_seen_at) - Date.parse(b.first_seen_at) || a.id - b.id);

@@ -14,7 +14,7 @@ import { TierTitle } from "@/components/Magnitude";
 import { at, dur, title } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
-import { PENDING, isForeign, loadEnglish, loadEnglishOfArticles, shownTitle, type English } from "@/lib/foreign";
+import { PENDING, isForeign, loadEnglish, mostlyNonLatin, loadEnglishOfArticles, shownTitle, type English } from "@/lib/foreign";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
 import { VIEW_PERIODS, viewHref, type ViewBase, type ViewPeriod, type ViewRow } from "@/lib/viewdata";
 
@@ -199,11 +199,18 @@ async function pressData(supabase: ViewProps["supabase"], rows: ViewRow[], withP
     else out.posts.set(it.cluster, [it]);
   }
   for (const l of [...out.press.values(), ...out.posts.values()]) l.sort((a, b) => a.at - b.at);
-  out.english = await loadEnglish(supabase, top.map((r) => r.id));
+  // Titres anglais des seules news qui ont un article ou un post étranger
+  const foreignItems = [...[...out.press.values()].flat().filter((p) => isForeign(p.title, p.lang)), ...[...out.posts.values()].flat().filter((p) => isForeign(p.text, p.lang))];
+  out.english = await loadEnglish(supabase, foreignItems.map((p) => p.cluster));
   return { ...out, error: false };
 }
 /** Titre d'article ou texte de post à afficher : jamais dans sa langue d'origine (titre anglais de la news, sinon en attente) */
-const shownOf = (d: Press, text: string | null, lang: string | null, cluster: number) => shownTitle(text, lang, d.english.get(cluster)) ?? (text ? { text: PENDING, lang: null } : null);
+const shownOf = (d: Press, text: string | null, lang: string | null, cluster: number, max = Infinity) => {
+  if (!text) return null;
+  // La langue se juge sur le texte entier ; seul un texte affiché tel quel est coupé
+  const s = shownTitle(text, lang, d.english.get(cluster)) ?? { text: PENDING, lang: null };
+  return s.lang || s.text === PENDING ? s : { ...s, text: s.text.slice(0, max) };
+};
 const ReadNote = ({ d, rows }: { d: Press; rows: ViewRow[] }) => (d.read < rows.length ? <Note>Calcul sur les {d.read} news les plus importantes, sur {rows.length}.</Note> : null);
 
 /** Une rédaction par news (son premier article) */
@@ -535,7 +542,7 @@ export async function PostFoiView({ supabase, rows, scope, base }: ViewProps) {
                   {main.views != null ? ` · ${fmtViews(main.views)} vues` : ""}
                 </p>
                 <p className="m-0 mt-1 whitespace-pre-line text-sm text-body">
-                  <TitleText t={shownOf(d, main.text?.slice(0, 600) || null, main.lang, main.cluster)} empty="(texte pas encore relevé)" />
+                  <TitleText t={shownOf(d, main.text, main.lang, main.cluster, 600)} empty="(texte pas encore relevé)" />
                 </p>
                 {main.url && (
                   <a href={main.url} target="_blank" rel="noopener noreferrer" className="text-xs text-accent underline decoration-accent/40 underline-offset-4">
@@ -1040,7 +1047,8 @@ export async function PassagesView({ supabase, rows, scope, params, base }: View
     .sort((a, b) => byImportance(a.r, b.r));
   if (!found.length) return <Empty>Aucun passage d&apos;article repris mot pour mot sur X {scope}. {SINCE_NOTE}</Empty>;
   const focus = found.find((f) => String(f.r.id) === params.news) ?? found[0];
-  const paras = [...new Set(focus.hits.map((h) => h.para))].sort((a, b) => a - b);
+  // Un paragraphe écrit surtout dans une écriture non latine (citation étrangère) n'est pas affiché
+  const paras = [...new Set(focus.hits.map((h) => h.para))].filter((pi) => !mostlyNonLatin(focus.paragraphs[pi])).sort((a, b) => a - b);
   return (
     <div className="flex flex-col gap-5">
       <nav aria-label="News" className="flex flex-wrap gap-1.5">
@@ -1119,7 +1127,8 @@ export async function AgeEgalView({ supabase, params, base, scope }: ViewProps) 
     if (e) return <Failed />;
     for (const p of (ps ?? []) as { tweet_id: string; source_id: number; text: string | null; posted_at: string; article_id: number | null }[]) posts.set(p.tweet_id, p);
   }
-  const { data: srcs } = await supabase.from("sources").select("id, name, url, lang").eq("kind", "x");
+  const { data: srcs, error: eSrc } = await supabase.from("sources").select("id, name, url, lang").eq("kind", "x");
+  if (eSrc) return <Failed />;
   const names = new Map(((srcs ?? []) as { id: number; name: string; url: string; lang: string | null }[]).map((s) => [s.id, s]));
   // Post d'un compte étranger : le titre anglais de sa news, jamais le texte d'origine
   const foreignPosts = [...posts.values()].filter((p) => isForeign(p.text, names.get(p.source_id)?.lang));
@@ -1213,12 +1222,14 @@ export async function FilXView({ supabase, scope, base }: ViewProps) {
     if (e) return <Failed />;
     for (const r of (data ?? []) as { tweet_id: string; source_id: number; posted_at: string; text: string | null; views: number | null }[]) roots.set(r.tweet_id, r);
   }
-  const { data: srcs } = await supabase.from("sources").select("id, name, url, lang").eq("kind", "x");
+  const { data: srcs, error: eSrc } = await supabase.from("sources").select("id, name, url, lang").eq("kind", "x");
+  if (eSrc) return <Failed />;
   const names = new Map(((srcs ?? []) as { id: number; name: string; url: string; lang: string | null }[]).map((s) => [s.id, s]));
   // Fils d'un compte en langue étrangère laissés de côté : leurs posts ne s'affichent jamais dans la langue d'origine
+  // Chaque post est testé avec son propre compte, racine comprise ; un seul post étranger écarte le fil
   for (const [id, ps] of convs) {
-    const lead = roots.get(id) ?? ps[0];
-    if (isForeign(ps.map((p) => p.text ?? "").join(" ") + (roots.get(id)?.text ?? ""), names.get(lead.source_id)?.lang)) convs.delete(id);
+    const all = [...ps, ...(roots.has(id) ? [roots.get(id)!] : [])];
+    if (all.some((p) => isForeign(p.text, names.get(p.source_id)?.lang))) convs.delete(id);
   }
   const byTime = (a: { posted_at: string; tweet_id: string }, b: { posted_at: string; tweet_id: string }) => Date.parse(a.posted_at) - Date.parse(b.posted_at) || a.tweet_id.length - b.tweet_id.length || a.tweet_id.localeCompare(b.tweet_id);
   type Node = { tweet_id: string; posted_at: string; text: string | null; views: number | null; depth: number; orphan: boolean };
