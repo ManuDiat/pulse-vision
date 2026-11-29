@@ -107,7 +107,7 @@ function placeOf(pubs: Map<string, Publisher>, key: string): Place {
 }
 
 /** Un article de presse d'une news : sa rédaction (clé et nom), son heure, ses liens cités */
-type PressItem = { id: number; cluster: number; key: string; name: string; sourceId: number; official: boolean; title: string; lang: string | null; url: string | null; at: number; dated: boolean; hosts: string[] | null; hasHosts: boolean };
+export type PressItem = { id: number; cluster: number; key: string; name: string; sourceId: number; official: boolean; title: string; lang: string | null; url: string | null; at: number; dated: boolean; hosts: string[] | null; hasHosts: boolean };
 type PostItem = { id: number; cluster: number; sourceId: number; who: string; official: boolean; lang: string | null; url: string | null; text: string | null; at: number; views: number | null; tweetId: string | null; conversation: string | null };
 type Press = {
   sources: Map<number, Src>;
@@ -127,7 +127,7 @@ const ROWS_MAX = 900;
  * Presse et posts X des news de la période (les plus importantes d'abord, plafonnées), avec les rédactions et leurs pays.
  * withPosts : lit aussi x_posts (heure exacte, vues, texte).
  */
-async function pressData(supabase: ViewProps["supabase"], rows: ViewRow[], withPosts = false, max = ROWS_MAX): Promise<Press> {
+export async function pressData(supabase: ViewProps["supabase"], rows: ViewRow[], withPosts = false, max = ROWS_MAX): Promise<Press> {
   const top = [...rows].sort(byImportance).slice(0, max);
   const out: Press = { sources: new Map(), pubs: new Map(), press: new Map(), posts: new Map(), rowsById: new Map(top.map((r) => [r.id, r])), english: new Map(), read: top.length, error: true };
   const [srcs, pubs] = await Promise.all([

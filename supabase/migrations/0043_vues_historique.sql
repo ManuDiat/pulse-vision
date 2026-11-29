@@ -1,0 +1,134 @@
+-- Pulse Vision : vues qui demandent de l'historique (2026-11-29). Aucun appel IA, seulement des comptages en lecture.
+-- Les news sont effacées après 90 jours : ces fonctions comptent dans la base, côté serveur, pour éviter
+-- de charger des dizaines de milliers de lignes dans une page.
+
+-- News visibles, comme dans les vues du site (src/lib/viewdata.ts)
+create or replace function _view_visible(c clusters)
+returns boolean
+language sql
+immutable
+set search_path = public
+as $$
+  select c.source_count > 0 and not c.x_only and c.scored_at is not null
+     and (c.kind is null or c.kind <> 'depot')
+     and (c.verdict = 1 or (c.verdict is null and c.ai_hidden is null))
+$$;
+
+-- Nombre de news par jour (heure de Dubaï), par thème et par sujet suivi, sur les p_days derniers jours.
+-- Sert à « Courbe de 90 jours » et « Sujets jumeaux ».
+create or replace function daily_counts(p_days int default 90)
+returns table (day date, dimension text, key text, label text, n int)
+language sql
+stable
+set search_path = public
+as $$
+  with c as (
+    select c.id, c.category, (c.first_at at time zone 'Asia/Dubai')::date as day
+    from clusters c
+    where c.first_at >= now() - make_interval(days => least(greatest(p_days, 1), 120))
+      and _view_visible(c)
+  )
+  select c.day, 'total', 'all', 'Toutes les news', count(*)::int from c group by c.day
+  union all
+  select c.day, 'category', cat.slug, cat.name, count(*)::int
+  from c join categories cat on cat.slug = c.category
+  group by c.day, cat.slug, cat.name
+  union all
+  select c.day, 'topic', t.slug, t.name, count(distinct c.id)::int
+  from c join cluster_topics ct on ct.cluster_id = c.id join topics t on t.id = ct.topic_id
+  where t.archived_at is null
+  group by c.day, t.slug, t.name
+$$;
+
+-- Mots des titres français par semaine (lundi, heure de Dubaï) : nombre de news dont le titre emploie le mot.
+-- Mots de 5 lettres ou plus, présents dans au moins 3 news sur la période ; le tri des mots vides se fait sur le site.
+create or replace function title_word_weeks(p_weeks int default 8)
+returns table (week_start date, word text, n int)
+language sql
+stable
+set search_path = public
+as $$
+  with c as (
+    select c.id, date_trunc('week', c.first_at at time zone 'Asia/Dubai')::date as week_start, lower(c.title_fr) as t
+    from clusters c
+    where c.first_at >= date_trunc('week', now() at time zone 'Asia/Dubai') at time zone 'Asia/Dubai' - make_interval(weeks => least(greatest(p_weeks, 1), 13) - 1)
+      and c.title_fr is not null
+      and _view_visible(c)
+  ),
+  w as (
+    select distinct c.week_start, c.id, m[1] as word
+    from c, regexp_matches(c.t, '([[:alpha:][:digit:]][[:alpha:][:digit:]-]*[[:alpha:][:digit:]])', 'g') as m
+    where length(m[1]) >= 5
+  ),
+  kept as (
+    select word from w group by word having count(*) >= 3
+  )
+  select w.week_start, w.word, count(*)::int
+  from w join kept using (word)
+  group by w.week_start, w.word
+$$;
+
+-- Habitudes des rédactions : nombre de news par rédaction (même clé que mention_publisher) et par thème,
+-- pour les articles entrés dans Pulse entre p_from et p_to. Sert à « Hors habitude ».
+create or replace function publisher_theme_counts(p_from timestamptz, p_to timestamptz)
+returns table (key text, category text, n int)
+language sql
+stable
+set search_path = public
+as $$
+  select mention_publisher(s.kind, s.url, s.id, a.origin_host) as key, c.category, count(distinct c.id)::int
+  from mentions m
+  join sources s on s.id = m.source_id and s.kind = 'rss'
+  join articles a on a.id = m.article_id
+  join clusters c on c.id = a.cluster_id
+  where m.first_seen_at >= p_from and m.first_seen_at < p_to
+    and c.category is not null
+    and _view_visible(c)
+  group by 1, 2
+$$;
+
+revoke execute on function _view_visible(clusters) from public, anon, authenticated;
+revoke execute on function daily_counts(int) from public, anon, authenticated;
+revoke execute on function title_word_weeks(int) from public, anon, authenticated;
+revoke execute on function publisher_theme_counts(timestamptz, timestamptz) from public, anon, authenticated;
+grant execute on function _view_visible(clusters) to service_role;
+grant execute on function daily_counts(int) to service_role;
+grant execute on function title_word_weeks(int) to service_role;
+grant execute on function publisher_theme_counts(timestamptz, timestamptz) to service_role;
+
+-- « Il y a un mois » relit la photo du classement prise il y a un mois : les photos sont gardées 35 jours (au lieu de 30).
+create or replace function prune(p_days integer default 90)
+returns jsonb
+language plpgsql
+set search_path to 'public'
+as $function$
+declare
+  v_clusters int;
+  v_runs int;
+begin
+  if p_days < 7 then
+    raise exception 'rétention trop courte : % jours', p_days;
+  end if;
+  delete from clusters c
+  where c.last_seen_at < now() - make_interval(days => p_days)
+    and c.verdict is distinct from 1
+    and not exists (
+      select 1 from topic_milestones m
+      where m.source_cluster_key = c.id::text and m.removed_at is null
+    );
+  get diagnostics v_clusters = row_count;
+
+  delete from runs where started_at < now() - interval '30 days';
+  get diagnostics v_runs = row_count;
+
+  delete from login_attempts where at < now() - interval '1 day';
+
+  -- Données des vues : photos du classement 35 jours, suites de fil et relevés X 30 jours, compteurs des flux 90 jours
+  delete from rank_snapshots where at < now() - interval '35 days';
+  delete from source_days where day < (now() - interval '90 days')::date;
+  delete from x_thread_parts where posted_at < now() - interval '30 days';
+  delete from x_post_snapshots where at < now() - interval '30 days';
+
+  return jsonb_build_object('clusters_deleted', v_clusters, 'runs_deleted', v_runs);
+end;
+$function$;
