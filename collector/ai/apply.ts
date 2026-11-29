@@ -98,7 +98,6 @@ async function main() {
   }
   const foreign = new Set(pending.items.filter((i) => i.translate).map((i) => i.id));
   const results = validate(raw, new Set(pending.items.map((i) => i.id)), candidates, light, foreign);
-  logStep("notation", "out", resultsFile);
 
   // Traductions anglaises d'abord : elles ne sont acceptées que tant que la news n'est pas notée.
   // Une news étrangère dont la traduction est refusée n'est pas notée : elle revient au passage suivant.
@@ -124,6 +123,7 @@ async function main() {
     "enregistrement des notes",
   ) as { scored: number; merged?: number; merge_refused?: [number, number][]; rejected: { item: string; error: string }[]; remaining_in_batch: number };
 
+  logStep("notation", "out", resultsFile, res.scored);
   console.log(`${res.scored} news notées, ${res.merged ?? 0} rattachées à une news existante, ${res.remaining_in_batch} restantes dans le lot.`);
   // Une fusion refusée n'est pas une erreur : la news reste à part (avis déjà donné, trop éloignée…)
   if (res.merge_refused?.length) console.log(`Fusions laissées de côté : ${res.merge_refused.map(([a, b]) => `${a}→${b}`).join(", ")}`);
