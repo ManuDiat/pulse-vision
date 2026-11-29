@@ -5,7 +5,9 @@
 // quelle que soit leur langue. Texte : titre + début de l'extrait (fonction SQL _embedding_text, migration 0044).
 // Usage :
 //   npx tsx ai/embed.ts            calcule les empreintes manquantes (3 000 au plus par passage), puis purge > 30 jours
-//   EMBED_DRY=1 npx tsx ai/embed.ts   essai sans écriture : 80 news récentes, affiche les paires les plus proches
+//   EMBED_DRY=1 [EMBED_MODELS=a,b] npx tsx ai/embed.ts   essai sans écriture : compare des modèles sur de vraies paires
+// Choix du 29/11 : multilingual-e5-small sépare mieux les doublons (AUC 0,973, 83 % des vraies paires trouvées
+// à 2 % de faux positifs) que paraphrase-multilingual-MiniLM-L12-v2 (0,961, 75 %), pour un temps égal (~6 s pour 240 textes).
 import { env, pipeline, type FeatureExtractionPipeline } from "@huggingface/transformers";
 import { db, must } from "../lib/db";
 
