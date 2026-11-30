@@ -116,7 +116,32 @@ async function dryRun() {
   }
 }
 
+/** Un passage complet ; journalisé dans runs (kind « embed ») par run(), succès ou échec */
 async function run() {
+  const started = new Date().toISOString();
+  const stats: Record<string, number> = {};
+  let failure: unknown = null;
+  try {
+    await runSteps(stats);
+  } catch (e) {
+    failure = e;
+  } finally {
+    // Le site en tire le témoin des empreintes (dernier passage réussi)
+    const { error } = await db()
+      .from("runs")
+      .insert({
+        kind: "embed",
+        status: failure ? "error" : "ok",
+        started_at: started,
+        finished_at: new Date().toISOString(),
+        summary: { ...stats, ...(failure ? { error: (failure instanceof Error ? failure.message : String(failure)).slice(0, 500) } : {}) },
+      });
+    if (error) console.warn(`Journal des empreintes non écrit : ${error.message}`);
+  }
+  if (failure) throw failure;
+}
+
+async function runSteps(stats: Record<string, number>) {
   const t0 = Date.now();
   // Purge d'abord : un échec du calcul ne doit pas laisser grossir la table
   const purged = must(await db().rpc("embedding_purge", { p_days: 30 }), "purge des anciennes empreintes") as number;
@@ -161,6 +186,7 @@ async function run() {
   ) as number;
   const unlinked = must(await db().rpc("semantic_links_purge"), "purge des liens de sens") as number;
   const tracked = must(await db().rpc("source_track_refresh"), "bilan des émetteurs") as number;
+  Object.assign(stats, { done, saved, purged, links, unlinked, tracked, questions: qTodo.length, candidates });
   console.log(
     `${done} empreinte(s) calculée(s), ${saved} enregistrée(s), ${purged} purgée(s) ; ${links} news reliée(s), ${unlinked} lien(s) orphelin(s) retiré(s) ; bilan de ${tracked} émetteur(s) ; ${qTodo.length} question(s) calculée(s), ${candidates} news présélectionnée(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`,
   );

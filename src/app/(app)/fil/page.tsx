@@ -6,6 +6,7 @@ import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { FilterSelect } from "@/components/FilterSelect";
 import { IconChevron, IconClock, IconEmpty, IconError, IconFollow, IconHot, IconNext, IconPrev } from "@/components/Icons";
+import { getCategories } from "@/lib/shared-reads";
 import { getTopics, topicMap } from "@/lib/topics";
 import { TopicViews } from "@/components/TopicViews";
 import { getSeries } from "@/lib/trends";
@@ -154,9 +155,10 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   /** Signaux X du bandeau : seulement en tête de la première page des News */
   const loadSignals = async (): Promise<Cluster[]> => {
     if (tab !== "news" || page > 1) return [];
+    // Colonnes légères d'abord (vues, fiabilité des comptes) pour choisir les SIGNAL_MAX, puis lecture complète de ceux-là seulement
     let q = supabase
       .from("clusters")
-      .select(`${CLUSTER_SELECT}${topicJoin}`)
+      .select(`id, x_views, articles(mentions(sources(reliability)))${topicJoin}`)
       .eq("x_only", true)
       .eq("kind", "annonce")
       .gte("relevance", SIGNAL_MIN_RELEVANCE)
@@ -167,10 +169,15 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     if (p.cat) q = q.eq("category", p.cat);
     if (hideSeen) q = q.gt("first_seen_at", prevIso);
     const { data } = await q.order("relevance", { ascending: false }).order("x_views", { ascending: false }).limit(100);
+    type SignalLight = { id: number; x_views: number | null; articles: { mentions: { sources: { reliability: number | null } | null }[] }[] };
     // Compte officiel ou fiable, ou post très vu
-    return ((data ?? []) as unknown as Cluster[])
+    const ids = ((data ?? []) as unknown as SignalLight[])
       .filter((c) => (c.x_views ?? 0) >= SIGNAL_MIN_VIEWS || c.articles.some((a) => a.mentions.some((m) => (m.sources?.reliability ?? 0) >= SIGNAL_MIN_RELIABILITY)))
-      .slice(0, SIGNAL_MAX);
+      .slice(0, SIGNAL_MAX)
+      .map((c) => c.id);
+    if (!ids.length) return [];
+    const { byId } = await loadFull(supabase, ids);
+    return ids.map((id) => byId.get(id)).filter((c): c is Cluster => !!c);
   };
 
   // Nouveautés : combien de news en tout, et combien ont du poids (pour le lien « tout voir »)
@@ -251,7 +258,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   const [{ rows, error: listError }, { tiers, error: tiersError }, { data: categories }, status, series, signals, newsCount, tweetsCount] = await Promise.all([
     sort === "importance" ? Promise.resolve({ rows: [] as Cluster[], error: null }) : loadClusters(),
     loadTiers(),
-    supabase.from("categories").select("slug, name").eq("active", true).order("position"),
+    getCategories(),
     getCollectStatus(),
     trend ? getSeries(trend[0], trend[1]) : Promise.resolve(null),
     loadSignals(),

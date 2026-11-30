@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
 import { CLUSTER_SELECT, type Cluster } from "@/components/NewsCard";
 import { getTopics, topicMap } from "@/lib/topics";
+import { getCategories } from "@/lib/shared-reads";
 import { IconChevron, IconEmpty, IconError } from "@/components/Icons";
 import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
 import { formatWeek, getTrends } from "@/lib/trends";
@@ -49,7 +50,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   const prevVisit = previousVisit(Date.now(), jar.get(VISIT_LAST)?.value, jar.get(VISIT_PREV)?.value);
   const since = new Date(Date.now() - hours * 3600_000).toISOString();
 
-  const { data: categories } = await supabase.from("categories").select("slug, name").eq("active", true).order("position");
+  const { data: categories } = await getCategories();
   const cats = (categories ?? []) as { slug: string; name: string }[];
   const theme = cats.find((c) => c.slug === one(p.theme)) ?? null;
   const catName = new Map(cats.map((c) => [c.slug, c.name]));

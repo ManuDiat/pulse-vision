@@ -1,9 +1,13 @@
 name: Collecte des news
 
 on:
-  # Pas de planning GitHub : la collecte est lancée une fois par heure (minute 39 UTC)
-  # par une tâche planifiée Claude. Le cron GitHub doublait les passages (décision d'Emmanuel, 28/11).
+  # La collecte est lancée une fois par heure (minute 39 UTC) par une tâche planifiée Claude.
   workflow_dispatch: {}    # lancement manuel possible depuis l'onglet Actions
+  # Secours seulement : si la tâche Claude n'a rien lancé, ce planning prend le relais à :55. Le job
+  # « garde » l'arrête aussitôt quand un passage de ce workflow a démarré il y a moins de 40 min
+  # (le cron seul doublait les passages, décision d'Emmanuel du 28/11).
+  schedule:
+    - cron: '55 * * * *'
 
 permissions:
   contents: read
@@ -13,7 +17,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Lancement normal (workflow_dispatch) : passe toujours. Lancement de secours (schedule) : passe
+  # seulement si aucun autre passage de ce workflow n'a démarré dans les 40 dernières minutes.
+  garde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    outputs:
+      go: ${{ steps.check.outputs.go }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT" != "schedule" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          since=$(date -u -d '40 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
+          # En cas d'erreur de l'API, on collecte quand même : mieux vaut un passage en double qu'un trou
+          recent=$(gh api "repos/$REPO/actions/workflows/collect.yml/runs?per_page=20" \
+            --jq "[.workflow_runs[] | select(.id != $RUN_ID) | select((.run_started_at // .created_at) >= \"$since\")] | length" || echo 0)
+          if [ "${recent:-0}" -gt 0 ]; then
+            echo "Un passage a démarré depuis $since : secours inutile, arrêt."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Aucun passage depuis $since : collecte de secours."
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
   collect:
+    needs: garde
+    if: ${{ needs.garde.outputs.go == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -45,8 +84,8 @@ jobs:
   # Comptes X : job à part, après la collecte principale (les délais entre requêtes FxTwitter
   # demandent ~10 min pour 123 comptes). Il tourne même si la collecte principale a échoué.
   collect-x:
-    needs: collect
-    if: ${{ !cancelled() }}
+    needs: [garde, collect]
+    if: ${{ !cancelled() && needs.garde.outputs.go == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     defaults:
@@ -77,8 +116,8 @@ jobs:
   # Empreintes de sens (socle 13, migration 0045) : modèle open source sur le processeur du runner, gratuit
   # (repo public). En parallèle des comptes X, juste après la collecte ; un échec ne touche pas la collecte.
   embed:
-    needs: collect
-    if: ${{ !cancelled() }}
+    needs: [garde, collect]
+    if: ${{ !cancelled() && needs.garde.outputs.go == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
