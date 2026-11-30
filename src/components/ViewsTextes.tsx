@@ -707,7 +707,7 @@ async function monthRows(supabase: ViewProps["supabase"], theme?: string | null)
       .eq("x_only", false)
       .not("scored_at", "is", null)
       .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
-    if (theme) q = q.eq("category", theme);
+    if (theme) q = q.in("category", theme.split(","));
     return q.order("first_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
   }, 20000);
   return res;

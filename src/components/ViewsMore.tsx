@@ -11,7 +11,7 @@ import { at, t, title, word } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
-import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow, themesOf } from "@/lib/viewdata";
 
 const H = 3600_000;
 const Empty = ({ children }: { children: React.ReactNode }) => (
@@ -233,7 +233,7 @@ export async function PapiersView({ supabase, rows, scope, base }: ViewProps) {
   }
   // Le filtre de thème s'applique aussi à ces news
   const list = [...firstSeen.keys()]
-    .filter((id) => !base.theme || meta.get(id)?.category === base.theme)
+    .filter((id) => !base.theme || themesOf(base).includes(meta.get(id)?.category ?? ""))
     .map((id) => ({ id, p: press.get(id)?.size ?? 0, x: xs.get(id)?.size ?? 0, seen: firstSeen.get(id)!, r: byId.get(id) }));
   if (!list.length) return <Empty>Aucune news issue de Hugging Face Papers {scope}.</Empty>;
   const picked = list.filter((x) => x.p + x.x > 0).sort((a, b) => b.p - a.p || b.x - a.x || b.seen - a.seen || a.id - b.id);

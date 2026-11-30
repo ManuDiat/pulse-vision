@@ -2,11 +2,14 @@ import { getReadLang } from "@/lib/readlang-server";
 import Link from "next/link";
 import { db } from "@/lib/supabase";
 import { colorOf } from "@/components/BubbleMap";
-import { IconError, IconFollow } from "@/components/Icons";
+import { IconClose, IconError, IconFollow } from "@/components/Icons";
 import { FAMILIES, VIEWS, familyOf, viewBySlug, type ViewDef } from "@/lib/views";
 import { VIEW_PERIODS, loadViewData, viewHref, type ViewPeriod } from "@/lib/viewdata";
 import { getTopics } from "@/lib/topics";
-import { NOT_TOPIC_FILTERABLE, TOPIC_PERIOD } from "@/lib/topicviews";
+import { NOT_TOPIC_FILTERABLE, NO_PERIOD, NO_THEME, TOPIC_PERIOD } from "@/lib/topicviews";
+import { applyHiddenActors, visibleActors } from "@/lib/actors";
+import { getHiddenActors } from "@/lib/actors-server";
+import { FilterPanel, InfoButton, MoreMenu, PeriodMenu, type FilterGroup } from "./Toolbar";
 import { CountOpen } from "./CountOpen";
 import { ViewTime } from "./ViewTime";
 import { BackToViews, RememberIndex } from "./BackToViews";
@@ -378,7 +381,7 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const supabase = db();
   const topicFilterable = !NOT_TOPIC_FILTERABLE.has(view.slug);
   // Lectures indépendantes en parallèle : chaque aller-retour vers la base compte dans le temps d'ouverture
-  const [ratings, { data: categories }, topics] = await Promise.all([
+  const [ratings, { data: categories }, topics, hiddenActors] = await Promise.all([
     supabase
       .from("view_ratings")
       .select("rating, note, created_at")
@@ -387,20 +390,35 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
       .order("id", { ascending: false })
       .limit(20),
     supabase.from("categories").select("slug, name").eq("active", true).order("position"),
-    topicFilterable ? getTopics() : Promise.resolve([] as Awaited<ReturnType<typeof getTopics>>),
+    getTopics(),
+    getHiddenActors(),
   ]);
+  // Acteurs masqués dans Réglages : retirés de toutes les vues pour cette ouverture
+  applyHiddenActors(hiddenActors);
   const history: RatingEntry[] = ((ratings.data ?? []) as { rating: Rating; note: string | null; created_at: string }[]).map((r) => ({ rating: r.rating, note: r.note, at: r.created_at }));
+  const usesPeriod = !NO_PERIOD.has(view.slug);
+  const usesTheme = !NO_THEME.has(view.slug);
   const asked = one(p.periode);
   const period: ViewPeriod = asked && Object.hasOwn(VIEW_PERIODS, asked) ? (asked as ViewPeriod) : DEFAULT_PERIOD;
   const [periodLabel, hours] = VIEW_PERIODS[period];
   const cats = (categories ?? []) as { slug: string; name: string }[];
-  const theme = cats.find((c) => c.slug === one(p.theme)) ?? null;
-  // Filtre « Sujet suivi » : seulement pour les vues qui lisent les news de la période (sujets lus plus haut)
-  const askedTopic = one(p.suivi);
-  const followed = topics.find((t) => t.slug === askedTopic) ?? null;
-  const lostTopic = topicFilterable && !!askedTopic && !followed;
+  // Filtres à plusieurs valeurs (theme=llm,outils ; suivi=… ; acteur=…), validés contre les listes connues
+  const many = (v: string | undefined) => [...new Set((v ?? "").split(",").filter(Boolean))].slice(0, 30);
+  const themes = usesTheme ? cats.filter((c) => many(one(p.theme)).includes(c.slug)) : [];
+  const actorChoices = visibleActors(hiddenActors, topics.map((t) => t.name));
+  const followedList = topicFilterable ? topics.filter((t) => many(one(p.suivi)).includes(t.slug)) : [];
+  const actorList = topicFilterable ? actorChoices.filter((a) => many(one(p.acteur)).includes(a.slug)) : [];
+  const followed = followedList[0] ?? null;
+  const lostTopic = topicFilterable && many(one(p.suivi)).length > followedList.length;
   const readLang = await getReadLang();
-  const { rows, dossiers, error } = await loadViewData(supabase, hours, theme?.slug ?? null, followed?.id ?? null, readLang);
+  const { rows, dossiers, error } = await loadViewData(
+    supabase,
+    hours,
+    themes.map((c) => c.slug),
+    followedList.map((t) => t.id),
+    readLang,
+    actorList.map((a) => a.test),
+  );
   // Seuls des paramètres validés arrivent aux vues : identifiants entiers, choix dans une liste fermée
   const id = (v: string | undefined) => (v && /^\d{1,12}$/.test(v) ? v : undefined);
   const short = (v: string | undefined, re: RegExp) => (v && re.test(v) ? v : undefined);
@@ -424,69 +442,79 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
     q: short(one(p.q)?.replace(/\s+/g, " ").trim(), /^[\p{L}\p{N}][\p{L}\p{N} '’-]{0,79}$/u),
     date: short(one(p.date), /^\d{4}-\d{2}-\d{2}$/),
   };
-  const base = { periode: period === DEFAULT_PERIOD ? undefined : period, theme: theme?.slug, suivi: followed?.slug };
-  const scope = `${followed ? `sur ${followed.name}, ` : ""}${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${theme ? ` en ${theme.name}` : ""}`;
-  // Changer de sujet suivi oublie le choix local de la carte d'un sujet (sinon il primerait)
-  const href = (change: { periode?: string; theme?: string; suivi?: string }) =>
-    viewHref({ ...base, ...change }, view.slug, "suivi" in change ? { ...params, sujet: undefined } : params);
+  const csv = (xs: string[]) => (xs.length ? xs.join(",") : undefined);
+  const base = {
+    periode: period === DEFAULT_PERIOD ? undefined : period,
+    theme: csv(themes.map((c) => c.slug)),
+    suivi: csv(followedList.map((t) => t.slug)),
+    acteur: csv(actorList.map((a) => a.slug)),
+  };
+  const names = (xs: string[]) => (xs.length <= 2 ? xs.join(" et ") : `${xs.slice(0, -1).join(", ")} et ${xs[xs.length - 1]}`);
+  const subjects = [...followedList.map((t) => t.name), ...actorList.map((a) => a.name)];
+  const scope = `${subjects.length ? `sur ${names(subjects)}, ` : ""}${period === "7j" ? "sur 7 jours" : `sur ${periodLabel}`}${themes.length ? ` en ${names(themes.map((c) => c.name))}` : ""}`;
+  // Lien qui garde tout sauf ce qui change ; changer de sujet oublie le choix local de la carte d'un sujet
+  const href = (change: Partial<typeof base>) => viewHref({ ...base, ...change }, view.slug, "suivi" in change || "acteur" in change ? { ...params, sujet: undefined } : params);
+  const without = (key: "theme" | "suivi" | "acteur", value: string) => href({ [key]: csv((base[key] ?? "").split(",").filter((x) => x && x !== value)) });
+  const tokens = [
+    ...themes.map((c) => ({ key: `t-${c.slug}`, label: c.name, color: colorOf(c.slug), href: without("theme", c.slug), mine: false })),
+    ...followedList.map((t) => ({ key: `s-${t.slug}`, label: t.name, color: "var(--color-accent)", href: without("suivi", t.slug), mine: true })),
+    ...actorList.map((a) => ({ key: `a-${a.slug}`, label: a.name, color: "var(--color-subtle)", href: without("acteur", a.slug), mine: false })),
+  ];
+  const groups: FilterGroup[] = [];
+  if (usesTheme) groups.push({ key: "theme", title: "Thèmes", options: cats.map((c) => ({ id: c.slug, label: c.name, color: colorOf(c.slug) })), selected: themes.map((c) => c.slug) });
+  if (topicFilterable && topics.length) groups.push({ key: "suivi", title: "Mes sujets", hint: "créés par toi", options: topics.map((t) => ({ id: t.slug, label: t.name, color: "var(--color-accent)" })), selected: followedList.map((t) => t.slug) });
+  if (topicFilterable) groups.push({ key: "acteur", title: "Acteurs repérés", hint: "automatiques, réglables dans Réglages", options: actorChoices.map((a) => ({ id: a.slug, label: a.name })), selected: actorList.map((a) => a.slug) });
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-8">
-      <header className="flex flex-col gap-3">
-        <p className="m-0 text-sm">
-          <BackToViews fallback={followed ? `/vues?suivi=${encodeURIComponent(followed.slug)}` : "/vues"} slug={view.slug} />
-        </p>
-        <h1 className="m-0 font-serif text-4xl/10 font-bold">{view.name}</h1>
-        <p className="m-0 text-base text-muted">{view.question}</p>
-        <ViewRating key={view.slug} slug={view.slug} initial={history} loadError={!!ratings.error} />
+    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+      <header className="flex flex-col gap-3 border-b border-line pb-4">
         <CountOpen slug={view.slug} />
         <ViewTime slug={view.slug} />
         <CardPeek />
-        <nav aria-label="Période" className="flex flex-wrap gap-1.5">
-          {(Object.keys(VIEW_PERIODS) as ViewPeriod[]).map((k) => (
-            <Link key={k} href={href({ periode: k === DEFAULT_PERIOD ? undefined : k })} aria-current={period === k ? "page" : undefined} className={chip(period === k)}>
-              {VIEW_PERIODS[k][0]}
-            </Link>
-          ))}
-        </nav>
-        <nav aria-label="Thème" className="flex flex-wrap gap-1.5">
-          <Link href={href({ theme: undefined })} aria-current={!theme ? "page" : undefined} className={chip(!theme)}>
-            Tous les thèmes
-          </Link>
-          {cats.map((c) => (
-            <Link key={c.slug} href={href({ theme: c.slug })} aria-current={theme?.slug === c.slug ? "page" : undefined} className={chip(theme?.slug === c.slug)}>
-              <span className="inline-block size-2 rounded-full" style={{ background: colorOf(c.slug) }} aria-hidden="true" />
-              {c.name}
-            </Link>
-          ))}
-        </nav>
-        {lostTopic && (
-          <p role="status" className="m-0 text-sm text-muted">
-            Sujet suivi introuvable (renommé ou retiré) : la vue montre tous les sujets.
-          </p>
-        )}
-        {(topics.length > 0 || !topicFilterable) &&
-          (topicFilterable ? (
-            <nav aria-label="Sujet suivi" className="flex flex-wrap gap-1.5">
-              <Link href={href({ suivi: undefined })} aria-current={!followed ? "page" : undefined} className={chip(!followed)}>
-                Tous les sujets
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
+          <div className="flex min-w-0 flex-1 basis-72 items-center gap-1.5">
+            <BackToViews fallback={followed ? `/vues?suivi=${encodeURIComponent(followed.slug)}` : "/vues"} slug={view.slug} />
+            <h1 className="m-0 min-w-0 font-serif text-3xl/9 font-bold md:text-4xl/10">{view.name}</h1>
+            <InfoButton question={view.question} />
+          </div>
+          <div className="flex items-center gap-2">
+            {usesPeriod && (
+              <PeriodMenu
+                current={VIEW_PERIODS[period][0]}
+                items={(Object.keys(VIEW_PERIODS) as ViewPeriod[]).map((k) => ({ key: k, label: VIEW_PERIODS[k][0], on: period === k, href: href({ periode: k === DEFAULT_PERIOD ? undefined : k }) }))}
+              />
+            )}
+            {groups.length > 0 && (
+              <FilterPanel groups={groups} note={groups.some((g) => g.key !== "theme") ? "Sujets et acteurs se cumulent : la vue garde les news qui parlent d'au moins un d'entre eux, puis seulement dans les thèmes cochés." : undefined} />
+            )}
+            <MoreMenu>
+              <ViewRating key={view.slug} slug={view.slug} initial={history} loadError={!!ratings.error} bare />
+            </MoreMenu>
+          </div>
+        </div>
+        {(tokens.length > 0 || lostTopic || !usesPeriod) && (
+          <div className="flex flex-wrap items-center gap-1.5 md:pl-11">
+            {tokens.map((tk) => (
+              <Link key={tk.key} href={tk.href} aria-label={`Retirer le filtre ${tk.label}`} className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line-strong bg-card pl-2.5 pr-2 text-xs text-body hover:border-subtle hover:text-fg">
+                <span className="inline-block size-2 rounded-full" style={{ background: tk.color }} aria-hidden="true" />
+                {tk.mine && <IconFollow size={12} />}
+                {tk.label}
+                <IconClose size={12} className="text-subtle" />
               </Link>
-              {topics.map((t) => (
-                <Link key={t.slug} href={href({ suivi: t.slug })} aria-current={followed?.slug === t.slug ? "page" : undefined} className={chip(followed?.slug === t.slug)}>
-                  {followed?.slug === t.slug && <IconFollow size={14} />}
-                  {t.name}
-                </Link>
-              ))}
-            </nav>
-          ) : (
-            <p className="m-0 text-sm text-subtle">Cette vue ne se filtre pas par sujet suivi.</p>
-          ))}
-        {followed && (
-          <p className="m-0 text-sm">
-            <Link href={`/fil?sujet=${encodeURIComponent(followed.slug)}`} className="text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
-              Retour à la page {followed.name}
-            </Link>
-          </p>
+            ))}
+            {tokens.length > 1 && (
+              <Link href={href({ theme: undefined, suivi: undefined, acteur: undefined })} className="px-1.5 text-xs text-subtle underline decoration-line-strong underline-offset-4 hover:text-fg">
+                Tout effacer
+              </Link>
+            )}
+            {followed && followedList.length === 1 && !actorList.length && (
+              <Link href={`/fil?sujet=${encodeURIComponent(followed.slug)}`} className="px-1.5 text-xs text-accent-fg underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
+                Page {followed.name}
+              </Link>
+            )}
+            {lostTopic && <span className="text-xs text-subtle">Un sujet suivi a été renommé ou retiré : il n&apos;est plus filtré.</span>}
+            {!usesPeriod && !tokens.length && <span className="text-xs text-subtle">Cette vue a sa propre fenêtre de temps : pas de choix de période ici.</span>}
+          </div>
         )}
       </header>
       {error ? (

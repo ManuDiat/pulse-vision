@@ -11,7 +11,7 @@ import { WIDE_ACTORS } from "@/components/ViewsLinks";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
-import { viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { acteursOf, suivisOf, viewHref, type ViewBase, type ViewRow, themesOf } from "@/lib/viewdata";
 
 const DAY = 24 * 3600_000;
 const TZ = "Asia/Dubai";
@@ -205,12 +205,30 @@ const WEEKDAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "
 export async function JoursSemaineView({ supabase, base }: ViewProps) {
   const now = Date.now();
   const since = now - 28 * DAY;
-  const { data, error } = await fetchPaged<{ first_at: string; category: string | null }>((from, to) => {
-    let q = supabase.from("clusters").select("first_at, category").gte("first_at", new Date(since).toISOString()).eq("x_only", false).is("ai_hidden", null);
-    if (base.theme) q = q.eq("category", base.theme);
+  const { data: all, error } = await fetchPaged<{ id: number; first_at: string; category: string | null; title_fr: string | null }>((from, to) => {
+    let q = supabase.from("clusters").select("id, first_at, category, title_fr").gte("first_at", new Date(since).toISOString()).eq("x_only", false).is("ai_hidden", null);
+    if (base.theme) q = q.in("category", themesOf(base));
     return q.order("id").range(from, to);
   }, 12000);
   if (error) return <Empty>Les quatre dernières semaines n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
+  // Sujets suivis et acteurs choisis dans Filtres : les news d'au moins un d'entre eux (même règle que les autres vues)
+  let data = all;
+  const suivis = suivisOf(base);
+  const acteurs = acteursOf(base).map((s) => WIDE_ACTORS.find((a) => a.slug === s)).filter((a) => !!a);
+  if (suivis.length || acteurs.length) {
+    const inTopic = new Set<number>();
+    if (suivis.length) {
+      const { data: tps } = await supabase.from("topics").select("id").in("slug", suivis);
+      const ids = ((tps ?? []) as { id: number }[]).map((x) => x.id);
+      for (const part of chunks(all.map((c) => c.id))) {
+        if (!ids.length) break;
+        const { data: links, error: linkError } = await supabase.from("cluster_topics").select("cluster_id").in("topic_id", ids).in("cluster_id", part);
+        if (linkError) return <Empty>Les news de tes sujets n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
+        for (const l of (links ?? []) as { cluster_id: number }[]) inTopic.add(l.cluster_id);
+      }
+    }
+    data = all.filter((c) => inTopic.has(c.id) || acteurs.some((a) => a.test(c.title_fr ?? "")));
+  }
   if (!data.length) return <Empty>Aucune news sur les quatre dernières semaines.</Empty>;
   // Début de la collecte : la plus ancienne news, tous thèmes confondus
   const { data: oldest } = await supabase.from("clusters").select("first_at").order("first_at", { ascending: true }).limit(1);

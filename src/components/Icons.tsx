@@ -97,6 +97,20 @@ export const IconQuestion = (p: P) => (
     <path d="M12 14.2h.01" />
   </Svg>
 );
+/** Aperçu de l'affaire (dessiné avec Codex, 30/11) : un dossier à onglet */
+export const IconCase = (p: P) => <Svg {...p}><path d="M3 18V6a2 2 0 0 1 2-2h4l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></Svg>;
+/** Chronologie de l'affaire dans la loupe (Codex, 30/11) : une frise verticale à jalons */
+export const IconTimeline = (p: P) => (
+  <Svg {...p}><circle cx="6" cy="5" r="1.75" /><circle cx="6" cy="12" r="1.75" /><circle cx="6" cy="19" r="1.75" /><path d="M6 6.75v3.5m0 3.5v3.5M12 5h8m-8 7h6m-6 7h8" /></Svg>
+);
+/** Version longue (Codex, 30/11) : une page de texte */
+export const IconLongRead = (p: P) => <Svg {...p}><rect x="5.5" y="2.5" width="13" height="19" rx="1.75" /><path d="M9 7h4m-4 3.5h6M9 14h6m-6 3.5h5" /></Svg>;
+/** À quoi sert cette vue */
+export const IconInfo = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8.5v.01" /></Svg>;
+/** Plus d'options */
+export const IconMore = (p: P) => (
+  <Svg {...p}><circle cx="5" cy="12" r="1" fill="currentColor" /><circle cx="12" cy="12" r="1" fill="currentColor" /><circle cx="19" cy="12" r="1" fill="currentColor" /></Svg>
+);
 /** Marque « Œil de veille » */
 export const IconBrand = (p: P) => <Svg {...p}><path d="M2 12Q12-2 22 12Q12 26 2 12z" /><circle cx="12" cy="12" r="3" /></Svg>;
 

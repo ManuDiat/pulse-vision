@@ -10,7 +10,7 @@ import { dayLabel, dayOf, t, title, word } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
-import { viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { viewHref, type ViewBase, type ViewRow, themesOf } from "@/lib/viewdata";
 
 const DAY = 24 * 3600_000;
 const TZ = "Asia/Dubai";
@@ -218,7 +218,7 @@ export async function PlancherView({ supabase, cats, base }: ViewProps) {
   if (!all.length) return <Empty>Aucune news dans l&apos;historique.</Empty>;
   // Le début de la collecte se lit sur toutes les news, même quand un thème est choisi
   const first = all.reduce((m, c) => Math.min(m, Date.parse(c.first_at)), Infinity);
-  const data = base.theme ? all.filter((c) => c.category === base.theme) : all;
+  const data = base.theme ? all.filter((c) => themesOf(base).includes(c.category ?? "")) : all;
   const thisWeek = weekOf(Date.now());
   const firstWeek = weekOf(first);
   // Semaines complètes seulement : ni la première (collecte commencée en cours de semaine) ni la semaine en cours
@@ -244,7 +244,7 @@ export async function PlancherView({ supabase, cats, base }: ViewProps) {
     else byMonth.set(w.slice(0, 7), [w]);
   }
   const months = [...byMonth.keys()];
-  const themes = (base.theme ? cats.filter((c) => c.slug === base.theme) : cats).map((c) => c.slug);
+  const themes = (base.theme ? cats.filter((c) => themesOf(base).includes(c.slug)) : cats).map((c) => c.slug);
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
@@ -379,7 +379,7 @@ export async function PersistantsView({ supabase }: ViewProps) {
 
 // 102. Courbe sans vedette : le volume d'un thème jour par jour, avec et sans son plus gros dossier
 export function SansVedetteView({ rows, dossiers, cats, scope, base }: ViewProps) {
-  const themes = (base.theme ? cats.filter((c) => c.slug === base.theme) : cats)
+  const themes = (base.theme ? cats.filter((c) => themesOf(base).includes(c.slug)) : cats)
     .map((c) => {
       const items = rows.filter((r) => r.category === c.slug);
       const byDossier = new Map<number, number>();

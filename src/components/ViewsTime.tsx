@@ -3,6 +3,7 @@
  * tout se calcule à partir des news classées de la période (heure de publication, dossier, ampleur).
  * Les heures sont celles d'Emmanuel (Dubaï, UTC+4).
  */
+import { MAJOR_ACTORS } from "@/lib/actors";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
@@ -53,23 +54,9 @@ export function dossiersOf(rows: ViewRow[], names: Map<number, string>) {
 
 // 1. Jours de silence : depuis quand on n'a plus parlé de chaque grande entreprise
 /** Grandes entreprises et sujets suivis par défaut, reconnus dans le titre français */
-/** Mot entier, y compris à côté de lettres accentuées (« métadonnées » ne compte pas pour Meta) */
-export const word = (alts: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts})(?![\\p{L}\\p{N}])`, "iu");
-export const ACTORS: [string, (title: string) => boolean][] = [
-  ["OpenAI", (x) => word("OpenAI|ChatGPT|Codex|Sora|Altman").test(x) || /\bGPT-\d/i.test(x)],
-  ["Anthropic", (x) => word("Anthropic|Claude|Amodei").test(x)],
-  ["Google", (x) => word("Google|Gemini|DeepMind|Alphabet").test(x)],
-  ["Meta", (x) => word("Meta|Llama|Zuckerberg").test(x)],
-  ["Microsoft", (x) => word("Microsoft|Copilot|Azure").test(x)],
-  ["Nvidia", (x) => word("Nvidia|Blackwell|Jensen Huang").test(x)],
-  ["Apple", (x) => word("Apple|iPhone|Siri").test(x)],
-  // Musk seul peut désigner Tesla ou SpaceX : il faut un indice xAI
-  ["xAI", (x) => word("xAI|Grok").test(x)],
-  ["Mistral", (x) => word("Mistral").test(x)],
-  ["Amazon", (x) => word("Amazon|AWS|Alexa").test(x)],
-  ["DeepSeek", (x) => word("DeepSeek").test(x)],
-  ["Chine (labos)", (x) => word("Qwen|Alibaba|Moonshot|Kimi|Zhipu|GLM|Baidu|Tencent|ByteDance|MiniMax").test(x)],
-];
+export { word } from "@/lib/actors";
+/** Grandes entreprises suivies par défaut (liste commune, sans les acteurs masqués dans Réglages) */
+export const ACTORS = MAJOR_ACTORS;
 
 export function SilenceView({ rows, scope, base }: ViewProps) {
   const now = Date.now();

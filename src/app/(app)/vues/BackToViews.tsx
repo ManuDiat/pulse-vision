@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { IconPrev } from "@/components/Icons";
 
 const KEY = "pv-vues-index";
 
@@ -28,8 +29,8 @@ export function BackToViews({ fallback, slug }: { fallback: string; slug: string
     }
   }, [fallback, slug]);
   return (
-    <Link href={href} className="text-muted hover:text-fg">
-      Toutes les vues
+    <Link href={href} aria-label="Toutes les vues" title="Toutes les vues" className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:bg-raised hover:text-fg motion-reduce:transition-none">
+      <IconPrev size={18} />
     </Link>
   );
 }
