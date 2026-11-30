@@ -38,7 +38,9 @@ export function SideNav({ categories, topics, failing = 0 }: { categories: Categ
       aria-label="Navigation"
       className="sticky top-0 z-10 border-b border-line bg-bg/90 backdrop-blur md:h-screen md:w-64 md:shrink-0 md:border-b-0 md:border-r md:bg-bg"
     >
-      <div className="flex items-center gap-1 overflow-x-auto px-3 py-3 md:flex-col md:items-stretch md:gap-1 md:overflow-visible md:px-4 md:py-8">
+      {/* relative (mobile) : la zone défilante devient le repère de ses éléments positionnés (légende sr-only du choix de
+          langue), sinon ils se placent par rapport à la barre collante, échappent au rognage et élargissent la page */}
+      <div className="relative flex items-center gap-1 overflow-x-auto px-3 py-3 md:static md:flex-col md:items-stretch md:gap-1 md:overflow-visible md:px-4 md:py-8">
         <Link href="/" aria-label="Pulse Vision, briefing" className="mr-3 flex shrink-0 items-center gap-2.5 whitespace-nowrap px-2 font-serif text-xl font-bold md:mb-6 md:mr-0">
           <IconBrand size={22} className="text-accent" />
           <span className="hidden min-[440px]:inline">Pulse Vision</span>

@@ -1,10 +1,15 @@
 "use client";
-import { useState, useTransition, type ReactNode } from "react";
-import { setFeedback, setFeedbackReason } from "@/app/actions";
-import { REASONS, isReason, type Reason } from "@/lib/reasons";
+import type { ReactNode } from "react";
+import { REASONS, type Reason } from "@/lib/reasons";
+import { pickReason, useVote, vote } from "@/lib/vote-store";
 import { IconCheck, IconError, IconInteresting, IconNotForMe } from "./Icons";
 import { useDismiss } from "./Dismissable";
 
+/**
+ * Avis en un geste : « Plus comme ça » (1) et « Moins comme ça » (−1). Le clic s'affiche tout de suite et la
+ * page n'est pas rechargée ; recliquer annule. Après « Moins comme ça », la raison reste proposée, facultative.
+ * Raccourcis (VoteGestures) : + ou i, - ou p sur la carte survolée ou qui a le focus.
+ */
 export function FeedbackButtons({
   clusterId,
   verdict,
@@ -16,68 +21,18 @@ export function FeedbackButtons({
   reason?: string | null;
   children?: ReactNode;
 }) {
-  const [pending, start] = useTransition();
-  // État local : après « Pas pour moi », la page n'est pas rechargée (la carte reste pour choisir une raison)
-  const [current, setCurrent] = useState(verdict);
-  const [reason, setReason] = useState<Reason | null>(isReason(initialReason) ? initialReason : null);
-  const [error, setError] = useState<string | null>(null);
+  const state = useVote(clusterId, verdict, initialReason);
+  const current = state.verdict;
   const dismiss = useDismiss();
-  // Si la page est rechargée avec un autre état (autre onglet), on reprend celui de la base
-  const [seen, setSeen] = useState({ verdict, initialReason });
-  if (seen.verdict !== verdict || seen.initialReason !== initialReason) {
-    setSeen({ verdict, initialReason });
-    setCurrent(verdict);
-    setReason(isReason(initialReason) ? initialReason : null);
-  }
-  const apply = (state?: { verdict: number | null; reason: Reason | null }) => {
-    if (!state) return;
-    setCurrent(state.verdict);
-    setReason(state.reason);
+
+  const pick = async (r: Reason) => {
+    const s = await pickReason(clusterId, r);
+    // Raison choisie : la news se replie (le temps de voir la coche)
+    if (s?.verdict === -1 && s.reason === r && dismiss) window.setTimeout(() => dismiss.hide(r), 450);
   };
 
-  const click = (v: 1 | -1) =>
-    start(async () => {
-      setError(null);
-      const before = { current, reason };
-      setCurrent(current === v ? null : v);
-      setReason(null);
-      const undo = (msg: string) => {
-        setCurrent(before.current);
-        setReason(before.reason);
-        setError(msg);
-      };
-      try {
-        const res = await setFeedback(clusterId, v);
-        if (!res.ok) undo(res.error ?? "Échec");
-        else apply(res.state);
-      } catch {
-        undo("Avis non enregistré, réessaie");
-      }
-    });
-
-  const pick = (r: Reason) =>
-    start(async () => {
-      setError(null);
-      const before = reason;
-      setReason(reason === r ? null : r);
-      try {
-        const res = await setFeedbackReason(clusterId, r);
-        if (!res.ok) {
-          setReason(before);
-          setError(res.error ?? "Échec");
-        } else {
-          apply(res.state);
-          // Raison choisie : la news se replie (le temps de voir la coche)
-          if (res.state?.verdict === -1 && res.state.reason === r && dismiss) window.setTimeout(() => dismiss.hide(r), 450);
-        }
-      } catch {
-        setReason(before);
-        setError("Raison non enregistrée, réessaie");
-      }
-    });
-
   const btn = (active: boolean, tone: "yes" | "no") =>
-    `inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-sm transition-colors motion-reduce:transition-none disabled:opacity-50 ${
+    `inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-sm transition-colors motion-reduce:transition-none ${
       active
         ? tone === "yes"
           ? "border-fresh/50 bg-fresh-soft font-semibold text-fresh"
@@ -87,37 +42,45 @@ export function FeedbackButtons({
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        {error && (
+        {state.error && (
           <span role="alert" className="inline-flex items-center gap-1.5 text-sm text-rose-300">
             <IconError size={16} />
-            {error}
+            {state.error}
           </span>
         )}
-        <button type="button" disabled={pending} onClick={() => click(1)} aria-pressed={current === 1} className={btn(current === 1, "yes")}>
+        <button type="button" onClick={() => vote(clusterId, 1)} aria-pressed={current === 1} aria-keyshortcuts="+ i" title="Plus comme ça (touche + ou i)" className={btn(current === 1, "yes")}>
           <IconInteresting size={16} className={current === 1 ? "fill-fresh/25" : ""} />
-          Intéressant
+          Plus comme ça
         </button>
-        <button type="button" disabled={pending} onClick={() => click(-1)} aria-pressed={current === -1} aria-expanded={current === -1} aria-controls={`raisons-${clusterId}`} className={btn(current === -1, "no")}>
+        <button
+          type="button"
+          onClick={() => vote(clusterId, -1)}
+          aria-pressed={current === -1}
+          aria-expanded={current === -1}
+          aria-controls={`raisons-${clusterId}`}
+          aria-keyshortcuts="- p"
+          title="Moins comme ça (touche - ou p)"
+          className={btn(current === -1, "no")}
+        >
           <IconNotForMe size={16} className={current === -1 ? "fill-fg/15" : ""} />
-          Pas pour moi
+          Moins comme ça
         </button>
         {children}
       </div>
       {current === -1 && (
-        <div id={`raisons-${clusterId}`} role="group" aria-label="Pourquoi pas pour toi ? Facultatif" className="flex w-full basis-full flex-wrap items-center gap-2 rounded-lg bg-raised/60 px-3 py-2">
+        <div id={`raisons-${clusterId}`} role="group" aria-label="Pourquoi moins comme ça ? Facultatif" className="flex w-full basis-full flex-wrap items-center gap-2 rounded-lg bg-raised/60 px-3 py-2">
           <span className="text-sm text-subtle">
             Pourquoi ? <span className="text-subtle/80">(facultatif)</span>
           </span>
           {REASONS.map((r) => {
-            const on = reason === r.key;
+            const on = state.reason === r.key;
             return (
               <button
                 key={r.key}
                 type="button"
-                disabled={pending}
                 onClick={() => pick(r.key)}
                 aria-pressed={on}
-                className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-sm transition-colors motion-reduce:transition-none disabled:opacity-50 ${
+                className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-sm transition-colors motion-reduce:transition-none ${
                   on ? "border-accent/60 bg-accent/10 font-semibold text-fg" : "border-line-strong text-muted hover:border-control hover:text-fg"
                 }`}
               >
@@ -129,5 +92,48 @@ export function FeedbackButtons({
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Les deux mêmes avis en version compacte (icônes seules, 36 px), pour une ligne d'En bref : toujours visibles,
+ * un clic suffit. La raison facultative reste dans la carte dépliée.
+ */
+export function QuickVote({ clusterId, verdict, reason, title }: { clusterId: number; verdict: number | null; reason?: string | null; title?: string }) {
+  const state = useVote(clusterId, verdict, reason);
+  const current = state.verdict;
+  const what = title ? ` : ${title}` : "";
+  const base =
+    "inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1" role="group" aria-label="Ton avis">
+      <button
+        type="button"
+        onClick={() => vote(clusterId, 1)}
+        aria-pressed={current === 1}
+        aria-label={`Plus comme ça${what}`}
+        aria-keyshortcuts="+ i"
+        title="Plus comme ça (+ ou i)"
+        className={`${base} ${current === 1 ? "border-fresh/50 bg-fresh-soft text-fresh" : "border-transparent text-subtle hover:border-line-strong hover:text-fg"}`}
+      >
+        <IconInteresting size={16} className={current === 1 ? "fill-fresh/25" : ""} />
+      </button>
+      <button
+        type="button"
+        onClick={() => vote(clusterId, -1)}
+        aria-pressed={current === -1}
+        aria-label={`Moins comme ça${what}`}
+        aria-keyshortcuts="- p"
+        title="Moins comme ça (- ou p)"
+        className={`${base} ${current === -1 ? "border-control bg-raised text-fg" : "border-transparent text-subtle hover:border-line-strong hover:text-fg"}`}
+      >
+        <IconNotForMe size={16} className={current === -1 ? "fill-fg/15" : ""} />
+      </button>
+      {state.error && (
+        <span role="alert" className="sr-only">
+          {state.error}
+        </span>
+      )}
+    </span>
   );
 }

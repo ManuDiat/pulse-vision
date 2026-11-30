@@ -748,7 +748,7 @@ export function RadarView({ rows, cats, scope, base }: ViewProps) {
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <p className="m-0 text-sm text-muted">
-          En pointillé gris, la part de chaque thème dans toutes les news {scope}. En ambre, sa part dans celles qui sont pour toi (pertinence 58 et plus, ou « Intéressant »). Un thème où l&apos;ambre dépasse le gris est un thème où l&apos;actu te parle.
+          En pointillé gris, la part de chaque thème dans toutes les news {scope}. En ambre, sa part dans celles qui sont pour toi (pertinence 58 et plus, ou « Plus comme ça »). Un thème où l&apos;ambre dépasse le gris est un thème où l&apos;actu te parle.
         </p>
         {!mine.length && <p className="m-0 text-sm text-body">Aucune news pour toi {scope} : seule la part de volume est tracée.</p>}
         <table className="w-full text-sm">

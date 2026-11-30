@@ -616,7 +616,7 @@ export function SeuilView({ rows, scope, params, base }: ViewProps) {
       </nav>
       <p className="m-0 text-base text-body">
         À {seuil}, tu gardes {plural(inside.length, "news")} sur {scored.length} notées {scope}
-        {rows.length > scored.length ? ` (${rows.length - scored.length} sans note)` : ""}. Sur le site, « Pour toi » prend les notes de 58 et plus, plus tes « Intéressant ».
+        {rows.length > scored.length ? ` (${rows.length - scored.length} sans note)` : ""}. Sur le site, « Pour toi » prend les notes de 58 et plus, plus tes « Plus comme ça ».
       </p>
       <div className="grid gap-6 md:grid-cols-2">
         <section className="flex flex-col">
@@ -782,7 +782,7 @@ export async function EntonnoirView({ supabase, rows, scope, base }: ViewProps) 
   const steps = [
     { label: "News (articles regroupés)", n: clu.count ?? 0, note: "un même fait repris par plusieurs sources compte une fois" },
     { label: "Notées par l'IA", n: scored.count ?? 0, note: "résumé, pertinence, ampleur" },
-    { label: "Gardées", n: rows.length, note: "sans les promos, vides et « pas pour moi »" },
+    { label: "Gardées", n: rows.length, note: "sans les promos, vides et « Moins comme ça »" },
     { label: "Notables ou majeures", n: rows.filter((r) => r.m !== "mineure").length, note: "à connaître" },
     { label: "Majeures", n: rows.filter((r) => r.m === "majeure").length, note: "qui changent quelque chose" },
   ];

@@ -488,7 +488,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
             )}
             {tiers.pourToi.length > 0 && (
               <section aria-label="Pour toi" className="mt-10 first:mt-2">
-                <TierTitle note="dans tes goûts, tes « Intéressant » ou tes suivis">Pour toi</TierTitle>
+                <TierTitle note="dans tes goûts, tes « Plus comme ça » ou tes suivis">Pour toi</TierTitle>
                 {tiers.pourToi.map((c) => (
                   <TierCard key={c.id} c={c} ctx={ctx} m={tiers.mag.get(c.id) ?? "mineure"} suites={tiers.suites.get(c.id)} />
                 ))}

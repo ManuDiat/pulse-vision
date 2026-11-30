@@ -584,7 +584,7 @@ export async function MasquesView({ supabase, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Les {plural(data.length, "news")} {scope} que l&apos;IA a masquées, rangées par motif. « Intéressant » sur une news la rend visible partout (et compte comme un avis) ; elle quitte alors cette liste au prochain chargement.
+        Les {plural(data.length, "news")} {scope} que l&apos;IA a masquées, rangées par motif. « Plus comme ça » sur une news la rend visible partout (et compte comme un avis) ; elle quitte alors cette liste au prochain chargement.
       </p>
       {cap}
       {groups.map((g) => (
