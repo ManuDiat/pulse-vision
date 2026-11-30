@@ -2,7 +2,7 @@ name: Archive froide
 
 # Chaque jour de plus de 30 jours part en JSON gzip dans les Releases du dépôt privé
 # ManuDiat/pulse-vision-archives, est relu et recompté, puis entre dans archive_days avec ses fiches de
-# mémoire longue (collector/archive.ts, migration 0055). La purge n'efface que les jours vérifiés.
+# mémoire longue (collector/archive.ts, migration 0055). La purge n'efface que les news dont la version exacte est archivée.
 on:
   # 03:17 UTC : à l'écart de la collecte (:39 et :55) et de la notation (:59)
   schedule:
@@ -61,4 +61,3 @@ jobs:
           DAY: ${{ inputs.day }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          ARCHIVE_TOKEN: ${{ secrets.ARCHIVE_TOKEN }}
