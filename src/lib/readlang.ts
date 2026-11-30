@@ -59,3 +59,13 @@ export function originalTitle(c: TitleFields): string | null {
 export function shownNewsTitle(c: TitleFields, mode: ReadLang): string | null {
   return mode === "fr" ? c.title_fr || originalTitle(c) : originalTitle(c) || c.title_fr || null;
 }
+
+/**
+ * Résumé IA à afficher selon la langue de lecture : en VO, l'anglais (summary_en), sinon l'extrait de la
+ * source quand on l'a, sinon le français ; en FR, le français d'abord.
+ */
+export function shownSummary(c: { summary_fr?: string | null; summary_en?: string | null }, mode: ReadLang, excerpt?: string | null): string | null {
+  const fr = c.summary_fr?.trim() || null;
+  const vo = c.summary_en?.trim() || excerpt?.trim() || null;
+  return mode === "fr" ? fr || vo : vo || fr;
+}
