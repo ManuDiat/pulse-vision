@@ -178,7 +178,7 @@ async function read(day: string, token: string, ref: { asset_name: string; relea
       return { ok: false, reason: "invalid", message: "Le fichier d'archive ne correspond pas à celui vérifié (SHA-256)." };
     const raw = await gunzipAsync(gz, { maxOutputLength: MAX_JSON_BYTES });
     const f = JSON.parse(raw.toString("utf8")) as RawFile;
-    if (f.format !== "pulse-vision-archive" || f.version !== 2 || f.day !== day || f.generation !== ref.generation || !Array.isArray(f.clusters)) {
+    if (f.format !== "pulse-vision-archive" || f.version !== 3 || f.day !== day || f.generation !== ref.generation || !Array.isArray(f.clusters)) {
       return { ok: false, reason: "invalid", message: "Fichier d'archive mal formé." };
     }
     return { ok: true, day, generation: ref.generation, exportedAt: f.exported_at ?? "", news: digest(f) };
