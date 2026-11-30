@@ -49,3 +49,18 @@ export function AffairIcons({ loupe, title, peek = true, side = "top" }: { loupe
     </span>
   );
 }
+
+/** Titre coupé (line-clamp, truncate) : le titre entier s'affiche au survol et au focus clavier */
+export function FullTitle({ text, children, className = "" }: { text: string; children: React.ReactNode; className?: string }) {
+  return (
+    <span className={`group/ft relative block min-w-0 ${className}`}>
+      {children}
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 hidden w-max max-w-72 rounded-lg border border-line-strong bg-raised px-2.5 py-1.5 text-xs/5 font-normal text-fg shadow-[0_12px_30px_rgba(0,0,0,.5)] group-hover/ft:block group-focus-within/ft:block"
+      >
+        {text}
+      </span>
+    </span>
+  );
+}

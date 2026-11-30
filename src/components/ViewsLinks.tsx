@@ -3,10 +3,10 @@
  * Les acteurs sont reconnus en mot entier dans le titre français ; les réglages passent par l'URL (listes fermées).
  */
 import Link from "next/link";
-import { WIDE_ACTORS, type Actor as LibActor } from "@/lib/actors";
+import { WIDE_ACTORS } from "@/lib/actors";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
-import { ACTORS, at, dayLabel, dayOf, dossiersOf, dur, t, title, word } from "@/components/ViewsTime";
+import { at, dayLabel, dayOf, dossiersOf, dur, t, title } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
@@ -31,7 +31,6 @@ const themeName = (cats: ViewProps["cats"], slug: string | null) => cats.find((c
 const Dot = ({ slug }: { slug: string | null }) => <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: slug ? colorOf(slug) : "var(--color-line-strong)" }} aria-hidden="true" />;
 
 /** Acteurs repérés : liste commune (src/lib/actors.ts), sans ceux masqués dans Réglages */
-type Actor = LibActor;
 export { WIDE_ACTORS };
 const actorsOf = (r: ViewRow) => WIDE_ACTORS.filter((a) => a.test(r.title_fr ?? ""));
 /** Acteurs présents dans la période, du plus cité au moins cité, avec leurs news */

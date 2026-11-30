@@ -90,7 +90,14 @@ export async function loadViewData(
   const ids = [...new Set(rows.map((r) => r.dossier_id).filter((d): d is number => d != null))];
   for (const part of chunks(ids)) {
     const { data: ds } = await supabase.from("dossiers").select("id, title_fr").in("id", part);
-    for (const d of (ds ?? []) as { id: number; title_fr: string }[]) dossiers.set(d.id, d.title_fr);
+    for (const d of (ds ?? []) as { id: number; title_fr: string | null }[]) if (d.title_fr?.trim()) dossiers.set(d.id, d.title_fr);
+  }
+  // Dossier encore sans titre : il prend celui de sa news la plus importante (plus de « Dossier sans nom »)
+  for (const r of [...rows].sort((a, b) => b.weight - a.weight)) {
+    if (r.dossier_id != null && !dossiers.has(r.dossier_id)) {
+      const name = (r.shown ?? r.title_fr)?.trim();
+      if (name) dossiers.set(r.dossier_id, name);
+    }
   }
   return { rows, dossiers, error: null };
 }

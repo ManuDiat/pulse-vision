@@ -762,71 +762,67 @@ export async function LectureLongueView({
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean);
-  const counts = paras.map((p) => p.split(/\s+/).length);
-  const total = counts.reduce((s, n) => s + n, 0);
+  const total = paras.reduce((s, p) => s + p.split(/\s+/).length, 0);
   const minutes = (n: number) =>
     n < WPM / 2 ? "moins d'une minute" : `${Math.round(n / WPM)} min`;
-  let left = total;
+  const others = withLong.slice(0, 15);
   return (
-    <div className="flex flex-col gap-6">
-      <details className="rounded-xl border border-line px-3 py-2">
-        <summary className="min-h-9 cursor-pointer py-1 text-sm text-muted">
-          Lire une autre version longue ({plural(withLong.length, "proposée")}{" "}
-          {scope}
-          {withLong.length > 15 ? ", les 15 plus importantes ci-dessous" : ""})
-        </summary>
-        <ul className="m-0 flex list-none flex-col p-0 pt-1">
-          {withLong.slice(0, 15).map((r) => (
-            <li key={r.id}>
-              <Link
-                href={viewHref(base, "lecture-longue", { news: r.id })}
-                aria-current={r.id === cur.id ? "true" : undefined}
-                className={`flex min-h-10 items-baseline gap-2 py-1.5 text-sm ${r.id === cur.id ? "font-semibold text-accent-fg" : "text-body hover:text-fg"}`}
-              >
-                <Dot slug={r.category} />
-                {title(r)}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </details>
-      {asked != null && !found && (
-        <p className="m-0 text-sm text-muted">
-          La news demandée n&apos;a pas de version longue dans la période
-          choisie : voici la plus importante qui en a une.
+    <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-start lg:gap-10">
+      <nav
+        aria-label="Autres versions longues"
+        className="order-2 flex flex-col gap-2 lg:sticky lg:top-6 lg:order-1"
+      >
+        <p className="m-0 text-xs uppercase tracking-wide text-subtle">
+          {withLong.length} {withLong.length > 1 ? "versions longues" : "version longue"} {scope}
+          {withLong.length > 15 ? " · les 15 plus importantes" : ""}
         </p>
-      )}
-      <article className="mx-auto flex w-full max-w-[38rem] flex-col gap-6">
-        <header className="flex flex-col gap-2">
-          <p className="m-0 text-xs uppercase tracking-wide text-subtle">
-            {minutes(total)} de lecture · {total} mots
+        <ul className="m-0 flex list-none flex-col gap-0.5 p-0 lg:max-h-[70dvh] lg:overflow-y-auto">
+          {others.map((r) => {
+            const on = r.id === cur.id;
+            return (
+              <li key={r.id}>
+                <Link
+                  href={viewHref(base, "lecture-longue", { news: r.id })}
+                  aria-current={on ? "true" : undefined}
+                  className={`flex min-h-10 items-baseline gap-2 rounded-lg px-2.5 py-2 text-sm leading-snug transition-colors motion-reduce:transition-none ${on ? "bg-accent-soft font-semibold text-accent-fg" : "text-body hover:bg-raised hover:text-fg"}`}
+                >
+                  <Dot slug={r.category} />
+                  <span className="line-clamp-2">{title(r)}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <div className="order-1 flex flex-col gap-6 lg:order-2">
+        {asked != null && !found && (
+          <p className="m-0 text-sm text-muted">
+            La news demandée n&apos;a pas de version longue dans la période
+            choisie : voici la plus importante qui en a une.
           </p>
-          <h2 className="m-0 font-serif text-3xl font-semibold leading-tight text-fg sm:text-4xl">
-            {title(cur)}
-          </h2>
-        </header>
-        {paras.map((p, i) => {
-          left -= counts[i];
-          return (
-            <div key={i} className="flex flex-col gap-1">
-              <p className="m-0 font-serif text-xl leading-relaxed text-body">
-                {p}
-              </p>
-              {i < paras.length - 1 && (
-                <p className="m-0 text-right text-[11px] text-subtle">
-                  encore {minutes(left)}
-                </p>
-              )}
-            </div>
-          );
-        })}
-        <Link
-          href={loupe(base, cur.id)}
-          className="text-sm text-accent underline decoration-accent/40 underline-offset-4"
-        >
-          Voir les sources et les scores de cette news
-        </Link>
-      </article>
+        )}
+        <article className="flex w-full max-w-[38rem] flex-col gap-6">
+          <header className="flex flex-col gap-2">
+            <p className="m-0 text-xs uppercase tracking-wide text-subtle">
+              {minutes(total)} de lecture · {total} mots
+            </p>
+            <h2 className="m-0 font-serif text-3xl font-semibold leading-tight text-fg sm:text-4xl">
+              {title(cur)}
+            </h2>
+          </header>
+          {paras.map((p, i) => (
+            <p key={i} className="m-0 font-serif text-xl leading-relaxed text-body">
+              {p}
+            </p>
+          ))}
+          <Link
+            href={loupe(base, cur.id)}
+            className="text-sm text-accent underline decoration-accent/40 underline-offset-4"
+          >
+            Voir les sources et les scores de cette news
+          </Link>
+        </article>
+      </div>
     </div>
   );
 }

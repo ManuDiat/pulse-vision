@@ -11,8 +11,8 @@ import type { ViewProps } from "@/components/Views";
 import { RANK, toBubbles } from "@/lib/bubbles";
 import { byPriority, chunks } from "@/lib/tiers";
 import { VIEW_PERIODS, acteursOf, viewHref, type ViewBase, type ViewRow, suivisOf } from "@/lib/viewdata";
-import { WIDE_ACTORS } from "@/lib/actors";
-import { AffairIcons } from "@/components/AffairIcons";
+import { WIDE_ACTORS, nameKey } from "@/lib/actors";
+import { AffairIcons, FullTitle } from "@/components/AffairIcons";
 
 const H = 3600_000;
 const frame = "overflow-hidden rounded-xl border border-line bg-[radial-gradient(ellipse_at_50%_45%,#161a21_0%,#0c0e12_70%)]";
@@ -103,7 +103,8 @@ export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) 
           <ul className="m-0 flex list-none flex-col gap-3 p-0">
             {ds.map((d) => (
               <li key={d.id} className="grid gap-1 md:grid-cols-[34%_1fr] md:items-center">
-                <Link href={viewHref(base, "loupe", { dossier: d.id })} className="truncate pr-3 text-sm text-body hover:text-fg">
+                <FullTitle text={d.name}>
+                <Link href={viewHref(base, "loupe", { dossier: d.id })} className="block truncate pr-3 text-sm text-body hover:text-fg">
                   {d.name}
                   <span className="sr-only">
                     {" "}
@@ -111,6 +112,7 @@ export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) 
                     {d.items.some((i) => i.m === "majeure") ? `, dont ${plural(d.items.filter((i) => i.m === "majeure").length, "majeure")}` : ""}
                   </span>
                 </Link>
+                </FullTitle>
                 <span className="relative h-5" aria-hidden="true">
                   <span className="absolute top-1/2 h-px bg-line-strong" style={{ left: x(d.first), width: `calc(${x(d.last)} - ${x(d.first)})` }} />
                   {d.items.map((i) => (
@@ -136,7 +138,9 @@ export async function SujetView({ supabase, rows, dossiers, cats, scope, params,
   const { data: topics, error: topicsError } = await supabase.from("topics").select("id, slug, name").order("name");
   if (topicsError) return <Empty>Tes sujets suivis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
   const mine = ((topics ?? []) as { id: number; slug: string; name: string }[]).map((tp) => ({ key: `s${tp.id}`, slug: tp.slug as string | null, name: tp.name, topic: tp.id }));
-  const actors = ACTORS.map(([name]) => ({ key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), slug: null as string | null, name, topic: null as number | null }));
+  // Acteurs repérés (sans ceux masqués, ni ceux qui portent déjà le nom d'un de tes sujets)
+  const mineNames = new Set(mine.map((m) => nameKey(m.name)));
+  const actors = ACTORS.filter(([name]) => !mineNames.has(nameKey(name))).map(([name]) => ({ key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), slug: null as string | null, name, topic: null as number | null }));
   const choices = [...mine, ...actors];
   // Avec le filtre « Sujet suivi », la carte s'ouvre sur ce sujet
   const pick = (base.suivi ? choices.find((c) => c.slug === suivisOf(base)[0]) : undefined) ?? choices.find((c) => c.key === params.sujet) ?? choices[0];
@@ -157,13 +161,27 @@ export async function SujetView({ supabase, rows, dossiers, cats, scope, params,
   const top = [...list].sort(byImportance).slice(0, 12);
   return (
     <div className="flex flex-col gap-5">
-      <nav aria-label="Sujet" className="flex flex-wrap gap-1.5">
-        {choices.map((c) => (
-          <Link key={c.key} href={viewHref({ ...base, suivi: undefined }, "sujet", { sujet: c === choices[0] ? undefined : c.key })} aria-current={c === pick ? "true" : undefined} className={chip(c === pick)}>
-            {c.name}
-          </Link>
+      {[
+        { label: "Tes sujets", list: mine },
+        { label: "Acteurs repérés automatiquement", list: actors },
+      ]
+        .filter((g) => g.list.length)
+        .map((g) => (
+          <nav key={g.label} aria-label={g.label} className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs text-subtle">{g.label}</span>
+            {g.list.map((c) => (
+              <Link key={c.key} href={viewHref({ ...base, suivi: undefined, acteur: undefined }, "sujet", { sujet: c === choices[0] ? undefined : c.key })} aria-current={c === pick ? "true" : undefined} className={chip(c === pick)}>
+                {c.name}
+              </Link>
+            ))}
+          </nav>
         ))}
-      </nav>
+      <p className="m-0 -mt-2 text-xs text-subtle">
+        Les acteurs ne sont pas créés par l&apos;IA : le site les reconnaît à des mots repères dans les titres.{" "}
+        <Link href="/reglages?onglet=sujets#acteurs" className="underline decoration-line-strong underline-offset-4 hover:text-fg">
+          Les voir, les suivre ou les masquer
+        </Link>
+      </p>
       {!mine.length && (
         <p className="m-0 text-sm text-muted">
           Tu ne suis encore aucun sujet : en attendant, voici les grandes entreprises. <Link href="/reglages" className="text-accent underline decoration-accent/40 underline-offset-4">Suivre un sujet dans Réglages</Link>

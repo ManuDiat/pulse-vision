@@ -2,6 +2,7 @@ import Link from "next/link";
 import { db } from "@/lib/supabase";
 import { IconAdd, IconDelete, IconFollow } from "@/components/Icons";
 import { LangFlag } from "@/components/Flags";
+import { ActorSettings } from "./ActorSettings";
 import { addTopic, deleteTopic, purgeTopic, restoreTopic, updateTopic } from "./actions";
 
 type TopicRow = {
@@ -206,6 +207,7 @@ export async function TopicSettings() {
           </div>
         </form>
       </div>
+      <ActorSettings topicNames={active.map((t) => t.name)} />
     </section>
   );
 }

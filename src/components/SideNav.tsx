@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ReadLangSwitch } from "./ReadLang";
+import { PaletteButton } from "./CommandPalette";
 import { CategoryIcon, IconAdd, IconArchive, IconFollow, IconBrand, IconInteresting, IconMilestone, IconBriefing, IconFeed, IconSettings, IconViews, IconHome, IconQuestion } from "./Icons";
 
 type Category = { slug: string; name: string };
@@ -41,6 +42,7 @@ export function SideNav({ categories, topics, failing = 0 }: { categories: Categ
           <IconBrand size={22} className="text-accent" />
           <span className="hidden min-[440px]:inline">Pulse Vision</span>
         </Link>
+        <PaletteButton className={`flex shrink-0 gap-2.5 md:mb-2 md:border md:border-line ${item(false)}`} />
         {MAIN.map((m) => {
           const liked = path === "/archives" && params.get("avis") === "interessant";
           const active =

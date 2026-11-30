@@ -3,6 +3,7 @@
  * seul l'entonnoir compte en plus les articles collectés. Les réglages passent par l'URL (listes fermées).
  */
 import Link from "next/link";
+import { FullTitle } from "@/components/AffairIcons";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
 import { ACTORS, at, dayLabel, dayOf, dossiersOf, t, title } from "@/components/ViewsTime";
@@ -254,10 +255,12 @@ export function PodiumView({ rows, cats, scope, base }: ViewProps) {
               <ol className="m-0 grid list-none grid-cols-3 items-end gap-1.5 p-0">
                 {top3.map((r, i) => (
                   <li key={r.id} className="flex flex-col justify-end gap-1" style={{ order: place[i] }}>
-                    <Link href={loupe(base, r.id)} className="line-clamp-4 text-xs/4 text-body hover:text-fg">
-                      <span className="sr-only">{["Premier", "Deuxième", "Troisième"][i]} : </span>
-                      {title(r)}
-                    </Link>
+                    <FullTitle text={title(r)}>
+                      <Link href={loupe(base, r.id)} className="line-clamp-4 text-xs/4 text-body hover:text-fg">
+                        <span className="sr-only">{["Premier", "Deuxième", "Troisième"][i]} : </span>
+                        {title(r)}
+                      </Link>
+                    </FullTitle>
                     {r === best && <span className="w-fit rounded-full border border-accent/50 px-1.5 text-[10px] text-accent">pour toi</span>}
                     <span className="flex items-start justify-center rounded-t-md pt-1 text-sm font-semibold tabular-nums text-fg" style={{ height: h[i], background: `color-mix(in srgb, ${colorOf(th.slug)} ${i === 0 ? 60 : 35}%, #101216)` }} aria-hidden="true">
                       {i + 1}
@@ -376,9 +379,11 @@ export function LabosView({ rows, scope, base }: ViewProps) {
               </span>
               <span className="sr-only">{l.per.map((v, k) => `${dayLabel(days[k])} : ${v}`).join(", ")}</span>
               {top ? (
-                <Link href={loupe(base, top.id)} className="line-clamp-2 text-xs text-muted hover:text-fg">
-                  {title(top)}
-                </Link>
+                <FullTitle text={title(top)}>
+                  <Link href={loupe(base, top.id)} className="line-clamp-2 text-xs text-muted hover:text-fg">
+                    {title(top)}
+                  </Link>
+                </FullTitle>
               ) : (
                 <span className="text-xs text-subtle">Rien {scope}</span>
               )}
