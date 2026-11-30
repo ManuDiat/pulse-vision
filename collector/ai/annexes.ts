@@ -11,9 +11,9 @@
 //   npm run annexes -- merge [ai-annexes-results.json] réunit les résultats des parts (ai-annexes-res-<part>.json)
 // Sortie : 0 si tout est passé ou peut attendre le passage suivant, 2 s'il y a seulement des entrées à corriger,
 // 1 si une étape est en échec technique.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { InputError, isMain, StaleError } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import * as analysis from "./analysis";
@@ -208,19 +208,23 @@ async function apply(resultsFile: string, pendingFile: string, token: string, re
 
 /**
  * Parts confiées chacune à un sous-agent (modèle léger) : un fichier préparé entier ne tient pas dans son contexte.
- * Les petites étapes vont ensemble ; dossiers, analysis et long ont chacune leur part.
+ * Une part par étape ; une étape trop grosse est coupée en plusieurs parts par paquets d'éléments
+ * (sauf dossiers, qui doit voir toutes ses news ensemble pour les grouper). Le 30/11 à 20:00 UTC, une part de 208 Ko
+ * n'a pas pu être lue par Haiku : on vise au plus PART_MAX octets par part.
  */
-const PARTS: Record<string, string[]> = {
-  petites: ["xlink", "regroup", "magnitude", "questions", "refit"],
-  dossiers: ["dossiers"],
-  analysis: ["analysis"],
-  long: ["long"],
+const PART_MAX = 90_000;
+const STEP_KEYS = ["xlink", "regroup", "magnitude", "dossiers", "analysis", "questions", "refit", "long"];
+/** Liste découpable de chaque section (les autres clés, contexte commun, sont recopiées dans chaque part) */
+const LIST_KEY: Record<string, string | null> = {
+  xlink: "items", regroup: "items", magnitude: "items", dossiers: null, analysis: "dossiers", questions: "items", refit: "items", long: "items",
 };
 const DOC_STEPS: Record<string, string> = {
   xlink: "5", regroup: "6", magnitude: "7", dossiers: "8", analysis: "8 bis", questions: "8 ter", refit: "9", long: "10",
 };
-const partFile = (base: string, part: string, kind: "in" | "res") =>
-  base.replace(/\.json$/, "") + (kind === "in" ? `-part-${part}.json` : `-res-${part}.json`);
+const stem = (base: string) => base.replace(/\.json$/, "");
+const partFile = (base: string, part: string, kind: "in" | "res") => `${stem(base)}-${kind === "in" ? "part" : "res"}-${part}.json`;
+const manifestFile = (base: string) => `${stem(base)}-parts.json`;
+type Manifest = { part: string; step: string }[];
 
 /** Une section préparée est vide si elle n'a aucun élément à traiter */
 function isEmpty(section: unknown): boolean {
@@ -230,37 +234,68 @@ function isEmpty(section: unknown): boolean {
   return true;
 }
 
+/** Coupe une section en morceaux d'au plus PART_MAX octets (au moins un élément par morceau) */
+function chunkSection(step: string, section: Record<string, unknown>): Record<string, unknown>[] {
+  const key = LIST_KEY[step];
+  const list = key ? section[key] : null;
+  if (!key || !Array.isArray(list) || JSON.stringify(section).length <= PART_MAX) return [section];
+  const base = JSON.stringify({ ...section, [key]: [] }).length;
+  const chunks: Record<string, unknown>[] = [];
+  let cur: unknown[] = [];
+  let size = base;
+  for (const el of list) {
+    const n = JSON.stringify(el).length + 1;
+    if (cur.length && size + n > PART_MAX) {
+      chunks.push({ ...section, [key]: cur });
+      cur = [];
+      size = base;
+    }
+    cur.push(el);
+    size += n;
+  }
+  if (cur.length) chunks.push({ ...section, [key]: cur });
+  return chunks;
+}
+
+/** Retire les parts et résultats d'un découpage précédent : merge ne doit réunir que ceux de ce passage */
+function cleanParts(pendingFile: string) {
+  const dir = dirname(resolve(pendingFile));
+  const prefix = basename(stem(pendingFile));
+  for (const f of readdirSync(dir))
+    if (f.startsWith(`${prefix}-part-`) || f.startsWith(`${prefix}-res-`) || f === `${prefix}-parts.json`) rmSync(join(dir, f), { force: true });
+}
+
 function split(pendingFile: string) {
   const all = JSON.parse(readFileSync(pendingFile, "utf8")) as Record<string, unknown>;
-  // Pas de part ni de résultat d'un découpage précédent : merge ne doit réunir que ceux de ce passage
-  for (const part of Object.keys(PARTS)) for (const kind of ["in", "res"] as const) rmSync(partFile(pendingFile, part, kind), { force: true });
-  const made: string[] = [];
-  for (const [part, keys] of Object.entries(PARTS)) {
-    const sub: Record<string, unknown> = {};
-    for (const k of keys) if (!isEmpty(all[k])) sub[k] = all[k];
-    if (!Object.keys(sub).length) continue;
-    const file = partFile(pendingFile, part, "in");
-    writeFileSync(file, JSON.stringify(sub));
-    const steps = Object.keys(sub).map((k) => `${k} (étape ${DOC_STEPS[k]})`).join(", ");
-    made.push(part);
-    console.log(`Part « ${part} » : ${steps} → ${file} ; résultats attendus dans ${partFile(pendingFile, part, "res")}`);
+  cleanParts(pendingFile);
+  const manifest: Manifest = [];
+  for (const step of STEP_KEYS) {
+    if (isEmpty(all[step])) continue;
+    const chunks = chunkSection(step, all[step] as Record<string, unknown>);
+    chunks.forEach((chunk, i) => {
+      const part = chunks.length > 1 ? `${step}-${i + 1}` : step;
+      const file = partFile(pendingFile, part, "in");
+      writeFileSync(file, JSON.stringify({ [step]: chunk }));
+      manifest.push({ part, step });
+      console.log(`Part « ${part} » : ${step} (étape ${DOC_STEPS[step]}) → ${file} ; résultats attendus dans ${partFile(pendingFile, part, "res")}`);
+    });
   }
-  if (!made.length) console.log("Aucune étape annexe à faire : rien à découper.");
-  else console.log(`${made.length} part(s) : ${made.join(", ")}.`);
+  writeFileSync(manifestFile(pendingFile), JSON.stringify(manifest));
+  if (!manifest.length) console.log("Aucune étape annexe à faire : rien à découper.");
+  else console.log(`${manifest.length} part(s), un sous-agent par part : ${manifest.map((m) => m.part).join(", ")}.`);
 }
 
 function merge(resultsFile: string, pendingFile: string) {
-  const out: Record<string, unknown> = {};
+  let manifest: Manifest;
+  try {
+    manifest = JSON.parse(readFileSync(manifestFile(pendingFile), "utf8")) as Manifest;
+  } catch (e) {
+    throw new InputError(`Liste des parts illisible (${manifestFile(pendingFile)}) : lancer d'abord npm run annexes -- split (${message(e)})`);
+  }
+  const out: Record<string, unknown[]> = {};
   const problems: string[] = [];
-  for (const part of Object.keys(PARTS)) {
-    const inFile = partFile(pendingFile, part, "in");
+  for (const { part, step } of manifest) {
     const resFile = partFile(pendingFile, part, "res");
-    let expected: Record<string, unknown>;
-    try {
-      expected = JSON.parse(readFileSync(inFile, "utf8")) as Record<string, unknown>;
-    } catch {
-      continue; // part non créée par split : rien à attendre
-    }
     let res: unknown;
     try {
       res = JSON.parse(readFileSync(resFile, "utf8"));
@@ -268,20 +303,17 @@ function merge(resultsFile: string, pendingFile: string) {
       problems.push(`part « ${part} » : ${resFile} absent ou JSON illisible (${message(e)})`);
       continue;
     }
-    if (!res || typeof res !== "object" || Array.isArray(res)) {
-      problems.push(`part « ${part} » : ${resFile} doit être un objet { étape: [...] }`);
+    const v = res && typeof res === "object" && !Array.isArray(res) ? (res as Record<string, unknown>)[step] : Array.isArray(res) ? res : undefined;
+    if (!Array.isArray(v)) {
+      problems.push(`part « ${part} » : section « ${step} » absente ou pas un tableau`);
       continue;
     }
-    for (const k of Object.keys(expected)) {
-      const v = (res as Record<string, unknown>)[k];
-      if (v === undefined) problems.push(`part « ${part} » : section « ${k} » absente`);
-      else out[k] = v;
-    }
+    (out[step] ??= []).push(...v);
   }
   writeFileSync(resultsFile, JSON.stringify(out));
-  console.log(`Résultats réunis → ${resultsFile} : ${Object.keys(out).join(", ") || "aucune section"}.`);
+  console.log(`Résultats réunis → ${resultsFile} : ${Object.keys(out).map((k) => `${k} (${out[k].length})`).join(", ") || "aucune section"}.`);
   if (problems.length) {
-    console.error("À savoir (l'envoi signalera les étapes manquantes, qui repasseront au passage suivant) :");
+    console.error("Parts manquantes : les faire soi-même (même consigne, même fichier de résultats) puis relancer merge, ou laisser l'étape repasser au passage suivant :");
     for (const p of problems) console.error(`- ${p}`);
   }
 }
