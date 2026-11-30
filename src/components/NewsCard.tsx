@@ -36,10 +36,10 @@ function outletOf(a: Article, s: NonNullable<Mention["sources"]>): { key: string
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_full, title_fr, summary_fr, title_en, summary_en, lang, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, origin_host, origin_name, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind, url, lang)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
+  "id, title, title_full, title_fr, summary_fr, title_en, summary_en, lang, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, origin_host, origin_name, content_status, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind, url, lang)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
 
 type XStats = { views: number | null; likes: number; reposts: number; quotes: number; posted_at?: string | null };
-export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; origin_host?: string | null; origin_name?: string | null; mentions: Mention[]; x_posts?: XStats[] };
+export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; origin_host?: string | null; origin_name?: string | null; content_status?: string | null; mentions: Mention[]; x_posts?: XStats[] };
 
 export type Cluster = {
   id: number;
@@ -216,6 +216,8 @@ export function describe(c: Cluster) {
     excerpt,
     // Traduction française seule : affichée comme un texte français, sans bascule
     originalIsFrench: frenchOnly || (!foreignLang && isFrench(title)),
+    /** Texte de l'article déjà lu par la collecte : lisible sur place (jamais pour une langue étrangère) */
+    readable: !foreignLang && press.some((a) => a.content_status === "ok"),
     /** Drapeau de la carte : langue d'origine traduite, sinon français, sinon pays du média anglophone */
     flag: foreignLang ?? nativeFlag(!foreignLang && isFrench(title), main?.url, main?.origin_host),
     /** Langue d'origine d'une source étrangère (ja, zh, ko, de…), sinon null : drapeau et bascule EN | FR */
@@ -582,6 +584,7 @@ export function NewsCard({
         originalIsFrench={d.originalIsFrench}
         translatedFrom={d.foreignLang}
         flag={d.flag}
+        readId={d.readable ? c.id : undefined}
         why={c.why_fr}
         longFr={c.long_fr}
         whyMode="fr"
