@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "collect": "tsx collect.ts",
+    "archive": "tsx archive.ts",
     "pending": "tsx ai/pending.ts",
     "apply": "tsx ai/apply.ts",
     "split": "tsx ai/split.ts",

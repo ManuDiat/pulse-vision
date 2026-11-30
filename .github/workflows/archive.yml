@@ -1,0 +1,64 @@
+name: Archive froide
+
+# Chaque jour de plus de 30 jours part en JSON gzip dans les Releases du dépôt privé
+# ManuDiat/pulse-vision-archives, est relu et recompté, puis entre dans archive_days avec ses fiches de
+# mémoire longue (collector/archive.ts, migration 0055). La purge n'efface que les jours vérifiés.
+on:
+  # 03:17 UTC : à l'écart de la collecte (:39 et :55) et de la notation (:59)
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Essai à sec : calcule l'export d'un jour sans rien téléverser ni écrire en base"
+        type: boolean
+        default: false
+      day:
+        description: "Jour de l'essai à sec (AAAA-MM-JJ, UTC ; vide = la veille)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: archive
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          # src/lib : liste des acteurs partagée avec le site (src/lib/actors.ts)
+          sparse-checkout: |
+            collector
+            src/lib
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: collector/package-lock.json
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - name: Archiver les jours de plus de 30 jours
+        if: ${{ !inputs.dry_run }}
+        run: npx tsx archive.ts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ARCHIVE_TOKEN: ${{ secrets.ARCHIVE_TOKEN }}
+      - name: Essai à sec
+        if: ${{ inputs.dry_run }}
+        run: |
+          if [ -n "$DAY" ]; then npx tsx archive.ts --dry-run --day "$DAY"; else npx tsx archive.ts --dry-run; fi
+        env:
+          DAY: ${{ inputs.day }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ARCHIVE_TOKEN: ${{ secrets.ARCHIVE_TOKEN }}
