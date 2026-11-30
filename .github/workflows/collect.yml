@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   # Lancement normal (workflow_dispatch) : passe toujours. Lancement de secours (schedule) : passe
-  # seulement si aucun autre passage de ce workflow n'a démarré dans les 40 dernières minutes.
+  # seulement si aucun lancement normal (workflow_dispatch sur main, non annulé) n'a démarré dans les 40 dernières minutes.
   garde:
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -41,7 +41,7 @@ jobs:
           since=$(date -u -d '40 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
           # En cas d'erreur de l'API, on collecte quand même : mieux vaut un passage en double qu'un trou
           recent=$(gh api "repos/$REPO/actions/workflows/collect.yml/runs?per_page=20" \
-            --jq "[.workflow_runs[] | select(.id != $RUN_ID) | select((.run_started_at // .created_at) >= \"$since\")] | length" || echo 0)
+            --jq "[.workflow_runs[] | select(.id != $RUN_ID) | select(.head_branch == \"main\") | select(.event == \"workflow_dispatch\") | select(.conclusion != \"cancelled\") | select((.run_started_at // .created_at) >= \"$since\")] | length" || echo 0)
           if [ "${recent:-0}" -gt 0 ]; then
             echo "Un passage a démarré depuis $since : secours inutile, arrêt."
             echo "go=false" >> "$GITHUB_OUTPUT"

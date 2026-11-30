@@ -4,14 +4,13 @@
 -- Elle est remplacée par une recherche calculée à la volée sur les 30 derniers jours : rien de stocké.
 
 -- Chaque mot (2 caractères ou plus, 6 mots au plus) doit apparaître dans le texte, en début ou milieu de mot
--- (« robot » trouve aussi « robotique »). Mesuré le 30/11 : 0,33 s pour 7 000 articles. Délai maximal 8 s :
--- au-delà, la page Archives garde les résultats sur les titres et résumés.
+-- (« robot » trouve aussi « robotique »). Mesuré le 30/11 : 0,35 s pour 7 000 articles (de l'ordre de 3 s à 30 jours pleins).
+-- En cas d'erreur, la page Archives garde les résultats sur les titres et résumés.
 create or replace function search_body_clusters(p_query text, p_limit int default 1000)
 returns setof bigint
 language sql stable
 security definer
 set search_path = public
-set statement_timeout = '8s'
 as $$
   with words as (
     select '%' || replace(replace(replace(w, '\', '\\'), '%', '\%'), '_', '\_') || '%' as pat
@@ -30,8 +29,11 @@ $$;
 revoke execute on function search_body_clusters(text, int) from public, anon, authenticated;
 grant execute on function search_body_clusters(text, int) to service_role;
 
+-- Verrou court : si une collecte tient la table, la migration échoue proprement et sera relancée.
+set lock_timeout = '10s';
 drop index if exists articles_search_body_idx;
 alter table articles drop column if exists search_body;
+reset lock_timeout;
 
 -- Purge : mêmes règles qu'en 0043, plus les tables qui n'avaient aucune limite.
 -- Clics de navigation (goûts implicites) 180 jours, relevés de notation 180 jours,

@@ -126,7 +126,8 @@ async function run() {
   } catch (e) {
     failure = e;
   } finally {
-    // Le site en tire le témoin des empreintes (dernier passage réussi)
+    // Le site en tire le témoin des empreintes (dernier passage réussi). Isolé : ne masque pas l'erreur du calcul
+    try {
     const { error } = await db()
       .from("runs")
       .insert({
@@ -137,6 +138,9 @@ async function run() {
         summary: { ...stats, ...(failure ? { error: (failure instanceof Error ? failure.message : String(failure)).slice(0, 500) } : {}) },
       });
     if (error) console.warn(`Journal des empreintes non écrit : ${error.message}`);
+    } catch (e) {
+      console.warn(`Journal des empreintes non écrit : ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
   if (failure) throw failure;
 }

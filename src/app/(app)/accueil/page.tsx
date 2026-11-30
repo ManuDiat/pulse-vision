@@ -180,7 +180,7 @@ export default async function Accueil() {
     // Questions suivies (idée 14) : sans historique, une lecture ratée masque seulement le bloc
     loadQuestions(supabase, { withHits: false }),
     // Témoins des étapes : collecte, comptes X, empreintes, notation
-    getPipelineStatus(),
+    getPipelineStatus().catch(() => []),
   ]);
   const error = windowRes.error ?? movedRes.error ?? lateRes.error ?? extraRes.error;
   // Les émetteurs rarement repris restent dans la vue, pas à l'accueil
@@ -223,8 +223,11 @@ export default async function Accueil() {
     const out = new Map<number, string>();
     await Promise.all(
       chunks(dossierIds).map(async (part) => {
-        const { data: ds } = await supabase.from("dossiers").select("id, title_fr").in("id", part);
-        for (const d of (ds ?? []) as { id: number; title_fr: string }[]) out.set(d.id, d.title_fr);
+        // Noms des dossiers : accessoires, une panne ne doit pas empêcher l'affichage de l'accueil
+        try {
+          const { data: ds } = await supabase.from("dossiers").select("id, title_fr").in("id", part);
+          for (const d of (ds ?? []) as { id: number; title_fr: string }[]) out.set(d.id, d.title_fr);
+        } catch {}
       }),
     );
     return out;

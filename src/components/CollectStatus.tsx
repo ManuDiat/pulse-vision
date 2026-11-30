@@ -42,12 +42,12 @@ export type PipelineStage = { key: string; label: string; lastAt: Date | null; s
 export async function getPipelineStatus(): Promise<PipelineStage[]> {
   const supabase = db();
   const lastOk = (kind: string) =>
-    supabase.from("runs").select("finished_at").eq("kind", kind).in("status", ["ok", "partial"]).order("id", { ascending: false }).limit(1).maybeSingle();
+    supabase.from("runs").select("finished_at").eq("kind", kind).in("status", ["ok", "partial"]).not("finished_at", "is", null).order("finished_at", { ascending: false }).limit(1).maybeSingle();
   const results = await Promise.all([
     lastOk("collect"),
     lastOk("collect_x"),
     lastOk("embed"),
-    supabase.from("scoring_runs").select("finished_at").eq("label", "notation").order("started_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("scoring_runs").select("finished_at").eq("label", "notation").not("finished_at", "is", null).order("finished_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const labels: [string, string][] = [
     ["collect", "Collecte"],

@@ -434,6 +434,9 @@ async function main() {
   let pruned: unknown = 0;
   let texts: Record<string, number> | string = {};
   let fatal: unknown = null;
+  let hasFatal = false;
+  /** Comptes X non lus faute de temps (reportés au passage suivant) : notés dans le journal */
+  let timeSkipped = 0;
   /** Une étape de fin : une erreur est notée, sans couper les étapes suivantes */
   const step = async (name: string, fn: () => Promise<void>) => {
     try {
@@ -479,8 +482,9 @@ async function main() {
     // de fin tiennent sous la limite de 40 min du job ; les comptes restants passent en tête au tour suivant
     const X_READ_BUDGET_MS = 25 * 60_000;
     const skipped = new Set<number>();
-    const startOne = () => {
-      if (next >= sources.length) return;
+    // Boucle (et non récursion) : une longue série de comptes reportés ne peut pas épuiser la pile
+    const startOne = (): void => {
+      while (next < sources.length) {
       const src = sources[next++];
       // Compte X en pause (limite de X atteinte, jeton refusé) : on ne lit plus rien pendant ce passage
       // Au-delà de 25 min, les comptes suivis passent quand même : leurs posts viennent du fil Abonnements déjà lu, sans requête à X
@@ -489,11 +493,13 @@ async function main() {
       if (ONLY_X && (xReadsPaused() || (Date.now() - startedAt > X_READ_BUDGET_MS && !free))) {
         skipped.add(src.id);
         fetches.set(src.id, Promise.resolve({ items: [] }));
-        return startOne();
+        continue;
       }
       const p = fetchSource(src, { known: knownNorms });
       fetches.set(src.id, p);
       p.catch(() => {}).finally(startOne);
+      return;
+      }
     };
     for (let i = 0; i < CONCURRENCY; i++) startOne();
     const outcomeOf = async (id: number) => {
@@ -505,6 +511,7 @@ async function main() {
       try {
         const outcome = await outcomeOf(src.id);
         if (skipped.has(src.id)) {
+          if (!xReadsPaused()) timeSkipped++;
           report[src.name] = xReadsPaused() ? "reporté (compte X en pause)" : "reporté (temps écoulé)";
           continue;
         }
@@ -541,7 +548,8 @@ async function main() {
         failures++;
         report[src.name] = `ERREUR : ${msg}`;
         days.push({ source_id: src.id, passes: 1, errors: 1 });
-        // Un échec de cet enregistrement (base indisponible) ne coupe pas les sources suivantes
+        // Un échec de cet enregistrement (base indisponible, réponse ou exception) ne coupe pas les sources suivantes
+        try {
         const { error } = await supabase
           .from("sources")
           .update({
@@ -552,6 +560,9 @@ async function main() {
           })
           .eq("id", src.id);
         if (error) console.warn(`Statut en erreur non enregistré (${src.name}) : ${error.message}`);
+        } catch (e2) {
+          console.warn(`Statut en erreur non enregistré (${src.name}) : ${errText(e2)}`);
+        }
       }
     }
 
@@ -583,11 +594,11 @@ async function main() {
       });
     }
     // Sujets suivis : rattache les news touchées aux sujets d'Emmanuel
-    await step("sujets suivis", async () => {
-      for (let i = 0; i < ids.length; i += 500) {
+    for (let i = 0; i < ids.length; i += 500) {
+      await step(`sujets suivis ${i + 1}-${Math.min(i + 500, ids.length)}`, async () => {
         must(await supabase.rpc("refresh_topic_matches", { p_topic: null, p_ids: ids.slice(i, i + 500), p_days: 14 }), "sujets suivis");
-      }
-    });
+      });
+    }
     if (!ONLY_X) {
       // Texte complet des nouveaux articles
       await step("texte complet", async () => {
@@ -610,11 +621,12 @@ async function main() {
   } catch (e) {
     // Erreur avant les étapes de fin (lecture des sources, index récent) : passage en erreur
     fatal = e;
+    hasFatal = true;
   } finally {
     // Le journal est toujours écrit, même après une erreur : le site s'en sert pour ses témoins
     const xPaused = ONLY_X && xReadsPaused();
     const stepFailed = Object.keys(stepErrors).length > 0;
-    const status = fatal
+    const status = hasFatal
       ? "error"
       : xPaused
         ? "partial"
@@ -635,8 +647,8 @@ async function main() {
         texts,
         sources: report,
         ...(stepFailed ? { step_errors: stepErrors } : {}),
-        ...(fatal ? { error: errText(fatal).slice(0, 500) } : {}),
-        ...(ONLY_X ? { comptes_x: xAccountsReport() } : {}),
+        ...(hasFatal ? { error: errText(fatal).slice(0, 500) } : {}),
+        ...(ONLY_X ? { comptes_x: xAccountsReport(), reportes_temps: timeSkipped } : {}),
       },
     });
     if (error) {
@@ -651,7 +663,7 @@ async function main() {
     if (xPaused) console.log(`::warning title=Compte X en pause::${JSON.stringify(xAccountsReport())} ; comptes restants reportés au passage suivant`);
     if (status === "error") process.exitCode = 1;
   }
-  if (fatal) throw fatal;
+  if (hasFatal) throw fatal;
 }
 
 main().catch((e) => {
