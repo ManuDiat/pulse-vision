@@ -7,6 +7,8 @@
  * Ces données se remplissent depuis leur mise en ligne : les vues le disent quand elles sont encore maigres.
  * Composants serveur ; tout texte venu des flux ou de X est affiché comme texte, jamais comme HTML.
  */
+import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
+import { withShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { TitleText } from "@/components/ForeignTitle";
@@ -856,8 +858,8 @@ export async function StabiliteView({ supabase, base }: ViewProps) {
   });
   const last = shots[shots.length - 1][1];
   const topIds = [...last].filter(([, r]) => r <= TOP).sort((a, b) => a[1] - b[1]).map(([id]) => id);
-  const { data: cs } = await supabase.from("clusters").select("id, title_fr, category").in("id", topIds);
-  const info = new Map(((cs ?? []) as { id: number; title_fr: string | null; category: string | null }[]).map((c) => [c.id, c]));
+  const { data: cs } = await supabase.from("clusters").select(`id, title_fr, category, ${TITLE_EXTRA}`).in("id", topIds);
+  const info = new Map((await withShown((cs ?? []) as (TitleFields & { id: number; title_fr: string | null; category: string | null })[])).map((c) => [c.id, c]));
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
@@ -875,7 +877,7 @@ export async function StabiliteView({ supabase, base }: ViewProps) {
                 <Link href={loupe(base, id)} className="flex items-baseline gap-2 text-body hover:text-fg">
                   <span className="w-6 shrink-0 text-right text-xs tabular-nums text-subtle">{last.get(id)}</span>
                   <Dot slug={c?.category ?? null} />
-                  {c?.title_fr ?? "Sans titre"}
+                  {c?.shown ?? "Sans titre"}
                 </Link>
                 <span className="pl-8 text-xs tabular-nums text-subtle" aria-label="Rangs successifs, du plus ancien au plus récent">
                   {path.map((r) => (r == null ? "·" : String(r))).join(" → ")}

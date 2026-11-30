@@ -1,3 +1,5 @@
+import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
+import { withShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
@@ -63,7 +65,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
 
   const loadMain = async () => {
     const { data: light, error } = await fetchPaged<LightRow & { kind: string | null; scored_at: string | null }>((from, to) =>
-      inWindow(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
+      inWindow(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
         .eq("x_only", false)
         .order("first_at", { ascending: false })
         .order("id", { ascending: false })
@@ -101,6 +103,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   const tiers = tiersRes.tiers;
   const error = main.error ?? tiersRes.error;
   const shown = new Set(tiers ? [...tiers.une, ...tiers.pourToi, ...tiers.notables, ...tiers.brief].map((c) => c.id) : []);
+  await withShown(main.rows as (Ranked & TitleFields)[]);
   const bubbles = toBubbles(main.rows, main.names, shown, period === "7j" ? BUBBLES_MAX.week : BUBBLES_MAX.short, undefined, (id) =>
     viewHref({ periode: period, theme: theme?.slug }, "loupe", { news: id }),
   );

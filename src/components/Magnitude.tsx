@@ -1,3 +1,4 @@
+import { LangText } from "./ReadLang";
 import { describe, ago, type Cluster } from "./NewsCard";
 import { MAGNITUDE_LABEL, type Magnitude } from "@/lib/magnitude";
 import type { ReactNode } from "react";
@@ -49,7 +50,7 @@ export function BriefRow({ c, children, anchor }: { c: Cluster; children?: React
   const label = (
     <>
       <span className="w-14 shrink-0 text-xs tabular-nums text-subtle">{ago(c.published_at ?? c.first_seen_at)}</span>
-      <span className="min-w-0 flex-1 text-[15px] text-body group-hover:text-fg group-hover/brief:text-fg">{d.title}</span>
+      <span className="min-w-0 flex-1 text-[15px] text-body group-hover:text-fg group-hover/brief:text-fg"><LangText vo={d.title} fr={d.originalIsFrench ? d.title : c.title_fr} /></span>
       {d.mainSource && (
         <span className="hidden shrink-0 whitespace-nowrap text-xs text-subtle sm:inline">
           {d.mainSource}

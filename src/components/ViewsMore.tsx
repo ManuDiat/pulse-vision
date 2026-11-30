@@ -2,6 +2,8 @@
  * Vues du lot 18 (galerie 4) : voix récurrentes, modèles Hugging Face en tendance, papiers les plus repris, frontières de langue.
  * Composants serveur, aucune donnée nouvelle : titres, articles collectés, mentions et langue déclarée des sources.
  */
+import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
+import { withShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
@@ -215,11 +217,11 @@ export async function PapiersView({ supabase, rows, scope, base }: ViewProps) {
   for (const part of chunks([...firstSeen.keys()], 200)) {
     const [{ data, error }, { data: cl, error: e2 }] = await Promise.all([
       fetchPaged<A>((from, to) => supabase.from("articles").select("cluster_id, mentions(source_id, sources(kind))").in("cluster_id", part).order("id").range(from, to), CAP),
-      supabase.from("clusters").select("id, title_fr, category").in("id", part),
+      supabase.from("clusters").select(`id, title_fr, category, ${TITLE_EXTRA}`).in("id", part),
     ]);
     if (error || e2) return <Failed />;
     if (data.length >= CAP) partial = true;
-    for (const c of cl ?? []) meta.set(c.id, { title: c.title_fr, category: c.category });
+    for (const c of await withShown((cl ?? []) as (TitleFields & { id: number; category: string | null })[])) meta.set(c.id, { title: c.shown, category: c.category });
     for (const a of data)
       for (const m of a.mentions ?? []) {
         const map = m.sources?.kind === "rss" ? press : m.sources?.kind === "x" ? xs : null;

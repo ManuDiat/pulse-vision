@@ -1,3 +1,4 @@
+import { getReadLang } from "@/lib/readlang-server";
 import Link from "next/link";
 import { db } from "@/lib/supabase";
 import { colorOf } from "@/components/BubbleMap";
@@ -398,7 +399,8 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const askedTopic = one(p.suivi);
   const followed = topics.find((t) => t.slug === askedTopic) ?? null;
   const lostTopic = topicFilterable && !!askedTopic && !followed;
-  const { rows, dossiers, error } = await loadViewData(supabase, hours, theme?.slug ?? null, followed?.id ?? null);
+  const readLang = await getReadLang();
+  const { rows, dossiers, error } = await loadViewData(supabase, hours, theme?.slug ?? null, followed?.id ?? null, readLang);
   // Seuls des paramètres validés arrivent aux vues : identifiants entiers, choix dans une liste fermée
   const id = (v: string | undefined) => (v && /^\d{1,12}$/.test(v) ? v : undefined);
   const short = (v: string | undefined, re: RegExp) => (v && re.test(v) ? v : undefined);
@@ -492,7 +494,7 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
           <IconError /> Impossible de charger les news : {error.message}
         </p>
       ) : (
-        <Component supabase={supabase} rows={rows} dossiers={dossiers} cats={cats} scope={scope} params={params} base={base} />
+        <Component supabase={supabase} rows={rows} dossiers={dossiers} cats={cats} scope={scope} params={params} base={base} readLang={readLang} />
       )}
     </div>
   );
