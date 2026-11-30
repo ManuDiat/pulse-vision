@@ -30,7 +30,8 @@ export const dur = (ms: number) => {
   return `${(Math.round((h / 24) * 10) / 10).toLocaleString("fr-FR")} j`;
 };
 export const t = (r: ViewRow) => Date.parse(r.first_at);
-export const title = (r: ViewRow) => r.title_fr ?? "Sans titre";
+/** Titre affiché d'une news, dans la langue de lecture choisie (les calculs sur les mots lisent title_fr) */
+export const title = (r: ViewRow) => r.shown ?? r.title_fr ?? "Sans titre";
 
 /** Dossiers de la période : épisodes dans l'ordre, nom, thème dominant */
 export function dossiersOf(rows: ViewRow[], names: Map<number, string>) {
@@ -46,7 +47,7 @@ export function dossiersOf(rows: ViewRow[], names: Map<number, string>) {
     const cats = new Map<string, number>();
     for (const i of items) if (i.category) cats.set(i.category, (cats.get(i.category) ?? 0) + 1);
     const category = [...cats.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-    return { id, name: names.get(id) ?? items.find((i) => i.title_fr)?.title_fr ?? "Sans titre", items, category, first: t(items[0]), last: t(items[items.length - 1]) };
+    return { id, name: names.get(id) ?? items.map(title).find((t) => t !== "Sans titre") ?? "Sans titre", items, category, first: t(items[0]), last: t(items[items.length - 1]) };
   });
 }
 

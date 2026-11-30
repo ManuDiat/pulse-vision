@@ -5,9 +5,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { chunks } from "@/lib/tiers";
-
-/** Écritures non latines (cyrillique, hébreu, arabe, thaï, kana, idéogrammes, hangûl) */
-export const NON_LATIN = /[\u0370-\u03FF\u0400-\u04FF\u0590-\u06FF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF66-\uFF9F]/;
+import { mostlyNonLatin } from "@/lib/script";
+export { NON_LATIN, mostlyNonLatin } from "@/lib/script";
 
 /** Texte étranger dont la news n'est pas encore traduite (rare : les vues ne lisent que des news notées) */
 export const PENDING = "Texte en langue étrangère, traduit au prochain tri";
@@ -16,13 +15,6 @@ export const PENDING = "Texte en langue étrangère, traduit au prochain tri";
 export const langOfMentions = (ms: { sources: { lang?: string | null } | null }[] | null | undefined) => (ms ?? []).find((m) => m.sources?.lang)?.sources?.lang ?? null;
 
 export type English = { lang: string | null; title_en: string | null };
-
-/** Écrit surtout dans une écriture non latine (au moins 30 % des lettres) : un nom chinois cité dans un texte anglais ne compte pas */
-export const mostlyNonLatin = (text: string) => {
-  // Lettres seulement, des deux côtés du rapport : les chiffres d'une écriture non latine ne comptent pas
-  const letters = text.match(/\p{L}/gu) ?? [];
-  return letters.length > 0 && letters.filter((l) => NON_LATIN.test(l)).length / letters.length >= 0.3;
-};
 
 /** Texte venu d'une source étrangère (sources.lang renseignée) ou écrit surtout dans une écriture non latine */
 export const isForeign = (text: string | null | undefined, srcLang?: string | null) => Boolean(srcLang) || (!!text && mostlyNonLatin(text));

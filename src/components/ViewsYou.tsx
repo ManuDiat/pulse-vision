@@ -3,6 +3,8 @@
  * l'accord avec les avis relit aussi les news écartées (« pas pour moi »), masquées des autres vues.
  * Les réglages passent par l'URL (listes fermées).
  */
+import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
+import { withShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { FeedbackButtons } from "@/components/FeedbackButtons";
@@ -57,7 +59,7 @@ function Ranked({ list, base, note }: { list: ViewRow[]; base: ViewBase; note?: 
 }
 
 // 1. Accord avec mes avis : les scores de pertinence correspondent-ils à tes « Intéressant » et « Pas pour moi » ?
-type Avis = { id: number; title_fr: string | null; category: string | null; relevance: number | null; verdict: number; verdict_reason: string | null };
+type Avis = { id: number; title_fr: string | null; category: string | null; relevance: number | null; verdict: number; verdict_reason: string | null } & TitleFields & { shown?: string | null };
 const BUCKETS = [
   { name: "70 et plus", lo: 70, hi: 101 },
   { name: "58 à 69", lo: 58, hi: 70 },
@@ -69,7 +71,7 @@ export async function AccordView({ supabase, cats, base }: ViewProps) {
   const { data, error } = await fetchPaged<Avis>((from, to) =>
     supabase
       .from("clusters")
-      .select("id, title_fr, category, relevance, verdict, verdict_reason")
+      .select(`id, title_fr, category, relevance, verdict, verdict_reason, ${TITLE_EXTRA}`)
       .not("verdict", "is", null)
       .not("relevance", "is", null)
       .gte("verdict_at", since)
@@ -78,7 +80,7 @@ export async function AccordView({ supabase, cats, base }: ViewProps) {
       .range(from, to),
   );
   if (error) return <Empty>Tes avis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
-  const avis = data;
+  const avis = await withShown(data);
   if (!avis.length) return <Empty>Aucun avis donné sur une news notée ces 30 derniers jours.</Empty>;
   const yes = avis.filter((a) => a.verdict === 1);
   const no = avis.filter((a) => a.verdict === -1);
@@ -150,7 +152,7 @@ export async function AccordView({ supabase, cats, base }: ViewProps) {
                 <li key={a.id} className="flex items-baseline justify-between gap-3 border-b border-line py-2 text-sm last:border-b-0">
                   <span className="flex min-w-0 items-baseline gap-2 text-body">
                     <Dot slug={a.category} />
-                    {a.title_fr ?? "Sans titre"}
+                    {(a.shown ?? a.title_fr) ?? "Sans titre"}
                   </span>
                   <span className="shrink-0 tabular-nums text-subtle">{a.relevance}</span>
                 </li>
@@ -169,7 +171,7 @@ export async function AccordView({ supabase, cats, base }: ViewProps) {
                   <Link href={loupe(base, a.id)} className={`${rowLink} text-sm`}>
                     <span className="flex min-w-0 items-baseline gap-2">
                       <Dot slug={a.category} />
-                      {a.title_fr ?? "Sans titre"}
+                      {(a.shown ?? a.title_fr) ?? "Sans titre"}
                     </span>
                     <span className="shrink-0 tabular-nums text-subtle">{a.relevance}</span>
                   </Link>

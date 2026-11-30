@@ -3,6 +3,8 @@
  * heures de publication par rédaction (articles, mentions), langue et type des sources, dates des news.
  * On ne sait pas qui a repris qui : l'ordre affiché est l'ordre d'arrivée.
  */
+import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
+import { withShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge } from "@/components/Magnitude";
@@ -626,7 +628,7 @@ export async function SemaineSemaineView({ supabase, cats }: ViewProps) {
 }
 
 // G4 38. Le mois en une page : les 10 affaires du mois, leur taille et leur durée
-type MonthRow = { id: number; dossier_id: number | null; first_at: string; source_count: number; category: string | null; title_fr: string | null };
+type MonthRow = TitleFields & { shown?: string | null; id: number; dossier_id: number | null; first_at: string; source_count: number; category: string | null; title_fr: string | null };
 export async function MoisPageView({ supabase, base }: ViewProps) {
   const nowDubai = new Date(Date.now() + 4 * H);
   const monthStart = Date.UTC(nowDubai.getUTCFullYear(), nowDubai.getUTCMonth(), 1) - 4 * H;
@@ -635,7 +637,7 @@ export async function MoisPageView({ supabase, base }: ViewProps) {
     (from, to) =>
       supabase
         .from("clusters")
-        .select("id, dossier_id, first_at, source_count, category, title_fr")
+        .select(`id, dossier_id, first_at, source_count, category, title_fr, ${TITLE_EXTRA}`)
         .gte("first_at", new Date(monthStart).toISOString())
         .gt("source_count", 0)
         .eq("x_only", false)
@@ -646,6 +648,7 @@ export async function MoisPageView({ supabase, base }: ViewProps) {
     20000,
   );
   if (error) return <Failed />;
+  await withShown(data);
   const g = new Map<number, MonthRow[]>();
   for (const r of data) g.set(r.dossier_id!, [...(g.get(r.dossier_id!) ?? []), r]);
   const top = [...g]
@@ -675,7 +678,7 @@ export async function MoisPageView({ supabase, base }: ViewProps) {
             <li key={x.id} className={`flex flex-col gap-1 border-t border-line pt-3 ${i === 0 ? "sm:col-span-2" : ""}`}>
               <span className="font-serif text-sm tabular-nums text-subtle">{String(i + 1).padStart(2, "0")}</span>
               <Link href={viewHref(base, "loupe", { dossier: x.id })} className={`font-serif font-bold text-fg [overflow-wrap:anywhere] hover:text-accent ${i === 0 ? "text-2xl" : "text-lg"}`}>
-                {names.get(x.id) ?? main.title_fr ?? "Sans titre"}
+                {names.get(x.id) ?? main.shown ?? main.title_fr ?? "Sans titre"}
               </Link>
               <span className="flex flex-wrap items-center gap-x-3 text-xs text-subtle">
                 <span className="inline-flex items-center gap-1.5">

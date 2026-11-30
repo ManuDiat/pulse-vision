@@ -2,6 +2,7 @@
 import { useId, useState } from "react";
 import { LangFlag } from "./Flags";
 import { IconExternal, IconLanguage } from "./Icons";
+import { useReadLang } from "./ReadLang";
 
 type Props = {
   href: string | undefined;
@@ -17,6 +18,8 @@ type Props = {
    * Le texte d'origine n'est jamais affiché.
    */
   translatedFrom?: string | null;
+  /** Drapeau à montrer (langue traduite, ou fr / en-US / en-GB / en-IN pour une news lue dans sa langue) */
+  flag?: string | null;
   size?: "lg" | "md" | "sm";
   /** Niveau du titre dans la page (h2 sous une rubrique h1, h3 sous un thème…) */
   as?: "h2" | "h3" | "h4";
@@ -82,9 +85,12 @@ function LangSwitch({ fr, onChange, label, english }: { fr: boolean; onChange: (
 
 /** Titre, infos et texte d'un sujet, dans la langue d'origine avec bascule vers le français. */
 export function CardText(props: Props) {
-  const { href, title, excerpt, titleFr, summaryFr, originalIsFrench, translatedFrom, size = "md", as: H = "h2", why, whyMode = "fr", longFr, compact, meta, children } =
+  const { href, title, excerpt, titleFr, summaryFr, originalIsFrench, translatedFrom, flag: flagCode, size = "md", as: H = "h2", why, whyMode = "fr", longFr, compact, meta, children } =
     props;
-  const [fr, setFr] = useState(false);
+  // Langue de lecture globale (menu) par défaut ; la bascule de la carte la change pour cette carte seulement
+  const global = useReadLang();
+  const [override, setFr] = useState<boolean | null>(null);
+  const fr = override ?? global === "fr";
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
   const textId = useId();
@@ -103,7 +109,8 @@ export function CardText(props: Props) {
   const preview = compact && shownText ? firstSentence(shownText) : shownText;
   const hasMore = Boolean(compact) && ((shownText && preview !== shownText) || showWhy);
   const expanded = !compact || open;
-  const flag = translatedFrom ? <LangFlag lang={translatedFrom} /> : null;
+  const flagLang = translatedFrom ?? flagCode;
+  const flag = flagLang ? <LangFlag lang={flagLang} /> : null;
   const switcher =
     canSwitch || flag ? (
       <div className="flex items-center gap-2">

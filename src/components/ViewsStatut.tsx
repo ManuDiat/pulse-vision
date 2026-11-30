@@ -9,6 +9,8 @@
  * ai_extra n'est lu que pour les news affichées (les plus importantes de la période, par morceaux).
  * Composants serveur ; tout texte venu de l'IA est affiché comme texte, jamais comme HTML.
  */
+import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
+import { withShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { Fragment } from "react";
 import { colorOf } from "@/components/BubbleMap";
@@ -548,7 +550,7 @@ export async function StatutView({ supabase, rows, scope, params, base }: ViewPr
 // ───────────── Dossiers dans le temps ─────────────
 
 const DOSSIERS_MAX = 120;
-type DossierNews = { id: number; title_fr: string | null; first_at: string; dossier_id: number; x: Extra };
+type DossierNews = { id: number; title_fr: string | null; shown: string | null; first_at: string; dossier_id: number; x: Extra };
 type DossierData = { by: Map<number, DossierNews[]>; kept: number; total: number; error: boolean };
 /** Toutes les news (déjà notées avec leurs champs IA) des dossiers présents dans la période, au plus 120 dossiers, les plus importants */
 async function dossierNews(supabase: ViewProps["supabase"], rows: ViewRow[]): Promise<DossierData> {
@@ -557,11 +559,11 @@ async function dossierNews(supabase: ViewProps["supabase"], rows: ViewRow[]): Pr
   const ids = [...all].slice(0, DOSSIERS_MAX);
   const by = new Map<number, DossierNews[]>();
   for (const part of chunks(ids, 60)) {
-    const { data, error } = await fetchPaged<{ id: number; title_fr: string | null; first_at: string; dossier_id: number; ai_extra: unknown }>(
+    const { data, error } = await fetchPaged<TitleFields & { id: number; title_fr: string | null; first_at: string; dossier_id: number; ai_extra: unknown }>(
       (from, to) =>
         supabase
           .from("clusters")
-          .select("id, title_fr, first_at, dossier_id, ai_extra")
+          .select(`id, title_fr, first_at, dossier_id, ai_extra, ${TITLE_EXTRA}`)
           .in("dossier_id", part)
           .not("ai_extra", "is", null)
           .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)")
@@ -570,11 +572,11 @@ async function dossierNews(supabase: ViewProps["supabase"], rows: ViewRow[]): Pr
       3000,
     );
     if (error) return { by, kept: ids.length, total: all.size, error: true };
-    for (const c of data) {
+    for (const c of await withShown(data)) {
       const x = parseExtra(c.ai_extra);
       if (!x || !Number.isFinite(Date.parse(c.first_at))) continue;
       const l = by.get(c.dossier_id);
-      const n = { id: c.id, title_fr: c.title_fr, first_at: c.first_at, dossier_id: c.dossier_id, x };
+      const n = { id: c.id, title_fr: c.title_fr, shown: c.shown, first_at: c.first_at, dossier_id: c.dossier_id, x };
       if (l) l.push(n);
       else by.set(c.dossier_id, [n]);
     }
@@ -676,7 +678,7 @@ export async function DatesDeplaceesView({ supabase, rows, dossiers, scope, base
           <li key={m.key} className="flex flex-col gap-2 rounded-xl border border-line bg-card p-4">
             <span className="flex flex-wrap items-baseline justify-between gap-2">
               <Link href={loupeDossier(base, m.dossier)} className="font-serif text-base/6 font-semibold text-fg hover:text-accent">
-                {dossiers.get(m.dossier) ?? m.to.news.title_fr ?? "Dossier"}
+                {dossiers.get(m.dossier) ?? m.to.news.shown ?? m.to.news.title_fr ?? "Dossier"}
               </Link>
               <span className={`text-xs font-semibold uppercase tracking-wide ${m.dir > 0 ? "text-rose-300" : "text-fresh"}`}>
                 {m.dir > 0 ? "Repoussée" : "Avancée"} de {m.label}
@@ -691,7 +693,7 @@ export async function DatesDeplaceesView({ supabase, rows, dossiers, scope, base
                     {dateLabel(p.date, today)}
                   </span>
                   <span className="text-xs text-subtle">
-                    selon la news du {shortDay(p.news.first_at)} : {p.news.title_fr ?? "Sans titre"}
+                    selon la news du {shortDay(p.news.first_at)} : {(p.news.shown ?? p.news.title_fr) ?? "Sans titre"}
                   </span>
                 </Link>
               ))}
@@ -748,7 +750,7 @@ export async function MaturationView({ supabase, rows, dossiers, scope, base }: 
     return (
       <li className="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-card p-4">
         <Link href={loupeDossier(base, c.id)} className="font-serif text-base/6 font-semibold text-fg hover:text-accent">
-          {dossiers.get(c.id) ?? c.steps[0].title_fr ?? "Dossier"}
+          {dossiers.get(c.id) ?? c.steps[0].shown ?? c.steps[0].title_fr ?? "Dossier"}
         </Link>
         <ol className="m-0 flex list-none flex-wrap items-center gap-x-2 gap-y-1 p-0" aria-label="Statut des news du dossier, de la plus ancienne à la plus récente">
           {idx.map((k, j) => {
@@ -767,7 +769,7 @@ export async function MaturationView({ supabase, rows, dossiers, scope, base }: 
                     <path d="M1 5h11m-3-3 3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 )}
-                <Link href={loupe(base, s.id)} className="flex flex-col hover:opacity-80" title={s.title_fr ?? undefined}>
+                <Link href={loupe(base, s.id)} className="flex flex-col hover:opacity-80" title={(s.shown ?? s.title_fr) ?? undefined}>
                   <StatusTag s={s.x.status} />
                   <span className="text-[11px] text-subtle">{shortDay(s.first_at)}</span>
                 </Link>

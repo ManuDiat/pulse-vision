@@ -4,6 +4,8 @@
  * Le temps passé sur une news n'est pas mesuré. Le site n'a qu'un lecteur (accès par mot de passe) : toutes les
  * interactions et tous les avis sont les siens.
  */
+import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
+import { withShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge } from "@/components/Magnitude";
@@ -48,7 +50,7 @@ async function eventsSince(supabase: ViewProps["supabase"], since: number, kinds
   );
   return { data, error, capped: data.length >= 30000 };
 }
-type Judged = { id: number; title_fr: string | null; relevance: number | null; verdict: number; verdict_at: string | null; first_at: string; category: string | null; scope: number | null; consequence: number | null; source_count: number };
+type Judged = TitleFields & { shown?: string | null } & { id: number; title_fr: string | null; relevance: number | null; verdict: number; verdict_at: string | null; first_at: string; category: string | null; scope: number | null; consequence: number | null; source_count: number };
 const More = ({ shown, total }: { shown: number; total: number }) => (total > shown ? <p className="m-0 text-xs text-subtle">{shown} affichées sur {total}.</p> : null);
 const JUDGED_MAX = 5000;
 /**
@@ -57,7 +59,7 @@ const JUDGED_MAX = 5000;
  */
 async function judgedSince(supabase: ViewProps["supabase"], since: number | null, opts: { theme?: string | null; verdict?: 1 | -1 } = {}) {
   const { data, error } = await fetchPaged<Judged>((from, to) => {
-    let q = supabase.from("clusters").select("id, title_fr, relevance, verdict, verdict_at, first_at, category, scope, consequence, source_count");
+    let q = supabase.from("clusters").select(`id, title_fr, relevance, verdict, verdict_at, first_at, category, scope, consequence, source_count, ${TITLE_EXTRA}`);
     q = opts.verdict ? q.eq("verdict", opts.verdict) : q.not("verdict", "is", null);
     if (since != null) {
       const iso = new Date(since).toISOString();
@@ -66,6 +68,7 @@ async function judgedSince(supabase: ViewProps["supabase"], since: number | null
     if (opts.theme) q = q.eq("category", opts.theme);
     return q.order("verdict_at", { ascending: false, nullsFirst: false }).order("id", { ascending: false }).range(from, to);
   }, JUDGED_MAX);
+  await withShown(data);
   return { data, error, capped: data.length >= JUDGED_MAX };
 }
 const cappedNote = (capped: boolean) => (capped ? ` Calcul sur les ${JUDGED_MAX} avis les plus récents.` : "");
@@ -73,7 +76,7 @@ const JLine = ({ j, base, note }: { j: Judged; base: ViewBase; note: React.React
   <li className="flex flex-col gap-0.5 border-b border-line py-2 last:border-b-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
     <Link href={loupe(base, j.id)} className="flex min-w-0 items-baseline gap-2 text-sm text-body [overflow-wrap:anywhere] hover:text-fg">
       <Dot slug={j.category} />
-      {j.title_fr ?? `Sans titre (news ${j.id})`}
+      {(j.shown ?? j.title_fr) ?? `Sans titre (news ${j.id})`}
     </Link>
     <span className="pl-4 text-xs tabular-nums text-subtle sm:shrink-0 sm:pl-0">{note}</span>
   </li>
@@ -469,9 +472,9 @@ export async function HistoriqueView({ supabase, scope, base }: ViewProps) {
   const ids = [...new Set(data.map((e) => e.cluster_id))];
   const titles = new Map<number, { t: string; c: string | null }>();
   for (const part of chunks(ids)) {
-    const { data: cs, error: e2 } = await supabase.from("clusters").select("id, title_fr, category").in("id", part);
+    const { data: cs, error: e2 } = await supabase.from("clusters").select(`id, title_fr, category, ${TITLE_EXTRA}`).in("id", part);
     if (e2) return <Failed />;
-    for (const c of cs ?? []) titles.set(c.id, { t: c.title_fr ?? "Sans titre", c: c.category });
+    for (const c of await withShown((cs ?? []) as (TitleFields & { id: number; category: string | null })[])) titles.set(c.id, { t: c.shown ?? "Sans titre", c: c.category });
   }
   return (
     <div className="flex flex-col gap-6">

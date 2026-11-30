@@ -18,7 +18,43 @@ export const LANG_NAME: Record<string, string> = {
   ru: "russe",
   he: "hébreu",
   vi: "vietnamien",
+  fr: "français",
+  "en-US": "anglais",
+  "en-GB": "anglais",
+  "en-IN": "anglais",
 };
+
+/** Article lu dans sa langue (français ou anglais) : le drapeau dit le pays du média, pas une traduction */
+const NATIVE: Record<string, string> = {
+  fr: "Article en français",
+  "en-US": "Article en anglais, média américain ou international",
+  "en-GB": "Article en anglais, média britannique",
+  "en-IN": "Article en anglais, média indien",
+};
+
+// Médias anglophones d'un autre pays que les États-Unis, repérés par leur domaine (sans IA)
+const GB_HOSTS = /(^|\.)(bbc\.com|theguardian\.com|ft\.com|economist\.com|reuters\.com|sky\.com|newscientist\.com|theregister\.com|independent\.co\.uk|telegraph\.co\.uk|thetimes\.com|cityam\.com|sifted\.eu|uktech\.news|techradar\.com|computerweekly\.com|standard\.co\.uk|dailymail\.com|deepmind\.google|deepmind\.com|techuk\.org|thestack\.technology|itpro\.com)$|\.uk$/;
+const IN_HOSTS = /(^|\.)(analyticsindiamag\.com|aimresearch\.co|economictimes\.com|indiatimes\.com|yourstory\.com|medianama\.com|inc42\.com|livemint\.com|thehindu\.com|hindustantimes\.com|moneycontrol\.com|ndtv\.com|business-standard\.com|entrackr\.com)$|\.in$/;
+
+/**
+ * Drapeau d'une news lue dans sa langue : français, ou anglais avec le pays du média (domaine de l'article).
+ * `url` : lien de l'article principal ; `host` : média d'origine quand l'article vient d'un agrégateur.
+ */
+export function nativeFlag(isFrench: boolean, url: string | null | undefined, host?: string | null): string {
+  if (isFrench) return "fr";
+  let h = (host ?? "").toLowerCase();
+  if (!h && url) {
+    try {
+      h = new URL(url).hostname.toLowerCase();
+    } catch {
+      h = "";
+    }
+  }
+  h = h.replace(/^www\./, "");
+  if (GB_HOSTS.test(h)) return "en-GB";
+  if (IN_HOSTS.test(h)) return "en-IN";
+  return "en-US";
+}
 
 /** « du japonais », « de l'allemand », « de l'italien »… */
 export function fromLang(lang: string): string {
@@ -120,6 +156,43 @@ const FLAG: Record<string, React.ReactNode> = {
       {star(15, 10.4, 5)}
     </>
   ),
+  fr: (
+    <>
+      <rect width="10" height="20" fill="#002395" />
+      <rect x="10" width="10" height="20" fill="#fff" />
+      <rect x="20" width="10" height="20" fill="#ED2939" />
+    </>
+  ),
+  "en-US": (
+    <>
+      <rect width="30" height="20" fill="#fff" />
+      {Array.from({ length: 7 }, (_, i) => (
+        <rect key={i} y={(i * 20) / 6.5} width="30" height={20 / 13} fill="#B22234" />
+      ))}
+      <rect width="13" height={(20 * 7) / 13} fill="#3C3B6E" />
+      <g fill="#fff">
+        {[2, 5, 8, 11].flatMap((x) => [2.2, 5.4, 8.6].map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r="0.7" />))}
+      </g>
+    </>
+  ),
+  "en-GB": (
+    <>
+      <rect width="30" height="20" fill="#012169" />
+      <path d="M0 0 30 20M30 0 0 20" stroke="#fff" strokeWidth="4" />
+      <path d="M0 0 30 20M30 0 0 20" stroke="#C8102E" strokeWidth="1.6" />
+      <path d="M15 0v20M0 10h30" stroke="#fff" strokeWidth="6" />
+      <path d="M15 0v20M0 10h30" stroke="#C8102E" strokeWidth="3.4" />
+    </>
+  ),
+  "en-IN": (
+    <>
+      <rect width="30" height="6.67" fill="#FF9933" />
+      <rect y="6.67" width="30" height="6.67" fill="#fff" />
+      <rect y="13.33" width="30" height="6.67" fill="#138808" />
+      <circle cx="15" cy="10" r="2.6" fill="none" stroke="#000080" strokeWidth="0.7" />
+      <circle cx="15" cy="10" r="0.6" fill="#000080" />
+    </>
+  ),
 };
 FLAG.pt = FLAG["pt-BR"];
 
@@ -128,7 +201,7 @@ FLAG.pt = FLAG["pt-BR"];
  * Pour une langue sans drapeau dessiné, une étiquette du code (« FI »), jamais rien d'illisible.
  */
 export function LangFlag({ lang, className = "" }: { lang: string; className?: string }) {
-  const label = `Traduit ${fromLang(lang)} par l'IA`;
+  const label = NATIVE[lang] ?? `Traduit ${fromLang(lang)} par l'IA`;
   const art = FLAG[lang];
   return (
     <span title={label} className={`inline-flex shrink-0 items-center ${className}`}>

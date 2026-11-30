@@ -127,8 +127,10 @@ et faire les étapes annexes en un seul aller-retour :
    Si `items` est vide, il n'y a rien à faire. Les refus affichés par le script ne sont pas des erreurs à corriger.
 6. **Rattraper les doublons** (une fois, après l'étape 5, même s'il n'y avait rien à noter) :
    `npm run regroup -- prepare ai-regroup.json`. Le script recompare les news notées des 72 dernières heures
-   qui n'ont pas encore été examinées, sur leurs titres français et résumés, et liste dans `ai-regroup.json`
-   celles qui ont un doublon possible (5 candidates au plus, 150 news au plus par passage).
+   qui n'ont pas encore été examinées, sur leurs titres français et résumés, et sur leur sens (empreintes
+   gratuites, voisines à 0,93 ou plus), et liste dans `ai-regroup.json` celles qui ont un doublon possible
+   (5 candidates au plus, 150 news au plus par passage). Une voisine par le sens n'est qu'une proposition :
+   deux épisodes d'une même affaire (ex. deux auditions différentes) restent à part.
    Pour **chaque** élément de `items`, écrire `{ "id": <id>, "same_event_as": <id d'une candidate ou null> }`
    dans `ai-regroup-results.json`, puis lancer `npm run regroup -- apply ai-regroup-results.json ai-regroup.json`.
    Même règle que `same_event_as` à la notation : **le même événement précis** (même acteur, même fait),

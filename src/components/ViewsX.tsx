@@ -3,6 +3,8 @@
  * Un post X est un article dont la source est un compte X (x_posts garde son heure et ses vues) ; la presse, ce sont
  * les articles des flux de rédactions. Heures de Dubaï.
  */
+import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
+import { withShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { FeedbackButtons } from "@/components/FeedbackButtons";
@@ -558,11 +560,11 @@ export async function DoublonsView({ supabase, rows, scope, base }: ViewProps) {
 // 146. Masqués par l'IA : les news masquées, avec le motif, et « Intéressant » pour les rendre visibles
 const HIDDEN: Record<string, string> = { promo: "Promotion (seule nouveauté : le prix)", spam: "Spam ou hors sujet", vide: "Sans contenu" };
 export async function MasquesView({ supabase, scope, base }: ViewProps) {
-  const { data, error } = await fetchPaged<{ id: number; title_fr: string | null; ai_hidden: string; first_at: string; category: string | null; verdict: number | null }>(
+  const { data, error } = await fetchPaged<TitleFields & { shown?: string | null; id: number; title_fr: string | null; ai_hidden: string; first_at: string; category: string | null; verdict: number | null }>(
     (from, to) =>
       supabase
         .from("clusters")
-        .select("id, title_fr, ai_hidden, first_at, category, verdict")
+        .select(`id, title_fr, ai_hidden, first_at, category, verdict, ${TITLE_EXTRA}`)
         .not("ai_hidden", "is", null)
         .or("verdict.is.null,verdict.neq.1")
         .eq("x_only", false)
@@ -573,6 +575,7 @@ export async function MasquesView({ supabase, scope, base }: ViewProps) {
     2000,
   );
   if (error) return <Failed />;
+  await withShown(data);
   if (!data.length) return <Empty>Aucune news masquée par l&apos;IA {scope}.</Empty>;
   const cap = <Capped n={data.length} max={2000} />;
   const groups = Object.keys(HIDDEN)
@@ -593,7 +596,7 @@ export async function MasquesView({ supabase, scope, base }: ViewProps) {
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex items-baseline gap-2 text-body">
                     <Dot slug={c.category} />
-                    {c.title_fr ?? "Sans titre"}
+                    {(c.shown ?? c.title_fr) ?? "Sans titre"}
                   </span>
                   <span className="pl-4 text-xs text-subtle">{at(c.first_at)}</span>
                 </span>

@@ -13,7 +13,7 @@ import { WIDE_ACTORS, wordIndex } from "@/components/ViewsLinks";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
-import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { VIEW_PERIODS, topByAffair, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
 
 const H = 3600_000;
 const frame = "overflow-hidden rounded-xl border border-line bg-[radial-gradient(ellipse_at_50%_45%,#161a21_0%,#0c0e12_70%)]";
@@ -325,7 +325,8 @@ export function UneMainView({ rows, scope, params, base }: ViewProps) {
 
 // 7. Bandeau défilant : les titres du moment qui défilent en haut de la page
 export function DefilantView({ rows, scope, base }: ViewProps) {
-  const top = [...rows].sort(byImportance).slice(0, 12);
+  // Une ligne par affaire (les épisodes d'un même dossier se replient sous le plus important)
+  const top = topByAffair(rows, 12, byImportance).map((x) => x.r);
   if (!top.length) return <Empty>Aucune news {scope}.</Empty>;
   const inner = (r: ViewRow) => (
     <>
