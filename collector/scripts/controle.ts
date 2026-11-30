@@ -10,6 +10,10 @@
 //       se fait sur un instantané de la base (sans clé) ; un instantané partiel ne donne pas le plafond de pré-tri
 //   npm run controle -- proposer [controle/candidats.json] [--paires 40] [--news 20] [--jours 4]
 //       propose des paires post X / news et des news à faire étiqueter par Emmanuel (rien n'est écrit en base)
+//   npm run controle -- comparer [--instant ISO] [--jours 30] [--methode evenements-R-v1] [--enregistrer]
+//       notation par événement (migration 0060) : ancien rang (rank_snapshots, ramené aux événements, première
+//       occurrence) contre rang miroir R au même instant (top 20, top 50), désaccords de note entre quasi-doublons
+//       avant et après, news fusionnées, paires ambiguës, profils en conflit ; chaque mesure en numérateur / dénominateur
 // Règles de construction du jeu (côtés, groupes d'événement) : champ « regles » de controle/jeu-v1.json.
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -30,6 +34,8 @@ import {
   type Side,
 } from "../lib/controle";
 import { matchPosts, type NewsRow, type XRow } from "../ai/xlink-match";
+import { loadCandidates } from "../ai/events";
+import { collapseToEvents, topOverlap } from "../lib/events";
 
 const DAY = 86_400_000;
 
@@ -392,6 +398,90 @@ async function propose(out: string, nPairs: number, nNews: number, days: number,
   console.log("article_id est à compléter (premier article de la news) avant de verser une étiquette au jeu.");
 }
 
+// ---------- Notation par événement : comparaison ancien rang / rang miroir ----------
+
+/**
+ * Mesures de l'étape 1 de la notation par événement, à l'instant d'une photo du classement (par défaut celle du
+ * dernier rang miroir publié). Lecture seule ; --enregistrer écrit les mesures dans control_results.
+ */
+async function compare(instant: string | undefined, days: number): Promise<Ratio[]> {
+  const c = db();
+  let at = instant;
+  if (!at) {
+    const meta = must(await c.from("event_rank_meta").select("computed_at").limit(1), "dernier rang miroir (migration 0060 appliquée ?)") as { computed_at: string }[];
+    at = meta[0]?.computed_at;
+  }
+  if (!at) {
+    const last = must(await c.from("rank_snapshots").select("at").order("at", { ascending: false }).limit(1), "dernière photo du classement") as { at: string }[];
+    at = last[0]?.at;
+  }
+  if (!at) throw new Error("Aucune photo du classement (rank_snapshots) : rien à comparer.");
+  const snap = must(await c.from("rank_snapshots").select("cluster_id, rank").eq("at", at).order("rank"), "photo du classement") as { cluster_id: number; rank: number }[];
+  const mirror = must(
+    await c.rpc("event_rank_preview", { p_at: at }).order("rank").range(0, 49),
+    "rang miroir",
+  ) as { event_id: number; rank: number }[];
+
+  // État des news et des événements
+  const d = await loadLive(null);
+  const eventOf = new Map<number, number>();
+  for (const r of await pages<{ id: number; event_id: number }>("news et événements", (f, t) =>
+    c.from("clusters").select("id, event_id").not("event_id", "is", null).order("id").range(f, t),
+  ))
+    eventOf.set(r.id, r.event_id);
+  const events = new Map<number, { fit: number | null; conflict: boolean }>();
+  for (const e of await pages<{ id: number; fit: number | null; profile_conflict: boolean }>("événements", (f, t) =>
+    c.from("events").select("id, fit, profile_conflict").order("id").range(f, t),
+  ))
+    events.set(e.id, { fit: e.fit, conflict: e.profile_conflict });
+
+  const out: Ratio[] = [];
+  const global = { portee: "globale", instant: at };
+  const old = collapseToEvents(snap.map((s) => s.cluster_id), (id) => eventOf.get(id));
+  const now = mirror.map((m) => m.event_id);
+  out.push({ metric: "evt_recouvrement_top20", side: "test", ...topOverlap(old, now, 20), details: { ...global, ancien_news: snap.length, ancien_evenements: old.length } });
+  out.push({ metric: "evt_recouvrement_top50", side: "test", ...topOverlap(old, now, 50), details: global });
+
+  // Désaccords de note entre quasi-doublons : avant (fit de chaque news), après (F de l'événement de chaque news)
+  const after = new Map<number, News>();
+  for (const n of d.news.values()) {
+    const e = eventOf.get(n.id);
+    const f = e !== undefined ? events.get(e)?.fit : undefined;
+    after.set(n.id, { ...n, fit: f === undefined || f === null ? n.fit : Math.round(f * 3) });
+  }
+  const { side: sideOfNews } = sidesFor(d.news, edgesOf(d, []));
+  for (const side of ["reglage", "test"] as Side[]) {
+    const before = stability(d.pairs, d.news, sideOfNews, side);
+    const aft = stability(d.pairs, after, sideOfNews, side);
+    out.push({ ...before, metric: "evt_desaccord_quasi_doublons_avant" });
+    out.push({ ...aft, metric: "evt_desaccord_quasi_doublons_apres" });
+  }
+
+  // Fusions, paires ambiguës, profils en conflit
+  const size = new Map<number, number>();
+  for (const e of eventOf.values()) size.set(e, (size.get(e) ?? 0) + 1);
+  const multi = [...size.entries()].filter(([, n]) => n >= 2);
+  out.push({
+    metric: "evt_news_fusionnees",
+    side: "test",
+    num: multi.reduce((s, [, n]) => s + n, 0),
+    den: eventOf.size,
+    details: { ...global, evenements: size.size, evenements_a_plusieurs_news: multi.length },
+  });
+  const pairs = await loadCandidates(new Date(Date.now() - days * DAY).toISOString());
+  const { count: ambCount, error: ambError } = await c.from("event_candidates").select("a", { count: "exact", head: true }).is("decided", null);
+  if (ambError) throw new Error(`paires ambiguës : ${ambError.message}`);
+  out.push({
+    metric: "evt_paires_ambigues",
+    side: "test",
+    num: pairs.filter((p) => p.decision === "ambigu").length,
+    den: pairs.length,
+    details: { ...global, jours: days, fusion: pairs.filter((p) => p.decision === "fusion").length, contradiction: pairs.filter((p) => p.decision === "contradiction").length, en_attente_en_base: ambCount ?? null },
+  });
+  out.push({ metric: "evt_profils_en_conflit", side: "test", num: multi.filter(([e]) => events.get(e)?.conflict).length, den: multi.length, details: global });
+  return out;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const flag = (name: string) => {
@@ -440,7 +530,19 @@ async function main() {
     } else console.log("Rien n'est écrit en base (ajouter --enregistrer pour garder ces mesures dans control_results).");
     return;
   }
-  throw new Error("Usage : npm run controle -- mesurer|proposer … (voir l'en-tête de scripts/controle.ts)");
+  if (mode === "comparer") {
+    const instant = flag("--instant");
+    const days = Number(flag("--jours") ?? 30);
+    const method = flag("--methode") ?? "evenements-R-v1";
+    const save = has("--enregistrer");
+    const results = await compare(instant, days);
+    console.log(`Notation par événement, méthode « ${method} » (portée globale : rang et fusions ; par côté : désaccords de note)`);
+    for (const r of results) console.log(show(r) + (r.details ? `  ${JSON.stringify(r.details)}` : ""));
+    if (save) await record(results, method, flag("--version") ?? "jeu-v1");
+    else console.log("Rien n'est écrit en base (ajouter --enregistrer pour garder ces mesures dans control_results).");
+    return;
+  }
+  throw new Error("Usage : npm run controle -- mesurer|proposer|comparer … (voir l'en-tête de scripts/controle.ts)");
 }
 
 if (isMain(import.meta.url))
