@@ -1,14 +1,14 @@
 "use client";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { REASONS, type Reason } from "@/lib/reasons";
-import { pickReason, useVote, vote } from "@/lib/vote-store";
+import { getVote, lastOp, onOpStart, pickReason, useVote, vote, whenDone } from "@/lib/vote-store";
 import { IconCheck, IconError, IconInteresting, IconNotForMe } from "./Icons";
 import { useDismiss } from "./Dismissable";
 
 /**
  * Avis en un geste : « Plus comme ça » (1) et « Moins comme ça » (−1). Le clic s'affiche tout de suite et la
  * page n'est pas rechargée ; recliquer annule. Après « Moins comme ça », la raison reste proposée, facultative.
- * Raccourcis (VoteGestures) : + ou i, - ou p sur la carte survolée ou qui a le focus.
+ * Raccourcis (VoteGestures) : + ou i, - ou p sur la carte qui a le focus.
  */
 export function FeedbackButtons({
   clusterId,
@@ -24,11 +24,25 @@ export function FeedbackButtons({
   const state = useVote(clusterId, verdict, initialReason);
   const current = state.verdict;
   const dismiss = useDismiss();
+  const fold = useRef<number | undefined>(undefined);
+
+  // Repli programmé après une raison : annulé dès qu'une autre opération vise la news, et au démontage
+  useEffect(() => {
+    const off = onOpStart((s) => {
+      if (s.id === clusterId) window.clearTimeout(fold.current);
+    });
+    return () => {
+      off();
+      window.clearTimeout(fold.current);
+    };
+  }, [clusterId]);
 
   const pick = async (r: Reason) => {
-    const s = await pickReason(clusterId, r);
-    // Raison choisie : la news se replie (le temps de voir la coche)
-    if (s?.verdict === -1 && s.reason === r && dismiss) window.setTimeout(() => dismiss.hide(r), 450);
+    const n = pickReason(clusterId, r);
+    if (!n || !(await whenDone(clusterId, n))) return;
+    // Raison enregistrée et rien de plus récent depuis : la news se replie (le temps de voir la coche)
+    const s = getVote(clusterId);
+    if (dismiss && lastOp(clusterId) === n && s?.verdict === -1 && s.reason === r) fold.current = window.setTimeout(() => dismiss.hide(r), 450);
   };
 
   const btn = (active: boolean, tone: "yes" | "no") =>
@@ -106,7 +120,7 @@ export function QuickVote({ clusterId, verdict, reason, title }: { clusterId: nu
   const base =
     "inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
   return (
-    <span className="inline-flex shrink-0 items-center gap-1" role="group" aria-label="Ton avis">
+    <span className="relative inline-flex shrink-0 items-center gap-1" role="group" aria-label="Ton avis">
       <button
         type="button"
         onClick={() => vote(clusterId, 1)}
@@ -130,7 +144,9 @@ export function QuickVote({ clusterId, verdict, reason, title }: { clusterId: nu
         <IconNotForMe size={16} className={current === -1 ? "fill-fg/15" : ""} />
       </button>
       {state.error && (
-        <span role="alert" className="sr-only">
+        // Sous les boutons, au bout de la ligne : visible sans décaler le titre
+        <span role="alert" className="absolute right-0 top-full z-10 inline-flex items-center gap-1 whitespace-nowrap rounded bg-card px-1 text-xs text-rose-300">
+          <IconError size={12} />
           {state.error}
         </span>
       )}

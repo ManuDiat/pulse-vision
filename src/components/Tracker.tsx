@@ -45,27 +45,52 @@ export function Tracker() {
     const seen = new Set<string>();
     // Envoi par fetch (le lot revient dans la file si l'envoi échoue : les identifiants évitent les doublons).
     // `urgent` (une action, ou la page qui part en arrière-plan) : fetch keepalive, qui survit à la page, lancé
-    // tout de suite ; sendBeacon en secours. Le corps part en text/plain, type « simple » que tous les
-    // navigateurs envoient sans requête préalable même au départ de la page (un Blob application/json ne
-    // l'est pas). La route accepte les deux types.
-    const flush = (urgent = false) => {
-      if (!queue.length) return;
-      // keepalive : 64 Ko au plus en vol, on reste bien en dessous
-      const batch = queue.splice(0, urgent ? 100 : 200);
+    // tout de suite ; s'il est refusé ou échoue, sendBeacon avec le même lot (mêmes ids, pas de doublon). Le corps
+    // part en text/plain, type « simple » que tous les navigateurs envoient sans requête préalable même au départ
+    // de la page (un Blob application/json ne l'est pas). La route accepte les deux types.
+    const enc = new TextEncoder();
+    // keepalive et beacon : 64 Ko au plus en vol ; un lot urgent reste sous 60 Ko (octets UTF-8 réels)
+    const URGENT_BYTES = 60_000;
+    /** Prend un lot dans la file : l'événement prioritaire d'abord (l'action qui vient d'avoir lieu), puis les plus anciens */
+    const take = (urgent: boolean, first?: Ev): Ev[] => {
+      const batch: Ev[] = [];
+      let bytes = 2;
+      for (const e of first ? [first, ...queue.filter((x) => x !== first)] : queue) {
+        const n = enc.encode(JSON.stringify(e)).length + 1;
+        if (batch.length >= (urgent ? 100 : 200) || (urgent && bytes + n > URGENT_BYTES)) break;
+        batch.push(e);
+        bytes += n;
+      }
+      const taken = new Set(batch);
+      queue = queue.filter((e) => !taken.has(e));
+      return batch;
+    };
+    const send = (batch: Ev[], urgent: boolean) => {
+      if (!batch.length) return;
       const body = JSON.stringify(batch);
-      const retry = () => {
+      const back = () => {
         if (queue.length < 400) queue.unshift(...batch);
       };
+      const beacon = () => urgent && !!navigator.sendBeacon?.("/api/interactions", new Blob([body], { type: "text/plain;charset=UTF-8" }));
+      let sent: Promise<Response>;
       try {
-        fetch("/api/interactions", { method: "POST", body, keepalive: urgent, credentials: "same-origin", headers: { "content-type": "text/plain;charset=UTF-8" } })
-          .then((res) => {
-            if (!res.ok && res.status >= 500) retry();
-          })
-          .catch(retry);
+        sent = fetch("/api/interactions", { method: "POST", body, keepalive: urgent, credentials: "same-origin", headers: { "content-type": "text/plain;charset=UTF-8" } });
       } catch {
-        // fetch keepalive refusé (quota dépassé) : le beacon prend le relais
-        if (!(urgent && navigator.sendBeacon?.("/api/interactions", new Blob([body], { type: "text/plain;charset=UTF-8" })))) retry();
+        if (!beacon()) back();
+        return;
       }
+      sent
+        .then((res) => {
+          // La route ignore un événement invalide sans rejeter le lot : un 4xx vise tout le lot (session expirée…)
+          if (res.status >= 500) back();
+        })
+        .catch(() => {
+          if (!beacon()) back();
+        });
+    };
+    /** `first` : l'action à envoyer en tête. Page qui part : jusqu'à 3 lots ; sinon un seul */
+    const flush = (urgent = false, first?: Ev) => {
+      for (let i = 0; i < (urgent && !first ? 3 : 1) && queue.length; i++) send(take(urgent, i === 0 ? first : undefined), urgent);
     };
     const cards = () => [...document.querySelectorAll<HTMLElement>("main [data-cid]")].filter((el) => !el.parentElement?.closest("[data-cid]"));
     const rankOf = (el: HTMLElement) => {
@@ -76,14 +101,16 @@ export function Tracker() {
     const push = (el: HTMLElement, kind: string) => {
       const cid = Number(el.dataset.cid);
       if (!Number.isSafeInteger(cid) || cid <= 0) return;
-      queue.push({ id: uuid(), cluster_id: cid, kind, session, page, rank: rankOf(el), mode });
-      // Une action part tout de suite (avec les vues en attente) : c'est le signal le plus précieux
-      if (kind !== "impression") flush(true);
+      const ev: Ev = { id: uuid(), cluster_id: cid, kind, session, page, rank: rankOf(el), mode };
+      queue.push(ev);
+      // Une action part tout de suite, en tête du lot (avec des vues en attente s'il reste de la place)
+      if (kind !== "impression") flush(true, ev);
       else if (queue.length >= 20) flush();
     };
 
-    // Lecture : une carte dépliée (texte complet, version longue, ligne d'En bref) qui reste à l'écran
-    // 20 s au total, page visible, compte une fois comme « dwell » par carte et par page
+    // Lecture : une carte dépliée (texte complet, version longue, ligne d'En bref) bien visible (la moitié de la
+    // carte, ou 60 % de la fenêtre pour une carte plus haute que l'écran) 20 s au total, page visible, compte une
+    // fois comme « dwell » par carte et par page
     const READ_MS = 20_000;
     const reading = new Map<HTMLElement, number>();
     const readDone = new Set<string>();
@@ -103,7 +130,8 @@ export function Tracker() {
           continue;
         }
         const r = card.getBoundingClientRect();
-        if (r.bottom <= 0 || r.top >= window.innerHeight) continue;
+        const shown = Math.max(0, Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0));
+        if (r.height <= 0 || shown < Math.min(0.5 * r.height, 0.6 * window.innerHeight)) continue;
         if (ms + 1000 < READ_MS) {
           reading.set(card, ms + 1000);
           continue;

@@ -18,6 +18,10 @@ type Report = {
   bottom: Item[];
 };
 
+/** En dessous, la fiabilité affichée repose sur trop peu de news distinctes pour être stable */
+const FEW_LIKED = 20;
+const FEW_REJECTED = 10;
+
 const fmt = (t: number) => `${t > 0 ? "+" : t < 0 ? "−" : ""}${Math.abs(t).toFixed(2).replace(".", ",")}`;
 
 /**
@@ -26,10 +30,11 @@ const fmt = (t: number) => `${t > 0 ? "+" : t < 0 ? "−" : ""}${Math.abs(t).toF
  */
 export async function TasteEmbed() {
   const { data, error } = await db().rpc("taste_embed_report");
+  if (error) console.error("taste_embed_report", error.code, error.message);
   if (error || !data)
     return (
       <p className="m-0 text-sm text-muted">
-        Note de goût indisponible pour l&apos;instant{error ? ` : ${error.message}` : ""}.
+        Note de goût indisponible pour l&apos;instant.
       </p>
     );
   const r = data as Report;
@@ -43,7 +48,7 @@ export async function TasteEmbed() {
         {items.map((it) => (
           <li key={it.id} className="flex items-baseline gap-3 border-b border-line/60 py-2 last:border-b-0">
             <span className={`w-12 shrink-0 text-right text-sm font-semibold tabular-nums ${tone === "yes" ? "text-fresh" : "text-muted"}`}>{fmt(it.taste)}</span>
-            <Link href={`/archives?q=${encodeURIComponent(it.title.slice(0, 60))}`} className="min-w-0 text-sm text-body underline-offset-4 hover:text-fg hover:underline">
+            <Link href={`/vues?v=loupe&news=${it.id}`} className="min-w-0 text-sm text-body underline-offset-4 hover:text-fg hover:underline">
               {it.title}
             </Link>
           </li>
@@ -77,9 +82,11 @@ export async function TasteEmbed() {
       </dl>
       <p className="m-0 max-w-prose text-sm text-muted">
         {sep === null
-          ? "Fiabilité pas encore mesurable : il faut au moins un « Plus comme ça » et un rejet pour le goût."
-          : `Fiabilité mesurée sur tes votes : ${sep} % des paires (news aimée, news rejetée) sont bien rangées, chaque vote étant noté sans lui-même (50 % = hasard, 100 % = parfait, ${r.pairs} paires). `}
-        {sep !== null && r.pairs < 50 ? "Encore peu de votes : le chiffre bougera." : ""}
+          ? "Fiabilité pas encore mesurable : il faut assez de « Plus comme ça » et au moins un rejet pour le goût."
+          : `Fiabilité mesurée sur tes votes : ${sep} % des paires (news aimée, news rejetée) sont bien rangées, chaque paire étant notée sans ses deux news (50 % = hasard, 100 % = parfait, ${r.pairs} paires). `}
+        {sep !== null && (r.liked < FEW_LIKED || r.rejected_taste < FEW_REJECTED)
+          ? `Encore peu de votes (${r.liked} aimées et ${r.rejected_taste} rejetées pour le goût, il en faudrait au moins ${FEW_LIKED} et ${FEW_REJECTED}) : le chiffre bougera. `
+          : ""}
         {r.rejected_other > 0 ? ` Les ${r.rejected_other} rejets pour une autre raison (hors sujet, pub, doublon…) ne comptent pas dans le goût.` : ""}
       </p>
       {!r.ready ? (

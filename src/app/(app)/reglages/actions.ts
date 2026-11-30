@@ -175,6 +175,7 @@ export async function setTasteEmbed(form: FormData) {
   revalidatePath("/reglages");
   revalidatePath("/", "layout");
   const q = new URLSearchParams({ onglet: "apprentissage" });
-  q.set("msg", error ? `Réglage non enregistré : ${error.message}` : on ? "Note de goût activée : elle compte maintenant dans l'ordre." : "Note de goût remise à l'essai : elle ne change plus l'ordre.");
+  if (error) console.error("setTasteEmbed", error.code, error.message);
+  q.set("msg", error ? "Réglage non enregistré, réessaie." : on ? "Note de goût activée : elle compte maintenant dans l'ordre." : "Note de goût remise à l'essai : elle ne change plus l'ordre.");
   redirect(`/reglages?${q}`);
 }

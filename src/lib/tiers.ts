@@ -26,7 +26,7 @@ export type LightRow = {
  * weight : poids de l'ampleur (taille des ronds) ; heft : poids de la news sans la fraîcheur (src/lib/priority.ts) ;
  * forMe : la priorité, qui range tous les étages.
  */
-/** taste : note de goût par empreintes de sens (−1 à 1, null sans empreinte ou avant assez de votes), à l'essai */
+/** taste : note de goût par empreintes de sens (−1 à 1), lue seulement quand elle est activée ; null sinon */
 export type Ranked = LightRow & { m: Magnitude; weight: number; heft: number; forMe: number; editors: number; followed: boolean; topicIds: number[]; taste: number | null };
 
 export type TierLimits = { une: number; pourToi: number; pourToiMinRelevance: number; notables: number; brief: number };
@@ -118,28 +118,29 @@ export const TASTE_EMBED_POINTS = 8;
 /**
  * Ce que le site a appris des goûts, lu à chaque classement :
  * - themes : bonus par thème appris de la navigation (migration 0036), seulement si app_config.taste_bonus vaut 'on' ;
- * - scores : note de goût par empreintes de sens de chaque news (migration 0056), toujours calculée (affichée
- *   à l'essai), mais qui ne change l'ordre que si app_config.taste_embed vaut 'on' (embed).
- * Une lecture ratée laisse l'ordre tel quel plutôt que de bloquer la page.
+ * - scores : note de goût par empreintes de sens de chaque news (migration 0056), calculée seulement quand
+ *   app_config.taste_embed vaut 'on' ; à l'essai, seul l'aperçu de Réglages > Apprentissage la calcule.
+ * Les interrupteurs sont lus d'abord : rien n'est calculé pour rien. Une lecture ratée laisse l'ordre tel quel.
  */
 export async function tasteBonus(
   supabase: SupabaseClient,
   ids: number[] = [],
 ): Promise<{ themes: Map<string, number> | null; scores: Map<number, number>; embed: boolean }> {
-  const [{ data: flags }, scored] = await Promise.all([
-    supabase.from("app_config").select("key, value").in("key", ["taste_bonus", "taste_embed"]),
-    ids.length ? supabase.rpc("taste_scores", { p_ids: ids }) : Promise.resolve({ data: [], error: null }),
-  ]);
+  const { data: flags } = await supabase.from("app_config").select("key, value").in("key", ["taste_bonus", "taste_embed"]);
   const on = new Set(((flags ?? []) as { key: string; value: string }[]).filter((f) => f.value === "on").map((f) => f.key));
+  const embed = on.has("taste_embed");
+  const [scored, affinity] = await Promise.all([
+    embed && ids.length ? supabase.rpc("taste_scores", { p_ids: ids }) : null,
+    on.has("taste_bonus") ? supabase.rpc("taste_affinity") : null,
+  ]);
   const scores = new Map<number, number>();
-  if (!scored.error && Array.isArray(scored.data))
+  if (scored && !scored.error && Array.isArray(scored.data))
     for (const r of scored.data as { cluster_id: number; taste: number }[]) if (Number.isFinite(r.taste)) scores.set(r.cluster_id, r.taste);
-  let themes: Map<string, number> | null = null;
-  if (on.has("taste_bonus")) {
-    const { data, error } = await supabase.rpc("taste_affinity");
-    if (!error && Array.isArray(data)) themes = new Map((data as { category: string; bonus: number }[]).filter((r) => r.bonus).map((r) => [r.category, r.bonus]));
-  }
-  return { themes, scores, embed: on.has("taste_embed") };
+  const themes =
+    affinity && !affinity.error && Array.isArray(affinity.data)
+      ? new Map((affinity.data as { category: string; bonus: number }[]).filter((r) => r.bonus).map((r) => [r.category, r.bonus]))
+      : null;
+  return { themes, scores, embed };
 }
 
 /** Charge en entier les news demandées, dans l'ordre donné */
