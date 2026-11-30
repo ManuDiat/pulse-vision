@@ -26,7 +26,7 @@ export type LightRow = {
  * weight : poids de l'ampleur (taille des ronds) ; heft : poids de la news sans la fraîcheur (src/lib/priority.ts) ;
  * forMe : la priorité, qui range tous les étages.
  */
-export type Ranked = LightRow & { m: Magnitude; weight: number; heft: number; forMe: number; editors: number; followed: boolean };
+export type Ranked = LightRow & { m: Magnitude; weight: number; heft: number; forMe: number; editors: number; followed: boolean; topicIds: number[] };
 
 export type TierLimits = { une: number; pourToi: number; pourToiMinRelevance: number; notables: number; brief: number };
 /** suites : autres épisodes du même dossier, repliés sous la news mère (la plus prioritaire du dossier sur la période) */
@@ -49,43 +49,53 @@ export function forMeScore(c: { relevance: number | null; popularity: number; fi
 export async function rankRows(supabase: SupabaseClient, light: LightRow[], periodHours = 24): Promise<{ rows: Ranked[]; error: { message: string } | null }> {
   const ids = light.map((c) => c.id);
   const editors = new Map<number, number>();
-  const followed = new Set<number>();
-  // Une lecture ratée ne doit pas passer pour « aucune rédaction » : on renvoie l'erreur
-  const aux = await Promise.all(
-    chunks(ids).flatMap((part) => [
-      supabase
-        .from("cluster_editors")
-        .select("cluster_id, editors")
-        .in("cluster_id", part)
-        .then(({ data, error }) => {
-          for (const r of (data ?? []) as { cluster_id: number; editors: number }[]) editors.set(r.cluster_id, r.editors);
-          return error;
-        }),
-      supabase
-        .from("cluster_topics")
-        .select("cluster_id")
-        .in("cluster_id", part)
-        .then(({ data, error }) => {
-          for (const r of (data ?? []) as { cluster_id: number }[]) followed.add(r.cluster_id);
-          return error;
-        }),
-    ]),
-  );
+  /** Sujets suivis de chaque news (vide : aucun) ; followed = au moins un */
+  const topicIds = new Map<number, number[]>();
+  // Une lecture ratée ne doit pas passer pour « aucune rédaction » : on renvoie l'erreur.
+  // Le bonus de goût est lu en même temps (une lecture ratée le désactive seulement)
+  const [aux, taste] = await Promise.all([
+    Promise.all(
+      chunks(ids).flatMap((part) => [
+        supabase
+          .from("cluster_editors")
+          .select("cluster_id, editors")
+          .in("cluster_id", part)
+          .then(({ data, error }) => {
+            for (const r of (data ?? []) as { cluster_id: number; editors: number }[]) editors.set(r.cluster_id, r.editors);
+            return error;
+          }),
+        supabase
+          .from("cluster_topics")
+          .select("cluster_id, topic_id")
+          .in("cluster_id", part)
+          .then(({ data, error }) => {
+            for (const r of (data ?? []) as { cluster_id: number; topic_id: number }[]) {
+              const t = topicIds.get(r.cluster_id);
+              if (t) t.push(r.topic_id);
+              else topicIds.set(r.cluster_id, [r.topic_id]);
+            }
+            return error;
+          }),
+      ]),
+    ),
+    tasteBonus(supabase),
+  ]);
   const error = aux.find(Boolean) ?? null;
   if (error) return { rows: [], error };
   const halfLife = halfLifeFor(periodHours);
   const now = Date.now();
-  const taste = await tasteBonus(supabase);
   const rows = light.map((raw) => {
     // Bonus appris de la navigation (si activé) : de −5 à +10 points sur « Toi », selon le thème
     const bonus = taste && raw.relevance != null && raw.category ? taste.get(raw.category) ?? 0 : 0;
     const c = bonus ? { ...raw, relevance: Math.max(0, Math.min(100, raw.relevance! + bonus)) } : raw;
     const ed = editors.get(c.id) ?? 0;
-    const input = { ...c, editors: ed, pressReliability: c.press_reliability, followed: followed.has(c.id) };
+    const followed = topicIds.has(c.id);
+    const input = { ...c, editors: ed, pressReliability: c.press_reliability, followed };
     return {
       ...c,
       editors: ed,
-      followed: followed.has(c.id),
+      followed,
+      topicIds: topicIds.get(c.id) ?? [],
       m: magnitudeOf(c.scope, c.consequence, ed),
       weight: magnitudeWeight(c.scope, c.consequence, ed),
       heft: weightOf(input),

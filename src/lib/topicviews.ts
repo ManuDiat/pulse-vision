@@ -53,6 +53,16 @@ export const NOT_TOPIC_FILTERABLE = new Set([
 ]);
 
 /**
+ * Vues de NOT_TOPIC_FILTERABLE qui lisent quand même `rows` (ou `dossiers`) : les news de la période leur sont chargées.
+ * Pour toutes les autres vues de NOT_TOPIC_FILTERABLE, /vues ne lit pas ces news (elles font leurs propres lectures).
+ * Vérifié composant par composant le 30/11 ; toute nouvelle vue de la liste qui se sert de `rows` doit être ajoutée ici.
+ */
+export const READS_ROWS_ANYWAY = new Set(["feux", "source-sujet", "passerelles", "couverture", "essai-sujet", "habitude"]);
+
+/** La vue a besoin des news de la période (loadViewData) */
+export const needsViewRows = (slug: string) => !NOT_TOPIC_FILTERABLE.has(slug) || READS_ROWS_ANYWAY.has(slug);
+
+/**
  * Vues qui ne lisent pas la période choisie (elles ont leur propre fenêtre : 4 semaines, 90 jours, tout l'historique…) :
  * le menu Période n'y est pas montré (demande d'Emmanuel du 30/11, ex. « Jours de la semaine »).
  */
