@@ -33,7 +33,8 @@ type Memory = {
   verdict: number | null;
   archive_day: string;
 };
-const MEMORY_SELECT = "cluster_id, first_at, title, category, main_url, main_source, media, verdict, archive_day";
+/** Pages de fiches au plus (30 par page) : le lien « plus anciennes » s'arrête au même plafond */
+const MPAGE_MAX = 5000;
 
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
   key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
@@ -102,36 +103,35 @@ export default async function Archives({ searchParams }: { searchParams: Promise
   const hasNext = rows.length > PAGE_SIZE;
 
   // Mémoire longue : à la fin des news gardées en entier, les fiches des news notables de plus de 30 jours
-  const mpage = Math.max(1, Math.min(100, Number.parseInt(p.mpage ?? "1", 10) || 1));
+  const mpage = Math.max(1, Math.min(MPAGE_MAX, Number.parseInt(p.mpage ?? "1", 10) || 1));
   let memory: Memory[] = [];
   let memoryNext = false;
+  let memoryError = false;
   if (!error && !hasNext && period !== "7j" && period !== "30j") {
-    let m = supabase.from("news_memory").select(MEMORY_SELECT).lt("first_at", new Date(Date.now() - 30 * 86400_000).toISOString());
-    if (days) m = m.gte("first_at", new Date(Date.now() - days * 86400_000).toISOString());
-    if (p.cat) m = m.eq("category", p.cat);
-    if (p.sujet) m = m.contains("topics", [topic?.id ?? -1]);
-    if (liked) m = m.eq("verdict", 1);
-    // Recherche dans les titres (français et d'origine) : chaque mot doit y être
-    for (const w of query.replace(/["']/g, " ").split(/\s+/).filter((x) => x.length >= 2).slice(0, 6)) {
-      m = m.or(`title.ilike.*${w}*,title_vo.ilike.*${w}*`);
-    }
-    if (sort === "pertinence") m = m.order("relevance", { ascending: false, nullsFirst: false });
-    const mr = await m.order("first_at", { ascending: false }).order("cluster_id", { ascending: false }).range((mpage - 1) * PAGE_SIZE, mpage * PAGE_SIZE);
-    // Table absente ou lecture ratée : la section ne s'affiche pas, le reste de la page reste utilisable
+    // Filtres, recherche dans les titres et exclusion des news encore en base faits en SQL (memory_search,
+    // migration 0055), avant la pagination
+    const mr = await supabase.rpc("memory_search", {
+      p_query: query || null,
+      p_category: p.cat || null,
+      p_topic: p.sujet ? topic?.id ?? -1 : null,
+      p_liked: liked,
+      p_since: days ? new Date(Date.now() - days * 86400_000).toISOString() : null,
+      p_sort: sort,
+      p_limit: PAGE_SIZE + 1,
+      p_offset: (mpage - 1) * PAGE_SIZE,
+    });
+    memoryError = !!mr.error;
     const got = (mr.error ? [] : (mr.data ?? [])) as Memory[];
-    memoryNext = got.length > PAGE_SIZE;
-    const shown = got.slice(0, PAGE_SIZE);
-    // Une news encore gardée en entier (aimée, dossier, date clé) est déjà dans la liste au-dessus
-    const still = shown.length
-      ? new Set(((await supabase.from("clusters").select("id").in("id", shown.map((x) => x.cluster_id))).data ?? []).map((x) => (x as { id: number }).id))
-      : new Set<number>();
-    memory = shown.filter((x) => !still.has(x.cluster_id));
+    memoryNext = got.length > PAGE_SIZE && mpage < MPAGE_MAX;
+    memory = got.slice(0, PAGE_SIZE);
   }
-  const memoryDays: { day: string; items: Memory[] }[] = [];
+  // Tri récent : groupées par jour, avec le lien vers le jour complet ; tri par pertinence : une seule liste
+  const memoryDays: { day: string | null; items: Memory[] }[] = [];
   for (const x of memory) {
+    const key = sort === "recent" ? x.archive_day : null;
     const last = memoryDays[memoryDays.length - 1];
-    if (last && last.day === x.archive_day) last.items.push(x);
-    else memoryDays.push({ day: x.archive_day, items: [x] });
+    if (last && last.day === key) last.items.push(x);
+    else memoryDays.push({ day: key, items: [x] });
   }
   const list = rows.slice(0, PAGE_SIZE);
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
@@ -252,7 +252,14 @@ export default async function Archives({ searchParams }: { searchParams: Promise
               <Link href={href(p, {})} className="font-semibold underline underline-offset-4">Réessayer</Link>
             </div>
           )}
-          {list.length === 0 && memory.length === 0 && !error && (
+          {memoryError && (
+            <div role="alert" className="flex items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-5 py-4 text-sm text-rose-100">
+              <IconError size={18} className="text-rose-300" />
+              Les fiches de mémoire longue (plus de 30 jours) n&apos;ont pas pu être chargées.{" "}
+              <Link href={href(p, { page: p.page, mpage: p.mpage })} className="font-semibold underline underline-offset-4">Réessayer</Link>
+            </div>
+          )}
+          {list.length === 0 && memory.length === 0 && !error && !memoryError && (
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
               <IconEmpty size={24} className="text-subtle" />
               <p className="m-0">
@@ -289,11 +296,13 @@ export default async function Archives({ searchParams }: { searchParams: Promise
                 </p>
               </div>
               {memoryDays.map((g) => (
-                <section key={g.day} aria-label={formatDay(g.day)} className="flex flex-col">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 pt-3">
-                    <h3 className="m-0 text-sm font-semibold text-fg">{formatDay(g.day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</h3>
-                    <Link href={`/archives/jour/${g.day}`} className={`text-sm ${link}`}>Ouvrir le jour complet</Link>
-                  </div>
+                <section key={g.day ?? "pertinence"} aria-label={g.day ? formatDay(g.day) : "Fiches par pertinence"} className="flex flex-col">
+                  {g.day && (
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 pt-3">
+                      <h3 className="m-0 text-sm font-semibold text-fg">{formatDay(g.day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</h3>
+                      <Link href={`/archives/jour/${g.day}`} className={`text-sm ${link}`}>Ouvrir le jour complet</Link>
+                    </div>
+                  )}
                   <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
                     {g.items.map((x) => {
                       const url = safeHref(x.main_url);
@@ -311,7 +320,13 @@ export default async function Archives({ searchParams }: { searchParams: Promise
                             )}
                           </p>
                           <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-subtle">
-                            <time dateTime={x.first_at}>{formatDay(x.archive_day, { day: "numeric", month: "short", year: "numeric" })}</time>
+                            {g.day ? (
+                              <time dateTime={x.first_at}>{formatDay(x.archive_day, { day: "numeric", month: "short", year: "numeric" })}</time>
+                            ) : (
+                              <Link href={`/archives/jour/${x.archive_day}`} className="underline decoration-line-strong underline-offset-4 hover:text-fg" title="Ouvrir le jour complet">
+                                <time dateTime={x.first_at}>{formatDay(x.archive_day, { day: "numeric", month: "short", year: "numeric" })}</time>
+                              </Link>
+                            )}
                             {x.category && (
                               <span className="inline-flex items-center gap-1">
                                 <CategoryIcon slug={x.category} size={13} />

@@ -4,6 +4,7 @@ import { CategoryIcon, IconArchive, IconEmpty, IconError, IconExternal, IconInte
 import { isDay, readArchiveDay } from "@/lib/archive";
 import { formatDay } from "@/lib/milestones";
 import { getCategories } from "@/lib/shared-reads";
+import { requireAuth } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +14,11 @@ const time = (iso: string | null) =>
 
 /** Un jour complet, relu dans l'archive froide (dépôt privé GitHub) : toutes les news du jour avec leur résumé. */
 export default async function ArchiveDay({ params }: { params: Promise<{ day: string }> }) {
+  // Le layout vérifie aussi la session, mais en parallèle de la page : on la vérifie avant de lire l'archive
+  await requireAuth();
   const { day } = await params;
   if (!isDay(day)) notFound();
-  const [r, { data: categories }] = await Promise.all([readArchiveDay(day), getCategories()]);
+  const [r,{ data: categories }] = await Promise.all([readArchiveDay(day), getCategories()]);
   const catName = new Map(categories.map((c) => [c.slug, c.name]));
   const shown = r.ok ? r.news.filter((n) => !n.hidden || n.verdict === 1) : [];
   const hidden = r.ok ? r.news.length - shown.length : 0;

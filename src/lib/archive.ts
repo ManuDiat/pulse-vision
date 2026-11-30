@@ -1,15 +1,26 @@
 import "server-only";
-import { gunzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
+import { db } from "@/lib/supabase";
 import { safeHref } from "@/lib/url";
 
 /**
- * Archive froide (migration 0055, collector/archive.ts) : un fichier JSON gzip par jour (UTC) dans les Releases
- * du dépôt privé ManuDiat/pulse-vision-archives, lu avec ARCHIVE_TOKEN (variable d'environnement Vercel).
+ * Archive froide (migration 0055, collector/archive.ts) : un fichier JSON gzip par jour (UTC) et par génération
+ * dans les Releases du dépôt privé ManuDiat/pulse-vision-archives. Le fichier lu est celui que archive_days
+ * désigne (dernière génération vérifiée). Lecture avec ARCHIVE_TOKEN (variable d'environnement Vercel,
+ * jeton en lecture seule). À n'appeler qu'après vérification de la session.
  */
 const REPO = process.env.ARCHIVE_REPO ?? "ManuDiat/pulse-vision-archives";
 const API = "https://api.github.com";
-/** Fichier décompressé au-delà duquel on renonce (un jour chargé pèse quelques Mo) */
-const MAX_BYTES = 60 * 1024 * 1024;
+/** Fichier compressé au-delà duquel on ne télécharge pas */
+const MAX_GZ_BYTES = 80 * 1024 * 1024;
+/** Fichier décompressé au-delà duquel on renonce */
+const MAX_JSON_BYTES = 400 * 1024 * 1024;
+/** Petit cache serveur : quelques jours relus, quelques minutes */
+const CACHE_TTL_MS = 5 * 60_000;
+const CACHE_MAX = 6;
+
+const gunzipAsync = promisify(gunzip);
 
 export const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const isDay = (s: string) => DAY_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
@@ -30,11 +41,11 @@ export type ArchivedNews = {
 };
 
 export type ArchiveDayResult =
-  | { ok: true; day: string; exportedAt: string; news: ArchivedNews[] }
-  | { ok: false; reason: "not_configured" | "not_found" | "failed"; message: string };
+  | { ok: true; day: string; generation: number; exportedAt: string; news: ArchivedNews[] }
+  | { ok: false; reason: "not_configured" | "not_archived" | "repo_unreachable" | "missing" | "failed"; message: string };
 
-type RawSource = { id: number; name: string; kind: string };
-type RawMention = { source_id?: number };
+type RawSource = { name: string; kind: string; reliability?: number } | null;
+type RawMention = { source?: RawSource };
 type RawArticle = { id: number; url?: string | null; origin_host?: string | null; origin_name?: string | null; mentions?: RawMention[] };
 type RawCluster = {
   id: number;
@@ -51,29 +62,29 @@ type RawCluster = {
   x_only?: boolean | null;
   articles?: RawArticle[];
 };
-type RawFile = { format?: string; day?: string; exported_at?: string; sources?: RawSource[]; clusters?: RawCluster[] };
+type RawFile = { format?: string; version?: number; day?: string; generation?: number; exported_at?: string; clusters?: RawCluster[] };
+
+const cache = new Map<string, { at: number; value: ArchiveDayResult }>();
 
 const gh = (token: string, accept = "application/vnd.github+json") => ({
   headers: { Authorization: `Bearer ${token}`, Accept: accept, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "pulse-vision-site" },
   cache: "no-store" as const,
-  signal: AbortSignal.timeout(20_000),
+  signal: AbortSignal.timeout(30_000),
 });
 
-/** Liste légère des news d'un fichier d'archive (même choix d'article principal que la carte du site, en plus simple) */
+/** Liste légère des news d'un fichier d'archive (article principal : la rédaction la plus fiable, pas un post X) */
 function digest(f: RawFile): ArchivedNews[] {
-  const sources = new Map((f.sources ?? []).map((s) => [s.id, s]));
   return (f.clusters ?? [])
     .map((c) => {
       const outlets = new Set<string>();
-      let best: { url: string | null; rel: number } | null = null;
+      let best: { url: string | null; rank: number } | null = null;
       for (const a of c.articles ?? []) {
         for (const m of a.mentions ?? []) {
-          const s = m.source_id != null ? sources.get(m.source_id) : undefined;
+          const s = m.source;
           if (!s) continue;
-          const name = s.kind === "rss" && a.origin_host ? a.origin_name || s.name : s.name;
-          if (s.kind !== "x") outlets.add(name);
-          const rel = s.kind === "x" && !c.x_only ? 0 : 1;
-          if (!best || rel > best.rel) best = { url: a.url ?? null, rel };
+          if (s.kind !== "x") outlets.add(s.kind === "rss" && a.origin_host ? a.origin_name || s.name : s.name);
+          const rank = (s.kind === "x" && !c.x_only ? 0 : 1000) + (s.reliability ?? 0);
+          if (!best || rank > best.rank) best = { url: a.url ?? null, rank };
         }
       }
       return {
@@ -93,33 +104,65 @@ function digest(f: RawFile): ArchivedNews[] {
     .sort((a, b) => (b.first_at ?? "").localeCompare(a.first_at ?? ""));
 }
 
-/** Lit le fichier d'un jour dans le dépôt privé. Ne lève jamais : renvoie la raison d'un échec. */
-export async function readArchiveDay(day: string): Promise<ArchiveDayResult> {
-  if (!isDay(day)) return { ok: false, reason: "not_found", message: "Date invalide." };
+async function read(day: string): Promise<ArchiveDayResult> {
   const token = process.env.ARCHIVE_TOKEN?.trim();
   if (!token) return { ok: false, reason: "not_configured", message: "Archive froide non configurée (variable ARCHIVE_TOKEN absente sur Vercel)." };
-  try {
-    const tag = `mois-${day.slice(0, 7)}`;
-    const name = `jour-${day}.json.gz`;
-    const rel = await fetch(`${API}/repos/${REPO}/releases/tags/${tag}`, gh(token));
-    if (rel.status === 404) return { ok: false, reason: "not_found", message: "Ce jour n'est pas (encore) dans l'archive froide." };
-    if (rel.status === 401 || rel.status === 403) return { ok: false, reason: "failed", message: "ARCHIVE_TOKEN refusé par GitHub (jeton expiré ou sans accès au dépôt)." };
-    if (!rel.ok) return { ok: false, reason: "failed", message: `Archive illisible (GitHub ${rel.status}).` };
-    const { id } = (await rel.json()) as { id: number };
-    const list = await fetch(`${API}/repos/${REPO}/releases/${id}/assets?per_page=100`, gh(token));
-    if (!list.ok) return { ok: false, reason: "failed", message: `Archive illisible (GitHub ${list.status}).` };
-    const asset = ((await list.json()) as { id: number; name: string; size: number }[]).find((a) => a.name === name);
-    if (!asset) return { ok: false, reason: "not_found", message: "Ce jour n'est pas (encore) dans l'archive froide." };
-    // Le contenu est servi par une redirection : fetch ne renvoie pas le jeton à l'autre domaine
-    const file = await fetch(`${API}/repos/${REPO}/releases/assets/${asset.id}`, gh(token, "application/octet-stream"));
-    if (!file.ok) return { ok: false, reason: "failed", message: `Téléchargement impossible (GitHub ${file.status}).` };
-    const raw = gunzipSync(Buffer.from(await file.arrayBuffer()), { maxOutputLength: MAX_BYTES });
-    const f = JSON.parse(raw.toString("utf8")) as RawFile;
-    if (f.format !== "pulse-vision-archive" || f.day !== day || !Array.isArray(f.clusters)) {
-      return { ok: false, reason: "failed", message: "Fichier d'archive mal formé." };
-    }
-    return { ok: true, day, exportedAt: f.exported_at ?? "", news: digest(f) };
-  } catch (e) {
-    return { ok: false, reason: "failed", message: `Archive illisible : ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) };
+
+  const { data: row, error } = await db().from("archive_days").select("asset_name, release_tag, generation").eq("day", day).maybeSingle();
+  if (error) return { ok: false, reason: "failed", message: "Lecture de la liste des jours archivés impossible." };
+  if (!row) return { ok: false, reason: "not_archived", message: "Ce jour n'est pas (encore) dans l'archive froide." };
+  const { asset_name: name, release_tag: tag, generation } = row as { asset_name: string; release_tag: string; generation: number };
+
+  const rel = await fetch(`${API}/repos/${REPO}/releases/tags/${encodeURIComponent(tag)}`, gh(token));
+  if (rel.status === 404 || rel.status === 401 || rel.status === 403) {
+    // Release absente, ou dépôt invisible pour ce jeton ? On regarde le dépôt lui-même
+    const repo = await fetch(`${API}/repos/${REPO}`, gh(token));
+    if (!repo.ok)
+      return { ok: false, reason: "repo_unreachable", message: `Dépôt d'archives inaccessible avec ARCHIVE_TOKEN (GitHub ${repo.status}) : jeton expiré ou sans accès au dépôt.` };
+    return { ok: false, reason: "missing", message: `La release ${tag} est absente du dépôt d'archives, alors que ce jour est noté archivé.` };
   }
+  if (!rel.ok) return { ok: false, reason: "failed", message: `Archive illisible (GitHub ${rel.status}).` };
+  const { id } = (await rel.json()) as { id: number };
+
+  let asset: { id: number; name: string; size: number } | undefined;
+  for (let page = 1; !asset; page++) {
+    const list = await fetch(`${API}/repos/${REPO}/releases/${id}/assets?per_page=100&page=${page}`, gh(token));
+    if (!list.ok) return { ok: false, reason: "failed", message: `Archive illisible (GitHub ${list.status}).` };
+    const part = (await list.json()) as { id: number; name: string; size: number }[];
+    asset = part.find((a) => a.name === name);
+    if (part.length < 100) break;
+  }
+  if (!asset) return { ok: false, reason: "missing", message: `Le fichier ${name} est absent de la release ${tag}.` };
+  if (asset.size > MAX_GZ_BYTES) return { ok: false, reason: "failed", message: `Fichier trop gros pour être affiché ici (${Math.round(asset.size / 1024 / 1024)} Mo).` };
+
+  // Le contenu est servi par une redirection : fetch ne renvoie pas le jeton à l'autre domaine
+  const file = await fetch(`${API}/repos/${REPO}/releases/assets/${asset.id}`, gh(token, "application/octet-stream"));
+  if (!file.ok) return { ok: false, reason: "failed", message: `Téléchargement impossible (GitHub ${file.status}).` };
+  const gz = Buffer.from(await file.arrayBuffer());
+  if (gz.length > MAX_GZ_BYTES) return { ok: false, reason: "failed", message: "Fichier trop gros pour être affiché ici." };
+  const raw = await gunzipAsync(gz, { maxOutputLength: MAX_JSON_BYTES });
+  const f = JSON.parse(raw.toString("utf8")) as RawFile;
+  if (f.format !== "pulse-vision-archive" || f.version !== 1 || f.day !== day || !Array.isArray(f.clusters)) {
+    return { ok: false, reason: "failed", message: "Fichier d'archive mal formé." };
+  }
+  return { ok: true, day, generation: f.generation ?? generation, exportedAt: f.exported_at ?? "", news: digest(f) };
+}
+
+/** Lit un jour de l'archive froide. Ne lève jamais : renvoie la raison d'un échec. Session à vérifier avant. */
+export async function readArchiveDay(day: string): Promise<ArchiveDayResult> {
+  if (!isDay(day)) return { ok: false, reason: "not_archived", message: "Date invalide." };
+  const hit = cache.get(day);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value;
+  let value: ArchiveDayResult;
+  try {
+    value = await read(day);
+  } catch (e) {
+    value = { ok: false, reason: "failed", message: `Archive illisible : ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) };
+  }
+  if (value.ok) {
+    cache.delete(day);
+    cache.set(day, { at: Date.now(), value });
+    while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+  }
+  return value;
 }
