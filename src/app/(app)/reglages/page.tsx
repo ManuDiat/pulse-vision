@@ -8,6 +8,8 @@ import { CategoriesManager, type Category } from "./CategoriesManager";
 import { HashToTab } from "./HashToTab";
 import { TasteEmbed } from "./TasteEmbed";
 import { familyOf, VIEWS } from "@/lib/views";
+import { controlPending, loadControlCards } from "@/lib/controle";
+import { ControlDeck } from "./ControlDeck";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +20,7 @@ const TABS = [
   { key: "outils", label: "Outils de l'algo" },
   { key: "vues", label: "Usage des vues" },
   { key: "apprentissage", label: "Apprentissage" },
+  { key: "controle", label: "Contrôle" },
   { key: "conso", label: "Consommation IA" },
   { key: "base", label: "Base" },
 ] as const;
@@ -62,6 +65,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
       {tab === "outils" && <ToolsTab />}
       {tab === "vues" && <UsageTab />}
       {tab === "apprentissage" && <LearningTab />}
+      {tab === "controle" && <ControlTab />}
       {tab === "conso" && <ConsoTab />}
       {tab === "base" && <BaseTab />}
     </div>
@@ -371,11 +375,12 @@ async function UsageTab() {
 /** Ce que la navigation apprend des goûts (migration 0036) : bonus par thème, à l'essai tant qu'il n'est pas activé */
 async function LearningTab() {
   const supabase = db();
-  const [aff, stats, flag, cats] = await Promise.all([
+  const [aff, stats, flag, cats, toAnnotate] = await Promise.all([
     supabase.rpc("taste_affinity"),
     supabase.rpc("taste_stats"),
     supabase.from("app_config").select("value").eq("key", "taste_bonus").maybeSingle(),
     supabase.from("categories").select("slug, name"),
+    controlPending(supabase),
   ]);
   if (aff.error || stats.error) return <LoadError what="l'apprentissage" message={(aff.error ?? stats.error)!.message} />;
   const active = (flag.data as { value?: string } | null)?.value === "on";
@@ -398,6 +403,15 @@ async function LearningTab() {
         <p className={`m-0 mt-3 inline-flex rounded-lg border px-3 py-1.5 text-sm ${active ? "border-accent/50 text-accent-fg" : "border-line-strong text-muted"}`}>
           {active ? "Bonus actif : il change l'ordre du Fil et du Briefing." : "Bonus à l'essai : calculé ici, il ne change pas encore l'ordre."}
         </p>
+        {toAnnotate ? (
+          <p className="m-0 mt-3 text-sm text-muted">
+            Jeu de contrôle :{" "}
+            <Link href="/reglages?onglet=controle" className="font-semibold text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg">
+              {toAnnotate} à annoter
+            </Link>
+            , trois à cinq minutes pour mesurer la notation et le rattachement des posts X.
+          </p>
+        ) : null}
       </div>
       <div className="max-w-2xl overflow-x-auto" tabIndex={0} role="region" aria-label="Affinité par thème">
         {rows.length === 0 ? (
@@ -458,6 +472,27 @@ async function LearningTab() {
           <p className="m-0 mt-2 text-xs text-subtle">Visites utiles en tête : la part des visites où tu as ouvert au moins une des 10 premières news. C&apos;est l&apos;indicateur qui doit monter.</p>
         </div>
       )}
+    </section>
+  );
+}
+
+/** Jeu de contrôle (migration 0059) : Emmanuel annote les paires post X / news et les news sans étiquette */
+async function ControlTab() {
+  let cards;
+  try {
+    cards = await loadControlCards(db());
+  } catch (e) {
+    return <LoadError what="le jeu de contrôle" message={e instanceof Error ? e.message : "erreur"} />;
+  }
+  return (
+    <section className="flex flex-col gap-4">
+      <div>
+        <h2 className="m-0 mb-1 text-lg font-semibold text-fg">Contrôle</h2>
+        <p className="m-0 max-w-prose text-sm text-muted">
+          Une carte à la fois : un post X et la news à laquelle il pourrait se rattacher, ou une news seule. Ta réponse sert à mesurer le tri avant et après chaque réglage, et rien d&apos;autre : elle ne change pas le Fil.
+        </p>
+      </div>
+      <ControlDeck cards={cards} />
     </section>
   );
 }

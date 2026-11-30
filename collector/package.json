@@ -18,7 +18,10 @@
     "long": "tsx ai/long.ts",
     "questions": "tsx ai/questions.ts",
     "annexes": "tsx ai/annexes.ts",
-    "usage": "tsx ai/usage.ts"
+    "usage": "tsx ai/usage.ts",
+    "test": "tsx --test lib/*.test.ts",
+    "controle": "tsx scripts/controle.ts",
+    "events": "tsx ai/events.ts"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",

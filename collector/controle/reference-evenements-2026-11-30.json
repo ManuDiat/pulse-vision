@@ -1,0 +1,17 @@
+{
+  "method_version": "evenements-R-v1 (estimation de départ, avant application de la migration 0060)",
+  "mesure_le": "2026-11-30T23:30:00Z",
+  "instant_classement": "2026-11-30T22:40:04.925Z",
+  "comment": "Calculé par SELECT sur la base (rien n'a été écrit) : corps de event_pair_candidates sur 30 jours, groupes « même fait » par planMerges (collector/lib/events.ts) en local, profils et rang R-v1 recalculés en SQL avec les mêmes règles que events_refresh et event_rank_preview. Ancien rang : rank_snapshots à l'instant indiqué, ramené aux événements (première occurrence).",
+  "mesures": [
+    { "side": "test", "metric": "evt_recouvrement_top20", "numerator": 13, "denominator": 20, "details": { "portee": "globale", "top10": [2, 10] } },
+    { "side": "test", "metric": "evt_recouvrement_top50", "numerator": 38, "denominator": 50, "details": { "portee": "globale", "ancien_top50_dans_miroir_top100": [46, 50], "evenements_classes": 1032 } },
+    { "side": "test", "metric": "evt_desaccord_quasi_doublons_avant", "numerator": 104, "denominator": 333, "details": { "ecart_2_ou_plus": 14 } },
+    { "side": "test", "metric": "evt_desaccord_quasi_doublons_apres", "numerator": 93, "denominator": 333, "details": { "ecart_2_ou_plus": 14 } },
+    { "side": "reglage", "metric": "evt_desaccord_quasi_doublons_avant", "numerator": 51, "denominator": 161, "details": { "ecart_2_ou_plus": 5 } },
+    { "side": "reglage", "metric": "evt_desaccord_quasi_doublons_apres", "numerator": 49, "denominator": 161, "details": { "ecart_2_ou_plus": 5 } },
+    { "side": "test", "metric": "evt_news_fusionnees", "numerator": 39, "denominator": 3636, "details": { "portee": "globale", "evenements": 3611, "evenements_a_plusieurs_news": 14 } },
+    { "side": "test", "metric": "evt_paires_ambigues", "numerator": 117, "denominator": 504, "details": { "portee": "globale", "fusion": 64, "contradiction": 148, "distinct": 175, "ambigu_motifs": { "mêmes acteurs, action incertaine": 23, "mêmes acteurs, empreinte < 0,95": 53, "suite possible": 26, "pas encore notée": 14, "dépôts proches": 1 } } },
+    { "side": "test", "metric": "evt_profils_en_conflit", "numerator": 0, "denominator": 14, "details": { "portee": "globale" } }
+  ]
+}

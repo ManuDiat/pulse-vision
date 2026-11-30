@@ -1,0 +1,45 @@
+name: Événements (rang miroir)
+# Notation par événement, étape 1 (migration 0060) : rattachement prudent des news à des événements et rang miroir,
+# sans IA et sans effet sur le site. Après chaque passage de la collecte (empreintes et liens de sens compris), ou à
+# la main. Un seul appel transactionnel (events_run) ; un échec est visible ici sans toucher la collecte.
+on:
+  workflow_run:
+    workflows: ["Collecte des news"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      jours:
+        description: "Fenêtre des news examinées, en jours (30 pour un premier remplissage)"
+        default: "3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: events
+  cancel-in-progress: false
+
+jobs:
+  events:
+    # Collecte de secours arrêtée par sa garde : rien de neuf, on passe quand même (le calcul est rejouable)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          sparse-checkout: collector
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: collector/package-lock.json
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npx tsx ai/events.ts --jours "$JOURS"
+        env:
+          JOURS: ${{ github.event.inputs.jours || '3' }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

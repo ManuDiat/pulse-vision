@@ -1,6 +1,6 @@
 // Outils de normalisation pour le dédoublonnage et le regroupement.
 
-const TRACKING_PARAMS = /^(utm_|ref$|ref_src$|fbclid$|gclid$|mc_cid$|mc_eid$|source$|cmpid$|smid$)/i;
+export const TRACKING_PARAMS = /^(utm_|ref$|ref_src$|fbclid$|gclid$|mc_cid$|mc_eid$|source$|cmpid$|smid$)/i;
 
 export function normalizeUrl(raw: string): string {
   try {
