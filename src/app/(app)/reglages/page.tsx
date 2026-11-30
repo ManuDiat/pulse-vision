@@ -6,6 +6,7 @@ import { TopicSettings } from "./TopicSettings";
 import { SourcesManager, type Src } from "./SourcesManager";
 import { CategoriesManager, type Category } from "./CategoriesManager";
 import { HashToTab } from "./HashToTab";
+import { TasteEmbed } from "./TasteEmbed";
 import { familyOf, VIEWS } from "@/lib/views";
 import { controlPending, loadControlCards } from "@/lib/controle";
 import { ControlDeck } from "./ControlDeck";
@@ -391,10 +392,11 @@ async function LearningTab() {
   const th = "py-2 pr-4 font-medium";
   return (
     <section className="flex flex-col gap-8">
+      <TasteEmbed />
       <div>
         <h2 className="m-0 mb-1 text-lg font-semibold text-fg">Tes goûts, d&apos;après ta navigation</h2>
         <p className="m-0 max-w-prose text-sm text-muted">
-          Pour chaque thème : les news que tu as vraiment vues, celles que tu as ouvertes (article, version longue, date clé ou « Intéressant »),
+          Pour chaque thème : les news que tu as vraiment vues, celles que tu as ouvertes (article, version longue, date clé ou « Plus comme ça »),
           et ce que tu aurais ouvert d&apos;habitude aux mêmes places dans la page. Une news vue sans clic ne compte pas contre le thème.
           Le bonus reste petit tant qu&apos;il y a peu de données, et reste entre −5 et +10 points sur « Toi ».
         </p>
@@ -506,7 +508,7 @@ async function BaseTab() {
       ) : (
         <>
           <p className="m-0 mb-3 max-w-prose text-sm text-muted">
-            {dbMb} Mo utilisés sur 500 Mo gratuits. Les news et leur texte complet sont gardés 90 jours, les « Intéressant » et les dates clés pour toujours.
+            {dbMb} Mo utilisés sur 500 Mo gratuits. Les news et leur texte complet sont gardés 90 jours, les « Plus comme ça » et les dates clés pour toujours.
           </p>
           <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-line" aria-hidden="true">
             <div className={`h-full ${dbMb > 400 ? "bg-rose-400" : "bg-accent"}`} style={{ width: `${Math.min(100, (dbMb / 500) * 100)}%` }} />

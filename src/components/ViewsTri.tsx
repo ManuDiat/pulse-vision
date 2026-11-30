@@ -129,7 +129,7 @@ export function AvisDossierView({ rows, dossiers, scope, params, base }: ViewPro
   const eps = [...cur].sort((a, b) => t(a) - t(b) || a.id - b.id);
   const yes = eps.filter((r) => r.verdict === 1).length;
   const no = eps.filter((r) => r.verdict === -1).length;
-  const mark = (v: number | null) => (v === 1 ? { txt: "Intéressant", cls: "text-accent-fg" } : v === -1 ? { txt: "Pas pour moi", cls: "text-[#FF9F8A]" } : { txt: "sans avis", cls: "text-subtle" });
+  const mark = (v: number | null) => (v === 1 ? { txt: "Plus comme ça", cls: "text-accent-fg" } : v === -1 ? { txt: "Moins comme ça", cls: "text-[#FF9F8A]" } : { txt: "sans avis", cls: "text-subtle" });
   return (
     <div className="flex flex-col gap-5">
       <p className="m-0 text-sm text-muted">
@@ -146,7 +146,7 @@ export function AvisDossierView({ rows, dossiers, scope, params, base }: ViewPro
       </ul>
       {voted.length > 12 && <p className="m-0 text-xs text-subtle">Les 12 dossiers les plus notés sur {voted.length}.</p>}
       <section className="flex flex-col">
-        <TierTitle note={`${eps.length} épisodes · ${yes} Intéressant · ${no} Pas pour moi`}>{dossiers.get(curId) ?? "Dossier sans nom"}</TierTitle>
+        <TierTitle note={`${eps.length} épisodes · ${yes} Plus comme ça · ${no} Moins comme ça`}>{dossiers.get(curId) ?? "Dossier sans nom"}</TierTitle>
         <ol className="m-0 flex list-none flex-col p-0">
           {eps.map((r) => {
             const m = mark(r.verdict);

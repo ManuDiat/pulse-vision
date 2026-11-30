@@ -407,7 +407,7 @@ export function FacettesView({ rows, cats, scope, params, base }: ViewProps) {
       key: "o",
       items: [
         { id: "x-oui", label: "Avec des posts X" },
-        { id: "a-oui", label: "Marquées Intéressant" },
+        { id: "a-oui", label: "Marquées Plus comme ça" },
       ],
     },
   ];

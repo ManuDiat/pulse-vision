@@ -94,14 +94,14 @@ export async function ErreursPronosticView({ supabase, scope, base }: ViewProps)
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Écart entre la pertinence actuelle (0 à 100) et ton avis, pour les {plural(scored.length, "avis")} donnés {scope} sur une news notée : marquée « intéressant » avec une note basse, ou « pas pour moi »
-        avec une note haute. Écart de 40 points au moins (100 moins la note pour « intéressant », la note pour « pas pour moi »).{cappedNote(capped)}{" "}
+        Écart entre la pertinence actuelle (0 à 100) et ton avis, pour les {plural(scored.length, "avis")} donnés {scope} sur une news notée : marquée « Plus comme ça » avec une note basse, ou « Moins comme ça »
+        avec une note haute. Écart de 40 points au moins (100 moins la note pour « Plus comme ça », la note pour « Moins comme ça »).{cappedNote(capped)}{" "}
         {list.length ? "" : "Aucun écart d'au moins 40 points."}
       </p>
       {list.length > 0 && (
         <ul className="m-0 flex list-none flex-col p-0">
           {list.slice(0, 40).map((j) => (
-            <JLine key={j.id} j={j} base={base} note={`${j.verdict === 1 ? "intéressant" : "pas pour moi"}, pertinence ${j.relevance}, écart ${gap(j)}`} />
+            <JLine key={j.id} j={j} base={base} note={`${j.verdict === 1 ? "plus comme ça" : "moins comme ça"}, pertinence ${j.relevance}, écart ${gap(j)}`} />
           ))}
         </ul>
       )}
@@ -115,12 +115,12 @@ export async function RegretsView({ supabase, scope, base }: ViewProps) {
   const since = Date.now() - periodHours(base) * H;
   const { data: out, error, capped } = await judgedSince(supabase, since, { theme: base.theme, verdict: -1 });
   if (error) return <Failed />;
-  if (!out.length) return <Empty>Aucune news marquée « pas pour moi » {scope}.</Empty>;
+  if (!out.length) return <Empty>Aucune news marquée « Moins comme ça » {scope}.</Empty>;
   const big = out.map((j) => ({ j, m: magnitudeOf(j.scope, j.consequence, j.source_count) })).filter((x) => x.m !== "mineure").sort((a, b) => RANK[b.m] - RANK[a.m] || b.j.source_count - a.j.source_count);
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Sujets écartés, aujourd&apos;hui notables ou majeurs : sur {plural(out.length, "news")} marquées « pas pour moi » {scope}, celles dont la portée, la conséquence et la reprise actuelles en font une news
+        Sujets écartés, aujourd&apos;hui notables ou majeurs : sur {plural(out.length, "news")} marquées « Moins comme ça » {scope}, celles dont la portée, la conséquence et la reprise actuelles en font une news
         notable ou majeure. Le nombre d&apos;articles est celui d&apos;aujourd&apos;hui ; on ne sait pas combien il y en avait quand tu l&apos;as écartée.{cappedNote(capped)}{" "}
         {big.length ? "" : "Aucun des sujets écartés n'est actuellement notable ou majeur."}
       </p>
@@ -221,7 +221,7 @@ export function RaisonsScoreView({ rows, scope, params, base }: ViewProps) {
             <Bar label="Pertinence apprise" value={r.relevance ?? 50} note={r.relevance == null ? "pas encore notée : 50 par défaut" : "d'après tes avis passés"} />
             <Bar label="Sujet suivi" value={r.followed ? 15 : 0} max={15} note={r.followed ? "+15 : la news touche un de tes sujets" : "aucun de tes sujets"} />
           </ul>
-          {r.verdict === 1 && <p className="m-0 text-xs text-subtle">Tu l&apos;as marquée « intéressant » : la note Toi passe à 100.</p>}
+          {r.verdict === 1 && <p className="m-0 text-xs text-subtle">Tu l&apos;as marquée « Plus comme ça » : la note Toi passe à 100.</p>}
         </section>
       </div>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
@@ -237,7 +237,7 @@ export function RaisonsScoreView({ rows, scope, params, base }: ViewProps) {
 export async function MonJournalView({ supabase, base }: ViewProps) {
   const { data: liked, error, capped } = await judgedSince(supabase, null, { verdict: 1 });
   if (error) return <Failed />;
-  if (!liked.length) return <Empty>Aucune news marquée « intéressant » pour l&apos;instant.</Empty>;
+  if (!liked.length) return <Empty>Aucune news marquée « Plus comme ça » pour l&apos;instant.</Empty>;
   const weekOf = (iso: string) => {
     const day = new Date(`${dayOf(Date.parse(iso))}T12:00:00Z`);
     const monday = new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * D);
@@ -254,7 +254,7 @@ export async function MonJournalView({ supabase, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Toutes tes news marquées « intéressant », semaine par semaine (semaine du lundi, à la date de ton avis), comme un carnet. La période et le thème choisis plus haut ne s&apos;appliquent pas ici.
+        Toutes tes news marquées « Plus comme ça », semaine par semaine (semaine du lundi, à la date de ton avis), comme un carnet. La période et le thème choisis plus haut ne s&apos;appliquent pas ici.
         {cappedNote(capped)}
       </p>
       {[...weeks].map(([w, list]) => (
@@ -588,7 +588,7 @@ export async function AvisExpositionView({ supabase, rows, scope, base }: ViewPr
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Les news {scope} par tranche de pertinence calculée : combien ont été affichées à l&apos;écran, combien ouvertes, combien marquées « intéressant » (chaque part sur le nombre de news de la tranche ; les
+        Les news {scope} par tranche de pertinence calculée : combien ont été affichées à l&apos;écran, combien ouvertes, combien marquées « Plus comme ça » (chaque part sur le nombre de news de la tranche ; les
         news écartées ne sont pas dans la période). Les tranches basses sont souvent peu montrées : ton avis ne peut pas corriger ce que tu ne vois pas.{trackNote(since)}
       </p>
       <div className="overflow-x-auto">
@@ -609,7 +609,7 @@ export async function AvisExpositionView({ supabase, rows, scope, base }: ViewPr
                 Ouvertes
               </th>
               <th scope="col" className="px-2 py-2 text-right font-normal">
-                Intéressant
+                Plus comme ça
               </th>
             </tr>
           </thead>
@@ -661,7 +661,7 @@ export async function BudgetDefilementView({ supabase, scope, base }: ViewProps)
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Pour le Briefing et le Fil, la profondeur où tu t&apos;arrêtes d&apos;habitude (rang maximal affiché par visite, médiane supérieure de tes visites {scope}), puis tes news « intéressant » selon leur meilleur rang affiché, au-dessus ou en dessous
+        Pour le Briefing et le Fil, la profondeur où tu t&apos;arrêtes d&apos;habitude (rang maximal affiché par visite, médiane supérieure de tes visites {scope}), puis tes news « Plus comme ça » selon leur meilleur rang affiché, au-dessus ou en dessous
         de cette ligne (le rang au moment de l&apos;avis n&apos;est pas connu). Beaucoup d&apos;avis après la ligne voudrait dire que de bonnes news arrivent trop bas.{trackNote(since)}
       </p>
       <div className="grid gap-4 md:grid-cols-2">
@@ -676,7 +676,7 @@ export async function BudgetDefilementView({ supabase, scope, base }: ViewProps)
                   Tu descends d&apos;habitude jusqu&apos;au rang <span className="font-semibold text-fg">{b.typical! + 1}</span> ({plural(b.sessions, "visite")}).
                 </p>
                 <p className="m-0 border-t border-dashed border-accent/60 pt-2 text-sm text-muted">
-                  {plural(b.before, "avis")} « intéressant » au-dessus de la ligne, {b.after} en dessous.
+                  {plural(b.before, "avis")} « Plus comme ça » au-dessus de la ligne, {b.after} en dessous.
                 </p>
               </>
             )}

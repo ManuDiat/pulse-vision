@@ -4,6 +4,7 @@ import { requireAuth } from "@/lib/session";
 import { SideNav } from "@/components/SideNav";
 import { getTopics } from "@/lib/topics";
 import { Tracker } from "@/components/Tracker";
+import { VoteGestures } from "@/components/VoteGestures";
 import { ReadLangProvider } from "@/components/ReadLang";
 import { getReadLang } from "@/lib/readlang-server";
 import { CommandPalette, type PaletteItem } from "@/components/CommandPalette";
@@ -51,6 +52,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
       <Suspense>
         <Tracker />
       </Suspense>
+      <VoteGestures />
     </div>
     </ReadLangProvider>
   );

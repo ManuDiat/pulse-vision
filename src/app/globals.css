@@ -47,3 +47,17 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .pv-enter { animation: none !important; }
 }
+
+/* Balayage d'une carte au doigt (VoteGestures) : vers la droite « Plus comme ça », vers la gauche « Moins comme ça ».
+   La carte laisse le défilement vertical et le zoom au navigateur ; le glissement horizontal est pour le vote. */
+@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  main [data-cid] { touch-action: pan-y pinch-zoom; }
+}
+[data-swipe] { position: relative; z-index: 1; background: var(--color-card); border-radius: 12px; }
+[data-swipe="plus"] { box-shadow: inset 4px 0 0 var(--color-fresh), 0 0 0 1px color-mix(in srgb, var(--color-fresh) 40%, transparent); }
+[data-swipe="moins"] { box-shadow: inset -4px 0 0 var(--color-control), 0 0 0 1px var(--color-line-strong); }
+@keyframes pv-toast { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.pv-toast { animation: pv-toast .18s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .pv-toast { animation: none; }
+}

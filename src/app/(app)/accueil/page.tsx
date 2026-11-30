@@ -1,6 +1,6 @@
 import { LangText } from "@/components/ReadLang";
-import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
-import { withShown } from "@/lib/readlang-server";
+import { TITLE_EXTRA, type TitleFields, shownSummary } from "@/lib/readlang";
+import { withShown, getReadLang } from "@/lib/readlang-server";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
@@ -237,11 +237,13 @@ export default async function Accueil() {
     loadDossierNames(),
   ]);
 
+  // Le « Ce qui est neuf » suit la langue de lecture du menu (anglais en VO)
+  const readLang = await getReadLang();
   const nouveau: Item[] = nouveauRanked
     .map((r) => byId.get(r.id))
     .filter((c): c is Cluster => !!c && !describe(c).awaitingTranslation)
     .slice(0, FIRST_MAX.nouveau)
-    .map((c) => ({ c, kind: "nouveau" as const, note: `Ce qui est neuf : ${firstSentence(c.summary_fr) ?? "résumé en préparation"}` }));
+    .map((c) => ({ c, kind: "nouveau" as const, note: `Ce qui est neuf : ${firstSentence(shownSummary(c, readLang, describe(c).excerpt)) ?? "résumé en préparation"}` }));
   // Un dossier déjà montré en « Nouveau » ne revient pas en « A bougé »
   const seenDossiers = new Set(nouveau.map((i) => rankedFresh.rows.find((r) => r.id === i.c.id)?.dossier_id).filter((d) => d != null));
   const bouge: Item[] = [];

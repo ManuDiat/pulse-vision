@@ -292,7 +292,7 @@ export async function BoussoleView({ supabase, rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        Chaque news {scope} est placée sur deux axes : de fermé (modèle propriétaire, accès restreint) à ouvert (poids publiés, code libre), et d&apos;accélération (aller vite, déréguler) à prudence (sécurité, encadrement). Les cercles gris comptent les news de la période ; les cercles dorés, tes avis « intéressant » des 90 derniers jours sur des news dont la position est renseignée.{neutralN > 0 && ` ${plural(neutralN, "news")} sans orientation (au centre) ${neutralN > 1 ? "ne sont pas dessinées" : "n'est pas dessinée"}.`}
+        Chaque news {scope} est placée sur deux axes : de fermé (modèle propriétaire, accès restreint) à ouvert (poids publiés, code libre), et d&apos;accélération (aller vite, déréguler) à prudence (sécurité, encadrement). Les cercles gris comptent les news de la période ; les cercles dorés, tes avis « Plus comme ça » des 90 derniers jours sur des news dont la position est renseignée.{neutralN > 0 && ` ${plural(neutralN, "news")} sans orientation (au centre) ${neutralN > 1 ? "ne sont pas dessinées" : "n'est pas dessinée"}.`}
       </p>
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
         <svg viewBox="0 0 380 360" className="w-full max-w-md shrink-0" role="img" aria-label="Boussole : ouvert en abscisse, prudence en ordonnée ; le détail des cases suit sous forme de tableau">
@@ -324,13 +324,13 @@ export async function BoussoleView({ supabase, rows, scope, base }: ViewProps) {
           {not && (
             <g>
               <circle cx={X(not.ouvert)} cy={Y(not.prudence)} r="7" fill="none" stroke="#fda4af" strokeWidth="1.5" strokeDasharray="3 2" />
-              <title>Centre de tes avis « pas pour moi »</title>
+              <title>Centre de tes avis « Moins comme ça »</title>
             </g>
           )}
           {me && (
             <g>
               <path d={`M${X(me.ouvert)} ${Y(me.prudence) - 8}l8 8-8 8-8-8z`} fill="var(--color-accent)" stroke="var(--color-bg)" strokeWidth="1.5" />
-              <title>Centre de tes avis « intéressant »</title>
+              <title>Centre de tes avis « Plus comme ça »</title>
             </g>
           )}
           <text x={40} y={350} fontSize="12" fill="var(--color-subtle)">
@@ -353,7 +353,7 @@ export async function BoussoleView({ supabase, rows, scope, base }: ViewProps) {
               <th scope="col">Ouvert</th>
               <th scope="col">Prudence</th>
               <th scope="col">News de la période</th>
-              <th scope="col">Tes avis « intéressant »</th>
+              <th scope="col">Tes avis « Plus comme ça »</th>
             </tr>
           </thead>
           <tbody>
@@ -376,7 +376,7 @@ export async function BoussoleView({ supabase, rows, scope, base }: ViewProps) {
             </p>
           ) : (
             <p className="m-0 text-muted">
-              Il faut au moins trois avis « intéressant » sur des news orientées et notées depuis le {SINCE} pour placer ta position ({plural(liked.length, "avis")} pour l&apos;instant). En attendant, la boussole montre où se situent les news.
+              Il faut au moins trois avis « Plus comme ça » sur des news orientées et notées depuis le {SINCE} pour placer ta position ({plural(liked.length, "avis")} pour l&apos;instant). En attendant, la boussole montre où se situent les news.
             </p>
           )}
           {votesCapped && <Note>Ta position est calculée sur tes {VOTES_MAX} avis les plus récents des 90 derniers jours.</Note>}
@@ -385,13 +385,13 @@ export async function BoussoleView({ supabase, rows, scope, base }: ViewProps) {
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                 <path d="M7 1l6 6-6 6-6-6z" fill="var(--color-accent)" />
               </svg>
-              Centre de tes avis « intéressant »
+              Centre de tes avis « Plus comme ça »
             </li>
             <li className="flex items-center gap-2">
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                 <circle cx="7" cy="7" r="5" fill="none" stroke="#fda4af" strokeWidth="1.5" strokeDasharray="3 2" />
               </svg>
-              Centre de tes avis « pas pour moi »
+              Centre de tes avis « Moins comme ça »
             </li>
           </ul>
         </div>

@@ -1,3 +1,5 @@
+import { shownSummary } from "@/lib/readlang";
+import { getReadLang } from "@/lib/readlang-server";
 /**
  * Vues du lot 7 : téléphone et objets (galerie 3). Formats pensés pour le téléphone (pouce, widget, stories,
  * notification) et objets visuels (étagère, éprouvettes, météo, bourse, feux). Composants serveur ;
@@ -35,11 +37,13 @@ const Dot = ({ slug }: { slug: string | null }) => <span className="inline-block
 
 /** Résumés et versions longues des seules news affichées */
 async function textsOf(supabase: ViewProps["supabase"], ids: number[]) {
+  // Résumé dans la langue de lecture du menu ; la version longue n'existe qu'en français
+  const mode = await getReadLang();
   const out = new Map<number, { summary: string | null; long: string | null }>();
   for (const part of chunks(ids)) {
-    const { data, error } = await supabase.from("clusters").select("id, summary_fr, long_fr").in("id", part);
+    const { data, error } = await supabase.from("clusters").select("id, summary_fr, summary_en, long_fr").in("id", part);
     if (error) return { texts: out, error: true };
-    for (const c of (data ?? []) as { id: number; summary_fr: string | null; long_fr: string | null }[]) out.set(c.id, { summary: c.summary_fr?.trim() || null, long: c.long_fr?.trim() || null });
+    for (const c of (data ?? []) as { id: number; summary_fr: string | null; summary_en: string | null; long_fr: string | null }[]) out.set(c.id, { summary: shownSummary(c, mode), long: c.long_fr?.trim() || null });
   }
   return { texts: out, error: false };
 }

@@ -1,3 +1,5 @@
+import { shownSummary } from "@/lib/readlang";
+import { getReadLang } from "@/lib/readlang-server";
 /**
  * Vues du lot 17 : formats d'écran (galerie 4). Composants serveur avec de petits composants client, aucune donnée nouvelle.
  * Heures de Dubaï.
@@ -78,7 +80,7 @@ export async function VoletsView({ supabase, rows, scope, params, base }: ViewPr
   const found = top.find((r) => r.id === asked);
   const cur = found ?? top[0];
   const [{ data: c, error: e1 }, { data: arts, error: e2 }] = await Promise.all([
-    supabase.from("clusters").select("summary_fr, long_fr, lang, title_en").eq("id", cur.id).maybeSingle(),
+    supabase.from("clusters").select("summary_fr, summary_en, long_fr, lang, title_en").eq("id", cur.id).maybeSingle(),
     fetchPaged<{ id: number; title: string | null; url: string | null; published_at: string | null; first_seen_at: string; origin_name: string | null; mentions: { sources: { name: string; kind: string; lang: string | null } | null }[] | null }>((from, to) =>
       supabase.from("articles").select("id, title, url, published_at, first_seen_at, origin_name, mentions(sources(name, kind, lang))").eq("cluster_id", cur.id).order("id").range(from, to),
     ),
@@ -91,15 +93,16 @@ export async function VoletsView({ supabase, rows, scope, params, base }: ViewPr
   const press = arts.filter((a) => titled.get(a.id) && kindOf(a) !== "x").sort((a, b) => Date.parse(a.published_at ?? a.first_seen_at) - Date.parse(b.published_at ?? b.first_seen_at) || a.id - b.id);
   const posts = arts.filter((a) => titled.get(a.id) && kindOf(a) === "x").sort((a, b) => Date.parse(a.first_seen_at) - Date.parse(b.first_seen_at) || a.id - b.id);
   const longText = paras(c?.long_fr);
+  const summary = c ? shownSummary(c, await getReadLang()) : null;
   const article = (
     <div className="flex flex-col gap-3">
-      {c?.summary_fr && <p className="m-0 text-base leading-relaxed text-body">{c.summary_fr}</p>}
+      {summary && <p className="m-0 text-base leading-relaxed text-body">{summary}</p>}
       {longText.map((p, i) => (
         <p key={i} className="m-0 text-sm leading-relaxed text-body">
           {p}
         </p>
       ))}
-      {!c?.summary_fr && !longText.length && <p className="m-0 text-sm text-muted">Pas encore de résumé pour cette news.</p>}
+      {!summary && !longText.length && <p className="m-0 text-sm text-muted">Pas encore de résumé pour cette news.</p>}
       <Link href={loupe(base, cur.id)} className="text-sm text-accent underline decoration-accent/40 underline-offset-4">
         Scores et votes de cette news
       </Link>
@@ -262,11 +265,12 @@ export async function PlateauView({ supabase, rows, dossiers, scope, params, bas
   const MAXE = 12;
   const eps = [...eps0].sort((a, b) => t(a) - t(b) || a.id - b.id);
   const shownE = eps.slice(-MAXE);
+  const mode = await getReadLang();
   const texts = new Map<number, { s: string | null; l: string | null }>();
   for (const part of chunks(shownE.map((r) => r.id), 100)) {
-    const { data, error } = await supabase.from("clusters").select("id, summary_fr, long_fr").in("id", part);
+    const { data, error } = await supabase.from("clusters").select("id, summary_fr, summary_en, long_fr").in("id", part);
     if (error) return <Failed />;
-    for (const c of data ?? []) texts.set(c.id, { s: c.summary_fr, l: c.long_fr });
+    for (const c of data ?? []) texts.set(c.id, { s: shownSummary(c, mode), l: c.long_fr });
   }
   const shownD = list.slice(0, 10).some(([id]) => id === curId) ? list.slice(0, 10) : [list.find(([id]) => id === curId)!, ...list.slice(0, 9)];
   return (

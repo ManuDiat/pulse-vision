@@ -1,17 +1,51 @@
 import Link from "next/link";
-import { IconEmpty, IconExternal, IconFollow, IconMilestone, IconBriefing } from "@/components/Icons";
+import { IconEmpty, IconExternal, IconFollow, IconMilestone, IconBriefing, IconTrendUp } from "@/components/Icons";
+import { ThemeMonths, type ThemeMonthRow } from "@/components/ThemeMonths";
 import { getBrief, listBriefs, paragraphs } from "@/lib/briefs";
+import { getCategories } from "@/lib/shared-reads";
+import { db } from "@/lib/supabase";
 import { formatWeek } from "@/lib/trends";
 
 export const dynamic = "force-dynamic";
 
 const link = "text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent";
+const MONTHS = 12;
+
+/**
+ * News par thème et par mois sur 12 mois : compteurs de mémoire longue pour les jours archivés,
+ * comptage direct pour les jours récents (theme_months, migration 0055). null si la lecture échoue.
+ */
+async function themeMonths(): Promise<{ months: string[]; covered: number[]; rows: ThemeMonthRow[] } | null> {
+  const [{ data, error }, { data: categories }] = await Promise.all([db().rpc("theme_months", { p_months: MONTHS }), getCategories()]);
+  if (error || !Array.isArray(data)) return null;
+  const now = new Date();
+  const months = Array.from({ length: MONTHS }, (_, i) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (MONTHS - 1 - i), 1)).toISOString().slice(0, 10));
+  const index = new Map(months.map((m, i) => [m, i]));
+  // Jours couverts par mois (ligne sans thème) : 0 = pas de données ce mois-là, affiché comme tel et non comme zéro
+  const covered = Array<number>(MONTHS).fill(0);
+  const counts = new Map<string, number[]>();
+  for (const r of data as { month: string; category: string | null; news: number; covered_days: number | null }[]) {
+    const i = index.get(String(r.month).slice(0, 10));
+    if (i === undefined) continue;
+    if (!r.category) {
+      covered[i] += Number(r.covered_days) || 0;
+      continue;
+    }
+    const c = counts.get(r.category) ?? Array<number>(MONTHS).fill(0);
+    c[i] += Number(r.news) || 0;
+    counts.set(r.category, c);
+  }
+  const rows = categories
+    .filter((c) => counts.has(c.slug))
+    .map((c) => ({ slug: c.slug, name: c.name, counts: counts.get(c.slug)!.map((n, i) => (covered[i] ? n : null)) }));
+  return rows.length ? { months, covered, rows } : null;
+}
 
 /** Bilans de la semaine écrits par l'IA chaque lundi, gardés pour toujours. */
 export default async function Bilans({ searchParams }: { searchParams: Promise<{ semaine?: string }> }) {
   const { semaine } = await searchParams;
   const week = semaine && /^\d{4}-\d{2}-\d{2}$/.test(semaine) ? semaine : undefined;
-  const [brief, all] = await Promise.all([getBrief(week), listBriefs()]);
+  const [brief, all, long] = await Promise.all([getBrief(week), listBriefs(), themeMonths()]);
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-10 lg:flex-row lg:gap-14">
@@ -93,6 +127,21 @@ export default async function Bilans({ searchParams }: { searchParams: Promise<{
               </p>
             )}
           </>
+        )}
+
+        {long && (
+          <section aria-labelledby="h-long" className="flex flex-col gap-3 border-t border-line pt-8">
+            <div className="flex flex-col gap-1">
+              <h2 id="h-long" className="m-0 inline-flex items-center gap-2 font-sans text-lg font-semibold text-fg">
+                <IconTrendUp size={18} className="text-accent" />
+                Sur douze mois : les thèmes mois par mois
+              </h2>
+              <p className="m-0 text-sm text-subtle">
+                Nombre de news par thème et par mois, même échelle pour tous ; le mois en cours est en clair, un mois sans données est marqué d&apos;un trait pointillé. Au-delà de 30 jours, les compteurs viennent de la mémoire longue.
+              </p>
+            </div>
+            <ThemeMonths months={long.months} covered={long.covered} rows={long.rows} />
+          </section>
         )}
       </article>
 

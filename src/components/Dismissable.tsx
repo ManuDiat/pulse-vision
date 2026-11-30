@@ -1,12 +1,12 @@
 "use client";
 import { createContext, useCallback, useContext, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { setFeedback } from "@/app/actions";
+import { getVote, retractRejection, useVoteHold, whenDone } from "@/lib/vote-store";
 import { REASONS, type Reason } from "@/lib/reasons";
 import { IconNotForMe } from "./Icons";
 
 /**
- * Une news qu'Emmanuel vient d'écarter (« Pas pour moi » + une raison) se replie tout de suite en une ligne
+ * Une news qu'Emmanuel vient d'écarter (« Moins comme ça » + une raison) se replie tout de suite en une ligne
  * « Masquée », avec « Annuler ». Les cartes imbriquées (carte dépliée d'une ligne d'En bref) remontent la
  * demande : c'est le bloc le plus extérieur qui se replie, la ligne avec.
  */
@@ -24,6 +24,8 @@ export function Dismissable({ clusterId, children, className }: { clusterId: num
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const hide = useCallback((reason: Reason) => (parent ? parent.hide(reason) : setHidden(reason)), [parent]);
+  // L'état d'avis de la news reste connu pendant qu'elle est repliée (ses boutons ne sont plus affichés)
+  useVoteHold(clusterId);
   if (hidden && !parent) {
     const found = REASONS.find((r) => r.key === hidden)?.label;
     const label = found ? found.charAt(0).toLowerCase() + found.slice(1) : "pas pour toi";
@@ -39,14 +41,15 @@ export function Dismissable({ clusterId, children, className }: { clusterId: num
             start(async () => {
               setError(null);
               try {
-                // Recliquer « Pas pour moi » annule l'avis (et sa raison)
-                const res = await setFeedback(clusterId, -1);
-                if (res.ok && res.state?.verdict !== -1) {
+                // Intention « retirer ce rejet » : sans effet si la news n'est plus rejetée entre-temps
+                const n = retractRejection(clusterId);
+                const ok = n > 0 && (await whenDone(clusterId, n));
+                if (!ok) setError("Échec, réessaie");
+                else if (getVote(clusterId)?.verdict !== -1) {
+                  // La carte revient selon l'état confirmé ; la page est relue pour que l'ordre suive
                   setHidden(null);
-                  // La carte revient : la page est relue pour que ses boutons reprennent l'état de la base
-                  // (setFeedback ne recharge plus la page à chaque avis)
                   router.refresh();
-                } else setError(res.error ?? "Échec, réessaie");
+                }
               } catch {
                 setError("Échec, réessaie");
               }

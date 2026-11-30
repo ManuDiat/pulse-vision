@@ -1,8 +1,9 @@
 "use client";
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
 import { LangFlag } from "./Flags";
 import { IconExternal, IconLanguage } from "./Icons";
 import { useReadLang } from "./ReadLang";
+import { articleText, type ArticleText } from "@/app/article-text";
 
 type Props = {
   href: string | undefined;
@@ -18,6 +19,8 @@ type Props = {
    * Le texte d'origine n'est jamais affiché.
    */
   translatedFrom?: string | null;
+  /** News dont le texte de l'article est déjà en base : bouton « Lire l'article ici », chargé au clic */
+  readId?: number;
   /** Drapeau à montrer (langue traduite, ou fr / en-US / en-GB / en-IN pour une news lue dans sa langue) */
   flag?: string | null;
   size?: "lg" | "md" | "sm";
@@ -85,7 +88,7 @@ function LangSwitch({ fr, onChange, label, english }: { fr: boolean; onChange: (
 
 /** Titre, infos et texte d'un sujet, dans la langue d'origine avec bascule vers le français. */
 export function CardText(props: Props) {
-  const { href, title, excerpt, titleFr, summaryFr, originalIsFrench, translatedFrom, flag: flagCode, size = "md", as: H = "h2", why, whyMode = "fr", longFr, compact, meta, children } =
+  const { href, title, excerpt, titleFr, summaryFr, originalIsFrench, translatedFrom, flag: flagCode, readId, size = "md", as: H = "h2", why, whyMode = "fr", longFr, compact, meta, children } =
     props;
   // Langue de lecture globale (menu) par défaut ; la bascule de la carte la change pour cette carte seulement
   const global = useReadLang();
@@ -202,7 +205,67 @@ export function CardText(props: Props) {
           )}
         </>
       )}
+      {readId && !translatedFrom && <ReadHere id={readId} href={href} />}
       {children && <div className={hasMore ? "mt-2" : "mt-4"}>{children}</div>}
     </div>
+  );
+}
+
+/**
+ * « Lire l'article ici » : le texte que la collecte a déjà lu, affiché sur place dans sa langue d'origine
+ * (anglais ou français). Chargé seulement au premier clic ; aucun appel IA.
+ */
+function ReadHere({ id, href }: { id: number; href: string | undefined }) {
+  const [open, setOpen] = useState(false);
+  const [res, setRes] = useState<ArticleText | null>(null);
+  const [pending, start] = useTransition();
+  const panelId = useId();
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && (!res || res.status === "error")) start(async () => setRes(await articleText(id).catch(() => ({ status: "error" }) as const)));
+  };
+  const words = res?.status === "ok" ? res.paragraphs.join(" ").split(/\s+/).length : 0;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={toggle}
+        data-ev="open_article_text"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        className="mt-1 inline-flex min-h-9 w-fit items-center gap-1 text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
+      >
+        {open ? "Fermer l'article" : "Lire l'article ici"}
+      </button>
+      {open && (
+        <div id={panelId} aria-busy={pending} className="mt-2 flex max-w-prose flex-col gap-3 border-l-2 border-line-strong pl-4 text-base/7 text-body">
+          {pending || !res ? (
+            <span className="text-sm text-muted">Chargement du texte…</span>
+          ) : res.status === "ok" ? (
+            <>
+              <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                Texte de l&apos;article{res.source ? ` · ${res.source}` : ""} · {Math.max(1, Math.round(words / 220))} min
+              </span>
+              {res.paragraphs.map((p, i) => (
+                <p key={i} className="m-0 [overflow-wrap:anywhere]">
+                  {p}
+                </p>
+              ))}
+              {(res.url || href) && (
+                <a href={res.url ?? href} target="_blank" rel="noreferrer noopener" className="w-fit text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
+                  Ouvrir la source (texte parfois coupé ici)
+                  <span className="sr-only"> (nouvel onglet)</span>
+                </a>
+              )}
+            </>
+          ) : res.status === "none" ? (
+            <span className="text-sm text-muted">Pas de texte plus complet que l&apos;extrait pour cette news.</span>
+          ) : (
+            <span className="text-sm text-muted">Le texte n&apos;a pas pu être chargé. Réessaie en refermant puis rouvrant.</span>
+          )}
+        </div>
+      )}
+    </>
   );
 }

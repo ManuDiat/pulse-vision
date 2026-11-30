@@ -3,31 +3,44 @@ import { requireAuth } from "@/lib/session";
 import { db } from "@/lib/supabase";
 import { isReason, type Reason } from "@/lib/reasons";
 
-type Feedback = { verdict: number | null; reason: Reason | null };
+export type Feedback = { verdict: number | null; reason: Reason | null };
 const toFeedback = (row: { verdict: number | null; verdict_reason: string | null }): Feedback => ({
   verdict: row.verdict,
   reason: isReason(row.verdict_reason) ? row.verdict_reason : null,
 });
 
-/** Enregistre « intéressant » (1) ou « pas pour moi » (-1). Recliquer annule. Renvoie l'état enregistré. */
-export async function setFeedback(clusterId: number, verdict: 1 | -1): Promise<{ ok: boolean; state?: Feedback; error?: string }> {
+/**
+ * Fixe l'avis d'une news : « Plus comme ça » (1), « Moins comme ça » (−1, raison facultative) ou aucun (null).
+ * Intention explicite, jamais une bascule : rejouer la même demande donne le même état, quel que soit l'ordre
+ * d'arrivée des clics. `onlyIfRejected` : « retirer ce rejet », sans effet si la news n'est plus rejetée.
+ * Renvoie l'état enregistré. Pas de revalidatePath : les boutons gardent cet état, et recharger toute la page à
+ * chaque avis relançait toutes ses lectures. L'ordre suit au prochain chargement de la page.
+ */
+export async function setFeedbackState(
+  clusterId: number,
+  verdict: 1 | -1 | null,
+  reason: Reason | null = null,
+  onlyIfRejected = false,
+): Promise<{ ok: boolean; state?: Feedback; error?: string }> {
   await requireAuth();
-  if (!Number.isInteger(clusterId) || (verdict !== 1 && verdict !== -1)) return { ok: false, error: "Paramètres invalides" };
-  const { data, error } = await db().rpc("set_feedback", { p_id: clusterId, p_verdict: verdict });
+  if (!Number.isSafeInteger(clusterId) || clusterId <= 0 || (verdict !== 1 && verdict !== -1 && verdict !== null) || (reason !== null && (!isReason(reason) || verdict !== -1)))
+    return { ok: false, error: "Avis invalide" };
+  const supabase = db();
+  let q = supabase
+    .from("clusters")
+    .update({ verdict, verdict_reason: reason, verdict_at: verdict === null ? null : new Date().toISOString() })
+    .eq("id", clusterId);
+  if (onlyIfRejected) q = q.eq("verdict", -1);
+  const { data, error } = await q.select("verdict, verdict_reason");
+  if (error) {
+    console.error("setFeedbackState", clusterId, error.code, error.message);
+    return { ok: false, error: "Avis non enregistré, réessaie" };
+  }
   const row = (data as { verdict: number | null; verdict_reason: string | null }[] | null)?.[0];
-  if (error || !row) return { ok: false, error: error?.message ?? "News introuvable" };
-  // Pas de revalidatePath : FeedbackButtons garde l'état renvoyé ici, et recharger toute la page à chaque avis
-  // relançait toutes ses lectures. L'ordre et les cartes masquées suivent au prochain chargement de la page.
-  return { ok: true, state: toFeedback(row) };
-}
-
-/** Raison facultative d'un « Pas pour moi » ; la même raison une seconde fois l'enlève. */
-export async function setFeedbackReason(clusterId: number, reason: Reason): Promise<{ ok: boolean; state?: Feedback; error?: string }> {
-  await requireAuth();
-  if (!Number.isInteger(clusterId) || !isReason(reason)) return { ok: false, error: "Paramètres invalides" };
-  const { data, error } = await db().rpc("set_feedback_reason", { p_id: clusterId, p_reason: reason });
-  const row = (data as { verdict: number | null; verdict_reason: string | null }[] | null)?.[0];
-  if (error) return { ok: false, error: error.message };
-  if (!row) return { ok: false, error: "Clique d'abord sur « Pas pour moi »" };
-  return { ok: true, state: toFeedback(row) };
+  if (row) return { ok: true, state: toFeedback(row) };
+  // Rien de modifié : news effacée, ou (onlyIfRejected) plus rejetée ; on renvoie son état réel
+  const { data: cur, error: readError } = await supabase.from("clusters").select("verdict, verdict_reason").eq("id", clusterId).maybeSingle();
+  if (readError) console.error("setFeedbackState lecture", clusterId, readError.code, readError.message);
+  if (!cur) return { ok: false, error: "News introuvable" };
+  return { ok: true, state: toFeedback(cur as { verdict: number | null; verdict_reason: string | null }) };
 }
