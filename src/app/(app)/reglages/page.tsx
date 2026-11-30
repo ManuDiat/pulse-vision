@@ -473,7 +473,7 @@ async function BaseTab() {
       ) : (
         <>
           <p className="m-0 mb-3 max-w-prose text-sm text-muted">
-            {dbMb} Mo utilisés sur 500 Mo gratuits. Les news et leur texte complet sont gardés 90 jours, les « Intéressant » et les dates clés pour toujours.
+            {dbMb} Mo utilisés sur 500 Mo gratuits. Les news et leur texte complet sont gardés 90 jours, les « Plus comme ça » et les dates clés pour toujours.
           </p>
           <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-line" aria-hidden="true">
             <div className={`h-full ${dbMb > 400 ? "bg-rose-400" : "bg-accent"}`} style={{ width: `${Math.min(100, (dbMb / 500) * 100)}%` }} />

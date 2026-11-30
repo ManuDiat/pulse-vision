@@ -206,7 +206,7 @@ export default async function Archives({ searchParams }: { searchParams: Promise
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
               <IconEmpty size={24} className="text-subtle" />
               <p className="m-0">
-                {liked && !query ? "Aucune news marquée « Intéressant » pour l'instant." : "Aucune news ne correspond."}
+                {liked && !query ? "Aucune news marquée « Plus comme ça » pour l'instant." : "Aucune news ne correspond."}
               </p>
               {exits.length > 0 && (
                 <p className="m-0 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm">

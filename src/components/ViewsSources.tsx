@@ -573,7 +573,7 @@ export async function CarteSourceView({ supabase, rows, cats, scope, params, bas
         <Stat k="News publiées" v={String(items.length)} note={days >= 2 ? `${(items.length / days).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} par jour sur la période` : scope} />
         <Stat k="Heure la plus active" v={peak} note="heure de Dubaï" />
         <Stat k="Majeures ou notables" v={items.length ? `${Math.round((strong / items.length) * 100)} %` : "–"} note={`${strong} sur ${items.length}`} />
-        <Stat k="Ton taux d'intéressant" v={rated.length ? `${Math.round((liked / rated.length) * 100)} %` : "–"} note={rated.length ? `${liked} sur ${plural(rated.length, "avis")}` : "aucun avis donné"} />
+        <Stat k="Ton taux de « Plus comme ça »" v={rated.length ? `${Math.round((liked / rated.length) * 100)} %` : "–"} note={rated.length ? `${liked} sur ${plural(rated.length, "avis")}` : "aucun avis donné"} />
       </dl>
       <section className="flex flex-col gap-2">
         <TierTitle note={scope}>Thèmes</TierTitle>
