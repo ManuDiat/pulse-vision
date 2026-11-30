@@ -3,7 +3,7 @@ import { describe } from "@/components/NewsCard";
 import { loadFull } from "@/lib/tiers";
 
 /**
- * Idée 14, questions permanentes (maquette validée le 29/11, migration 0048). Emmanuel écrit une question ; le job
+ * Idée 14, questions permanentes (maquette validée le 29/11, migration 0051). Emmanuel écrit une question ; le job
  * « embed » présélectionne les news proches par le sens, l'IA de notation garde celles qui font avancer la question
  * et écrit ce qu'elles apportent. Ici : lecture pour la page « Mes questions » et le bloc de l'accueil.
  */

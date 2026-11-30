@@ -1,3 +1,4 @@
+import { LangText } from "./ReadLang";
 import Link from "next/link";
 import { viewHref } from "@/lib/viewdata";
 import { hoursLabel, onTen, type Signal, type Track } from "@/lib/signals";
@@ -35,7 +36,7 @@ export function SignalRow({ s, compact = false }: { s: Signal; compact?: boolean
     <li className={`flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-start ${s.tone === "fort" ? "border-accent/50 bg-accent-soft" : "border-line"}`}>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <Link href={viewHref({ periode: "7j" }, "loupe", { news: s.c.id })} className={`font-serif ${compact ? "text-base/6" : "text-lg/7"} font-semibold ${faint ? "text-muted" : "text-fg"} hover:underline`}>
-          {s.title}
+          <LangText vo={s.title} fr={s.c.title_fr} />
         </Link>
         <span className={`text-sm ${faint ? "text-subtle" : "text-body"}`}>
           {emitterLabel(s)}

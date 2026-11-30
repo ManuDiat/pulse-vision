@@ -1,3 +1,6 @@
+import { LangText } from "@/components/ReadLang";
+import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
+import { withShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
@@ -89,7 +92,7 @@ function FirstRow({ item, category, topics }: { item: Item; category?: string; t
         <summary className="flex cursor-pointer list-none items-start gap-3 py-4 [&::-webkit-details-marker]:hidden">
           <span className="w-20 shrink-0 pt-0.5">{tag}</span>
           <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="font-serif text-lg/7 font-semibold text-fg">{d.title}</span>
+            <span className="font-serif text-lg/7 font-semibold text-fg"><LangText vo={d.title} fr={d.originalIsFrench ? d.title : c.title_fr} /></span>
             <span className="text-sm text-muted">{note}</span>
           </span>
           <IconChevron size={16} className="mt-1.5 shrink-0 text-subtle transition group-open/first:rotate-180 motion-reduce:transition-none" />
@@ -125,7 +128,7 @@ export default async function Accueil() {
   const [windowRes, movedRes, lateRes, catsRes, status, topicList, failingRes, extraRes, signalRes, questionRes] = await Promise.all([
     // Nouvelles depuis ta visite (et sur 24 h pour la carte)
     fetchPaged<Row>((from, to) =>
-      visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
+      visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
         .gte("first_at", windowStart)
         .order("first_at", { ascending: false })
         .order("id", { ascending: false })
@@ -134,7 +137,7 @@ export default async function Accueil() {
     // Déjà là avant ta visite, mais reprises depuis (7 jours au plus)
     fetchPaged<Row>(
       (from, to) =>
-        visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
+        visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
           .lt("first_at", since)
           .gte("first_at", weekAgo)
           .gt("latest_at", since)
@@ -147,7 +150,7 @@ export default async function Accueil() {
     // Arrivées avant ta visite mais triées après : tu ne les as pas encore vues (72 h au plus)
     fetchPaged<Row>(
       (from, to) =>
-        visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
+        visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
           .lt("first_at", since)
           .gte("first_at", new Date(sinceMs - 72 * 3600_000).toISOString())
           .gt("scored_at", since)
@@ -190,7 +193,10 @@ export default async function Accueil() {
   const fresh = usable.filter((c) => Date.parse(c.first_at) >= sinceMs);
   const pending = fresh.filter((c) => !c.scored_at).length;
   const lateIds = new Set(lateRes.data.map((c) => c.id));
-  const late = lateRes.data.filter((c) => c.kind !== "depot");
+  // La fenêtre lue couvre aussi les 24 h de la carte : une news « arrivée avant ta visite, triée après » peut déjà y être.
+  // Sans ce filtre, elle était classée deux fois et s'affichait en double dans « À lire d'abord ».
+  const windowIds = new Set(usable.map((c) => c.id));
+  const late = lateRes.data.filter((c) => c.kind !== "depot" && !windowIds.has(c.id));
   const moved = movedRes.data.filter((c) => c.kind !== "depot" && !lateIds.has(c.id));
   const [rankedWindow, rankedMoved] = await Promise.all([
     rankRows(supabase, [...usable.filter((c) => c.scored_at), ...late], hours),
@@ -251,6 +257,7 @@ export default async function Accueil() {
     const { data: ds } = await supabase.from("dossiers").select("id, title_fr").in("id", part);
     for (const d of (ds ?? []) as { id: number; title_fr: string }[]) names.set(d.id, d.title_fr);
   }
+  await withShown(dayRows as (Ranked & TitleFields)[]);
   const bubbles = toBubbles(dayRows, names, null, 7, (id) => viewHref({ periode: "24h" }, "loupe", { news: id }));
 
   // Échéances des 14 prochains jours (date au jour près), sans doublon

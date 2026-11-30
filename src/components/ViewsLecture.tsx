@@ -3,6 +3,7 @@
  * (reprise au paragraphe, requêtes en veille, à lire plus tard, écran mural, édition pliée, angles morts, chemins
  * de lecture). Composants serveur, aucune donnée nouvelle ; ce que tu mets de côté reste sur cet appareil.
  */
+import { fillShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge } from "@/components/Magnitude";
@@ -13,7 +14,7 @@ import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { magnitudeOf } from "@/lib/magnitude";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
-import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { VIEW_PERIODS, topByAffair, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
 
 const H = 3600_000;
 const D = 24 * H;
@@ -175,10 +176,10 @@ const PRODUCTS: [string, string, RegExp][] = [
 const FEATURE = word(
   "lance|lancent|lancement|ajoute|ajoutent|ajout|intègre|intègrent|intégration|déploie|déploient|déploiement|arrive|arrivent|débarque|disponible|nouvelle fonction|nouvelles fonctions|nouveau mode|nouvelle version|mise à jour|permet|propose|dévoile|présente|sort|étend|teste|bêta",
 );
-type Lite = { id: number; title_fr: string | null; category: string | null; first_at: string; scope: number | null; consequence: number | null; source_count: number };
+type Lite = { id: number; title_fr: string | null; category: string | null; first_at: string; scope: number | null; consequence: number | null; source_count: number; shown?: string | null };
 async function monthLite(supabase: ViewProps["supabase"], theme?: string | null) {
   const since = new Date(Date.now() - 30 * D).toISOString();
-  return fetchPaged<Lite>((from, to) => {
+  const res = await fetchPaged<Lite>((from, to) => {
     let q = supabase
       .from("clusters")
       .select("id, title_fr, category, first_at, scope, consequence, source_count")
@@ -191,6 +192,7 @@ async function monthLite(supabase: ViewProps["supabase"], theme?: string | null)
     if (theme) q = q.eq("category", theme);
     return q.order("first_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
   }, 20000);
+  return res;
 }
 export async function LigneVieProduitView({ supabase, params, base }: ViewProps) {
   const { data, error } = await monthLite(supabase, base.theme);
@@ -200,6 +202,8 @@ export async function LigneVieProduitView({ supabase, params, base }: ViewProps)
   if (!withNews.length) return <Empty>Aucune nouveauté de produit repérée dans les titres des 30 derniers jours.</Empty>;
   const cur = withNews.find((p) => p.slug === params.a) ?? withNews[0];
   const list = [...cur.list].sort((a, b) => Date.parse(a.first_at) - Date.parse(b.first_at));
+  // Titres dans la langue de lecture, lus pour les seules news affichées
+  await fillShown(supabase, list);
   const first = Date.now() - 30 * D;
   const W = 640;
   const xOf = (iso: string) => 12 + ((Date.parse(iso) - first) / (30 * D)) * (W - 24);
@@ -226,7 +230,7 @@ export async function LigneVieProduitView({ supabase, params, base }: ViewProps)
           ))}
           {list.map((r) => (
             <circle key={r.id} cx={xOf(r.first_at)} cy="28" r={magnitudeOf(r.scope, r.consequence, r.source_count) === "mineure" ? 4 : 6} fill="var(--color-accent)" opacity="0.85">
-              <title>{r.title_fr ?? ""}</title>
+              <title>{(r.shown ?? r.title_fr) ?? ""}</title>
             </circle>
           ))}
         </svg>
@@ -238,7 +242,7 @@ export async function LigneVieProduitView({ supabase, params, base }: ViewProps)
             <span className="text-xs text-subtle">{new Date(r.first_at).toLocaleDateString("fr-FR", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" })}</span>
             <Link href={viewHref({ ...base, periode: "7j" }, "loupe", { news: r.id })} className="flex items-baseline gap-2 text-sm text-body [overflow-wrap:anywhere] hover:text-fg">
               <MagnitudeBadge m={magnitudeOf(r.scope, r.consequence, r.source_count)} />
-              {r.title_fr ?? `Sans titre (news ${r.id})`}
+              {(r.shown ?? r.title_fr) ?? `Sans titre (news ${r.id})`}
             </Link>
           </li>
         ))}
@@ -383,6 +387,7 @@ export async function SagaView({ supabase, rows, dossiers, params, base }: ViewP
     2000,
   );
   if (error) return <Failed />;
+  await fillShown(supabase, data);
   if (!data.length) return <Empty>Ce dossier n&apos;a pas d&apos;épisode visible.</Empty>;
   const chapters: Lite[][] = [];
   for (const e of [...data].sort((x, y) => Date.parse(x.first_at) - Date.parse(y.first_at) || x.id - y.id)) {
@@ -425,7 +430,7 @@ export async function SagaView({ supabase, rows, dossiers, params, base }: ViewP
               </span>
               <h3 className="m-0 font-serif text-lg font-bold [overflow-wrap:anywhere]">
                 <Link href={viewHref({ ...base, periode: "7j" }, "loupe", { news: l.id })} className="hover:text-accent">
-                  {l.title_fr ?? `Sans titre (news ${l.id})`}
+                  {(l.shown ?? l.title_fr) ?? `Sans titre (news ${l.id})`}
                 </Link>
               </h3>
               {ch.length > 1 && (
@@ -437,7 +442,7 @@ export async function SagaView({ supabase, rows, dossiers, params, base }: ViewP
                       .map((e) => (
                         <li key={e.id} className="flex flex-col gap-0.5 border-b border-line py-1.5 last:border-b-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
                           <Link href={viewHref({ ...base, periode: "7j" }, "loupe", { news: e.id })} className="text-sm text-body [overflow-wrap:anywhere] hover:text-fg">
-                            {e.title_fr ?? `Sans titre (news ${e.id})`}
+                            {(e.shown ?? e.title_fr) ?? `Sans titre (news ${e.id})`}
                           </Link>
                           <span className="text-xs text-subtle sm:shrink-0">{date(e.first_at)}</span>
                         </li>

@@ -2,6 +2,7 @@
  * Vues du lot 14 : naviguer, chercher et lire autrement (galerie 4). Composants serveur, aucune donnée nouvelle.
  * La recherche porte sur les titres français des news de la période ; heures et jours de Dubaï.
  */
+import { fillShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
@@ -209,6 +210,7 @@ export async function ParDateView({ supabase, params, base }: ViewProps) {
     category: string | null;
     relevance: number | null;
     popularity: number;
+    shown?: string | null;
   }>(
     (from, to) =>
       supabase
@@ -252,6 +254,8 @@ export async function ParDateView({ supabase, params, base }: ViewProps) {
   const month = (d: string) =>
     new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { month: "short" });
   const SHOWN = 20;
+  // Titres dans la langue de lecture, lus pour les seules news affichées du jour choisi
+  await fillShown(supabase, items.slice(0, SHOWN));
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
@@ -324,7 +328,7 @@ export async function ParDateView({ supabase, params, base }: ViewProps) {
                   className="flex min-h-11 items-baseline gap-2 py-2 text-body hover:text-fg"
                 >
                   <Dot slug={c.category} />
-                  {c.title_fr ?? "Sans titre"}
+                  {(c.shown ?? c.title_fr) ?? "Sans titre"}
                 </Link>
               </li>
             ))}

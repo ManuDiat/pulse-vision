@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { ReadLangSwitch } from "./ReadLang";
 import { CategoryIcon, IconAdd, IconArchive, IconFollow, IconBrand, IconInteresting, IconMilestone, IconBriefing, IconFeed, IconSettings, IconViews, IconHome, IconQuestion } from "./Icons";
 
 type Category = { slug: string; name: string };
@@ -78,6 +79,14 @@ export function SideNav({ categories, topics, failing = 0 }: { categories: Categ
             </Link>
           );
         })}
+        {/* Langue de lecture de tout le site (Originale | Français) : en bout de barre sur mobile, sous le menu sur ordinateur */}
+        <div className="ml-auto shrink-0 pl-2 md:hidden">
+          <ReadLangSwitch compact />
+        </div>
+        <p className="mt-6 hidden px-3 pb-1 text-xs font-semibold uppercase tracking-widest text-subtle md:block">Langue de lecture</p>
+        <div className="hidden px-3 md:block">
+          <ReadLangSwitch />
+        </div>
         <p className="mt-6 hidden px-3 pb-1 text-xs font-semibold uppercase tracking-widest text-subtle md:block">Suivis</p>
         {topics.map((t) => (
           <Link

@@ -12,7 +12,7 @@ import { ACTORS, at, t, title, word } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { byPriority, chunks } from "@/lib/tiers";
-import { viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { topByAffair, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
 
 const Empty = ({ children }: { children: React.ReactNode }) => (
   <p className="m-0 rounded-xl border border-dashed border-line-strong px-6 py-10 text-center text-muted">{children}</p>
@@ -36,7 +36,8 @@ async function summaries(supabase: ViewProps["supabase"], ids: number[]) {
 
 // 185. Kiosque automatique : une news toutes les 10 secondes, sans toucher à rien
 export async function KiosqueView({ supabase, rows, cats, scope, base }: ViewProps) {
-  const all = [...rows].filter((r) => r.m !== "mineure").sort(byImportance);
+  // Une affaire par écran : les épisodes d'un même dossier se replient sous le plus important
+  const all = topByAffair(rows.filter((r) => r.m !== "mineure"), Infinity, byImportance).map((x) => x.r);
   const top = all.slice(0, 12);
   if (!top.length) return <Empty>Aucune news majeure ou notable {scope}.</Empty>;
   const sum = await summaries(supabase, top.map((r) => r.id));

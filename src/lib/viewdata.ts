@@ -2,6 +2,7 @@
  * Données communes aux vues : les news d'une période, classées (ampleur, pertinence, rédactions),
  * avec les noms de leurs dossiers. Les vues chargent ensuite en entier les seules news qu'elles affichent.
  */
+import { shownNewsTitle, type ReadLang, type TitleFields } from "@/lib/readlang";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LIGHT_SELECT, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 
@@ -18,16 +19,17 @@ export function viewHref(base: ViewBase, v: string, extra: Record<string, string
   return `/vues?${qs.toString()}`;
 }
 
-export type ViewRow = Ranked & { kind: string | null; x_views: number | null; x_count: number | null };
+/** `shown` : titre à afficher selon la langue de lecture (title_fr reste la base des calculs sur les mots) */
+export type ViewRow = Ranked & { kind: string | null; x_views: number | null; x_count: number | null; shown: string | null; lang: string | null };
 export type ViewData = { rows: ViewRow[]; dossiers: Map<number, string>; error: { message: string } | null };
 
 /** `topicId` : ne garder que les news d'un sujet suivi (filtre « Sujet suivi » de la page Vues) */
-export async function loadViewData(supabase: SupabaseClient, hours: number, theme: string | null, topicId: number | null = null): Promise<ViewData> {
+export async function loadViewData(supabase: SupabaseClient, hours: number, theme: string | null, topicId: number | null = null, mode: ReadLang = "vo"): Promise<ViewData> {
   const since = new Date(Date.now() - hours * 3600_000).toISOString();
-  const { data, error } = await fetchPaged<LightRow & { kind: string | null; scored_at: string | null; x_views: number | null; x_count: number | null }>((from, to) => {
+  const { data, error } = await fetchPaged<LightRow & TitleFields & { kind: string | null; scored_at: string | null; x_views: number | null; x_count: number | null }>((from, to) => {
     let q = supabase
       .from("clusters")
-      .select(`${LIGHT_SELECT}, kind, scored_at, x_views, x_count${topicId != null ? ", ft:cluster_topics!inner(topic_id)" : ""}`)
+      .select(`${LIGHT_SELECT}, kind, scored_at, x_views, x_count, title, title_full, title_en, lang${topicId != null ? ", ft:cluster_topics!inner(topic_id)" : ""}`)
       .gte("first_at", since)
       .gt("source_count", 0)
       .eq("x_only", false)
@@ -43,7 +45,10 @@ export async function loadViewData(supabase: SupabaseClient, hours: number, them
   const ranked = await rankRows(supabase, usable, hours);
   if (ranked.error) return { rows: [], dossiers: new Map(), error: ranked.error };
   const extra = new Map(usable.map((c) => [c.id, c]));
-  const rows = ranked.rows.map((r) => ({ ...r, kind: extra.get(r.id)?.kind ?? null, x_views: extra.get(r.id)?.x_views ?? null, x_count: extra.get(r.id)?.x_count ?? null }));
+  const rows = ranked.rows.map((r) => {
+    const e = extra.get(r.id);
+    return { ...r, kind: e?.kind ?? null, x_views: e?.x_views ?? null, x_count: e?.x_count ?? null, shown: e ? shownNewsTitle(e, mode) : r.title_fr, lang: e?.lang ?? null };
+  });
   const dossiers = new Map<number, string>();
   const ids = [...new Set(rows.map((r) => r.dossier_id).filter((d): d is number => d != null))];
   for (const part of chunks(ids)) {
@@ -51,4 +56,28 @@ export async function loadViewData(supabase: SupabaseClient, hours: number, them
     for (const d of (ds ?? []) as { id: number; title_fr: string }[]) dossiers.set(d.id, d.title_fr);
   }
   return { rows, dossiers, error: null };
+}
+
+/**
+ * Une ligne par affaire : dans les vues qui listent « les news les plus importantes », les épisodes d'un même
+ * dossier (ex. vingt articles sur l'affaire Jensen Huang) se replient sous le plus important, comme dans le Fil.
+ * Renvoie les `n` premières têtes dans l'ordre de `cmp`, avec le nombre d'autres épisodes de la période (`more`).
+ */
+export function topByAffair<T extends ViewRow>(rows: T[], n: number, cmp: (a: T, b: T) => number): { r: T; more: number }[] {
+  const sorted = [...rows].sort(cmp);
+  const seen = new Map<number, { r: T; more: number }>();
+  const out: { r: T; more: number }[] = [];
+  for (const r of sorted) {
+    if (r.dossier_id != null) {
+      const head = seen.get(r.dossier_id);
+      if (head) {
+        head.more++;
+        continue;
+      }
+    }
+    const it = { r, more: 0 };
+    if (r.dossier_id != null) seen.set(r.dossier_id, it);
+    if (out.length < n) out.push(it);
+  }
+  return out;
 }

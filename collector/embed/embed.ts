@@ -27,7 +27,7 @@ const MAX_PER_RUN = Number(process.env.EMBED_MAX ?? 3000);
  */
 export const LINK_MIN = Number(process.env.EMBED_LINK_MIN ?? 0.94);
 /**
- * Questions permanentes (idée 14, migration 0048) : présélection des news proches d'une question. Essai du 29/11
+ * Questions permanentes (idée 14, migration 0051) : présélection des news proches d'une question. Essai du 29/11
  * sur 6 questions : au-dessus de 0,80 on garde les vraies réponses mais aussi beaucoup de news « IA » génériques,
  * d'où une présélection bornée (QUESTION_DAILY par question sur 24 h, les plus proches d'abord) que l'IA trie.
  */

@@ -13,7 +13,8 @@ import { at, dayOf, title } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { magnitudeOf } from "@/lib/magnitude";
-import { LIGHT_SELECT, byPriority, chunks, fetchPaged, rankRows, type LightRow } from "@/lib/tiers";
+import { LIGHT_SELECT, byPriority, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
+import { TITLE_EXTRA, shownNewsTitle, type TitleFields } from "@/lib/readlang";
 import { VIEW_PERIODS, viewHref, type ViewBase, type ViewPeriod, type ViewRow } from "@/lib/viewdata";
 
 const H = 3600_000;
@@ -140,12 +141,12 @@ export async function AmpleurRecurrenteView({ supabase, cats, base }: ViewProps)
       else l.cells.set(k, [r]);
     }
   }
-  const sorted = lines
-    .map((l) => ({ ...l, every: full.length > 0 && full.every((m) => l.cells.has(m)), total: [...l.cells.values()].reduce((s, x) => s + x.length, 0) }))
-    .sort((a, b) => Number(b.every) - Number(a.every) || b.cells.size - a.cells.size || b.total - a.total);
   // Mois entièrement collectés : ni le mois en cours, ni un mois commencé avant la collecte ou coupé par la limite des 90 jours
   const monthStartMs = (k: string) => Date.parse(`${k}-01T00:00:00+04:00`);
   const full = months.filter((m) => m !== monthKey(Date.now()) && monthStartMs(m) >= since);
+  const sorted = lines
+    .map((l) => ({ ...l, every: full.length > 0 && full.every((m) => l.cells.has(m)), total: [...l.cells.values()].reduce((s, x) => s + x.length, 0) }))
+    .sort((a, b) => Number(b.every) - Number(a.every) || b.cells.size - a.cells.size || b.total - a.total);
   const fullMonths = full.length;
   return (
     <div className="flex flex-col gap-5">
@@ -226,7 +227,7 @@ async function lightBetween(supabase: ViewProps["supabase"], from: number, to: n
     (a, b) =>
       supabase
         .from("clusters")
-        .select(LIGHT_SELECT)
+        .select(`${LIGHT_SELECT}, ${TITLE_EXTRA}`)
         .gte("first_at", new Date(from).toISOString())
         .lt("first_at", new Date(to).toISOString())
         .gt("source_count", 0)
@@ -241,7 +242,8 @@ async function lightBetween(supabase: ViewProps["supabase"], from: number, to: n
 }
 
 // Le Briefing d'il y a exactement un mois : la photo du classement de ce moment-là, sinon reconstitué
-export async function IlYaUnMoisView({ supabase, base }: ViewProps) {
+export async function IlYaUnMoisView({ supabase, base, readLang }: ViewProps) {
+  const asView = (r: Ranked) => ({ ...r, kind: null, x_views: null, x_count: null, shown: shownNewsTitle(r as TitleFields, readLang), lang: (r as TitleFields).lang ?? null });
   const target = oneMonthAgo(Date.now());
   const early = target < COLLECT_START;
   // Avant la première collecte : on montre le plus ancien jour collecté, en attendant
@@ -257,7 +259,7 @@ export async function IlYaUnMoisView({ supabase, base }: ViewProps) {
     // Une news masquée depuis la photo ne réapparaît pas ; les autres gardent leur rang d'alors
     const { data: light, error: e1 } = await supabase
       .from("clusters")
-      .select(LIGHT_SELECT)
+      .select(`${LIGHT_SELECT}, ${TITLE_EXTRA}`)
       .in("id", [...ranks.keys()])
       .gt("source_count", 0)
       .eq("x_only", false)
@@ -266,14 +268,14 @@ export async function IlYaUnMoisView({ supabase, base }: ViewProps) {
     if (e1) return <Failed />;
     const ranked = await rankRows(supabase, (light ?? []) as LightRow[], 24);
     if (ranked.error) return <Failed />;
-    list = ranked.rows.map((r) => ({ r: { ...r, kind: null, x_views: null, x_count: null }, rank: ranks.get(r.id) ?? null })).sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
+    list = ranked.rows.map((r) => ({ r: asView(r), rank: ranks.get(r.id) ?? null })).sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99));
   } else {
     const { data, error } = await lightBetween(supabase, shown - D, shown);
     if (error) return <Failed />;
     const ranked = await rankRows(supabase, data, 24);
     if (ranked.error) return <Failed />;
     list = ranked.rows
-      .map((r) => ({ ...r, kind: null, x_views: null, x_count: null }))
+      .map(asView)
       .sort(byImportance)
       .slice(0, 15)
       .map((r) => ({ r, rank: null }));

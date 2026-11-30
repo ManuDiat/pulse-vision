@@ -23,12 +23,14 @@ export function toBubbles(
     if (g) g.push(r);
     else groups.set(key, [r]);
   }
+  // Titre affiché : celui de la langue de lecture quand la ligne le porte (vues, Briefing), sinon le français
+  const label = (i: Ranked) => (i as Ranked & { shown?: string | null }).shown?.trim() || i.title_fr?.trim() || "";
   const all = [...groups.entries()].map(([key, items]) => {
     const sorted = [...items].sort((a, b) => RANK[b.m] - RANK[a.m] || b.weight - a.weight || b.forMe - a.forMe);
     const top = sorted[0];
     return {
       key,
-      name: (key.startsWith("d") && dossierNames.get(top.dossier_id!)) || sorted.find((i) => i.title_fr?.trim())?.title_fr || "Sans titre",
+      name: (key.startsWith("d") && dossierNames.get(top.dossier_id!)) || sorted.map(label).find(Boolean) || "Sans titre",
       category: top.category,
       magnitude: top.m,
       weight: top.weight,
@@ -39,7 +41,7 @@ export function toBubbles(
         return target ? `#n-${target.id}` : "#bref";
       })(),
       editors: Math.max(...sorted.map((i) => i.editors)),
-      items: sorted.map((i) => ({ id: i.id, title: i.title_fr ?? "", weight: i.weight, editors: i.editors, href: itemHref(i.id) })),
+      items: sorted.map((i) => ({ id: i.id, title: label(i), weight: i.weight, editors: i.editors, href: itemHref(i.id) })),
       forMe: top.forMe,
     };
   });

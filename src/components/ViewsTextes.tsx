@@ -3,6 +3,7 @@
  * résumés et textes complets déjà collectés, titres de chaque rédaction, compteurs X, avis de l'IA sur chaque news
  * (promo, spam, vide), date d'ajout des sources, et montants repérés dans les titres. Heures de Dubaï.
  */
+import { fillShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge } from "@/components/Magnitude";
@@ -12,7 +13,7 @@ import { amountsOf, LEAD_RE, NOT_RAISE, RAISE, raisedOf, short, VALUATION, type 
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
-import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { VIEW_PERIODS, topByAffair, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
 
 const H = 3600_000;
 const D = 24 * H;
@@ -307,23 +308,28 @@ const telegram = (s: string) => {
 };
 export function TelegrammeView({ rows, scope, base }: ViewProps) {
   if (!rows.length) return <Empty>Aucune news {scope}.</Empty>;
-  const list = [...rows].sort(byImportance).slice(0, 50);
+  // Une ligne par affaire : les autres épisodes du même dossier sont comptés en « + N suites »
+  const list = topByAffair(rows, 50, byImportance);
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        Les {list.length} news les plus importantes {scope}, en dépêche : jusqu&apos;à sept mots retenus du titre, sans articles ni mots-outils (les négations restent), « … » quand il est coupé. Calculé
+        Les {list.length} affaires les plus importantes {scope}, une ligne chacune (les autres articles d&apos;une même affaire sont comptés en « + N suites »), en dépêche : jusqu&apos;à sept mots retenus du titre, sans articles ni mots-outils (les négations restent), « … » quand il est coupé. Calculé
         sur le titre, sans IA ; le titre complet est lu par les lecteurs d&apos;écran et s&apos;affiche au survol.
       </p>
       <ol className="m-0 flex list-none flex-col p-0 font-mono text-sm">
-        {list.map((r) => (
+        {list.map(({ r, more }) => (
           <li key={r.id} className="border-b border-dashed border-line last:border-b-0">
             <Link href={loupe(base, r.id)} className="flex min-h-11 items-baseline gap-3 py-2 tracking-wide text-body hover:text-fg" title={title(r)}>
               <span className="w-12 shrink-0 text-xs text-subtle">{new Date(t(r)).toLocaleTimeString("fr-FR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })}</span>
               <span className="min-w-0 [overflow-wrap:anywhere]" aria-hidden="true">
                 {telegram(title(r)).text}
                 {telegram(title(r)).cut ? " …" : ""} <span className="text-subtle">STOP</span>
+                {more > 0 && <span className="ml-2 whitespace-nowrap text-xs normal-case tracking-normal text-subtle">+ {more} suite{more > 1 ? "s" : ""}</span>}
               </span>
-              <span className="sr-only">{title(r)}</span>
+              <span className="sr-only">
+                {title(r)}
+                {more > 0 ? `, et ${more} autre${more > 1 ? "s" : ""} article${more > 1 ? "s" : ""} de la même affaire` : ""}
+              </span>
             </Link>
           </li>
         ))}
@@ -689,10 +695,10 @@ export async function EffetRecrutementView({ supabase, scope, base }: ViewProps)
 // ---------- Argent ----------
 
 /** Les titres des 30 derniers jours (mêmes news visibles que les vues), pour les vues « du mois » */
-type Lite = { id: number; title_fr: string | null; category: string | null; first_at: string };
+type Lite = { id: number; title_fr: string | null; category: string | null; first_at: string; shown?: string | null };
 async function monthRows(supabase: ViewProps["supabase"], theme?: string | null) {
   const since = new Date(Date.now() - 30 * D).toISOString();
-  return fetchPaged<Lite>((from, to) => {
+  const res = await fetchPaged<Lite>((from, to) => {
     let q = supabase
       .from("clusters")
       .select("id, title_fr, category, first_at")
@@ -704,6 +710,7 @@ async function monthRows(supabase: ViewProps["supabase"], theme?: string | null)
     if (theme) q = q.eq("category", theme);
     return q.order("first_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
   }, 20000);
+  return res;
 }
 const isRaise = (s: string) => {
   const a = amountsOf(s).length > 0;
@@ -795,7 +802,7 @@ const Picked = ({ x, base, cats }: { x: { r: Lite; a: Amount | null }; base: Vie
   <li className="flex flex-col gap-0.5 border-b border-line py-1.5 last:border-b-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
     <Link href={monthLoupe(base, x.r.id)} className="flex min-w-0 items-baseline gap-2 text-sm text-body [overflow-wrap:anywhere] hover:text-fg">
       <Dot slug={x.r.category} />
-      {x.r.title_fr ?? `Sans titre (news ${x.r.id})`}
+      {(x.r.shown ?? x.r.title_fr) ?? `Sans titre (news ${x.r.id})`}
     </Link>
     <span className="pl-4 text-xs tabular-nums text-subtle sm:shrink-0 sm:pl-0">
       {x.a ? (x.a.cur === "autre" ? x.a.text : short(x.a.value, x.a.cur)) : "montant non cité"} · {themeName(cats, x.r.category)} · {dayLabel(dayOf(Date.parse(x.r.first_at)))}
@@ -809,6 +816,8 @@ export async function ArgentParThemeView({ supabase, cats, base }: ViewProps) {
   if (error) return <Failed />;
   const raises = data.filter((r) => isRaise(r.title_fr ?? "")).map((r) => ({ r, a: raisedOf(r.title_fr ?? "") }));
   if (!raises.length) return <Empty>Aucune levée de fonds repérée dans les titres des 30 derniers jours.</Empty>;
+  // Titres affichés dans la langue de lecture, lus pour les seules levées
+  await fillShown(supabase, raises.map((x) => x.r));
   const known = new Set(cats.map((c) => c.slug));
   const groups = [...cats.map((c) => ({ key: c.slug, name: c.name, slug: c.slug as string | null })), { key: "_", name: "Sans thème identifié", slug: null }]
     .map((g) => {
@@ -885,6 +894,7 @@ export async function CompteurMilliardsView({ supabase, cats, base }: ViewProps)
     .filter((x) => x.a && x.a.value >= 1e8)
     .sort((x, y) => Date.parse(x.r.first_at) - Date.parse(y.r.first_at));
   if (!list.length) return <Empty>Aucun investissement chiffré dans le calcul repéré dans les titres des 30 derniers jours.</Empty>;
+  await fillShown(supabase, list.map((x) => x.r));
   const total = (cur: string) => list.filter((x) => x.a!.cur === cur).reduce((s, x) => s + x.a!.value, 0);
   const usd = total("$");
   const eur = total("€");
@@ -950,6 +960,7 @@ export async function InvestisseursView({ supabase, cats, base }: ViewProps) {
   }
   const list = [...deals.values()].sort((a, b) => b.list.length - a.list.length || a.name.localeCompare(b.name, "fr"));
   if (!list.length) return <Empty>Aucun investisseur nommé dans les titres de levées des 30 derniers jours.</Empty>;
+  await fillShown(supabase, list.slice(0, 40).flatMap((d) => d.list.map((x) => x.r)));
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">

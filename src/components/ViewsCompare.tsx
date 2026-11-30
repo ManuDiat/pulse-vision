@@ -669,7 +669,7 @@ export function TerminalView({ rows, scope, params, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-sm text-muted">
-        {rows.length > 200 ? `Les 200 premières sur ${rows.length}` : plural(rows.length, "news")} {scope}. Toucher un en-tête trie la colonne.
+        {rows.length > 200 ? `Les 200 premières sur ${rows.length}` : plural(rows.length, "news")} {scope}. Toucher un en-tête trie la colonne. « Vues X » additionne les posts X rattachés à la news (« — » : aucun post rattaché) ; les posts X seuls sont dans l&apos;onglet Tweets du Fil.
       </p>
       <div className="relative w-full overflow-x-auto rounded-xl border border-line bg-[#0c0e12] focus-visible:outline-2 focus-visible:outline-accent" tabIndex={0} role="region" aria-label="Tableau des news">
         <table className="w-full min-w-[720px] font-mono text-xs">
@@ -689,7 +689,7 @@ export function TerminalView({ rows, scope, params, base }: ViewProps) {
               <tr key={r.id} className="border-b border-line/60 last:border-b-0 hover:bg-white/5">
                 <td className="px-2 py-1 whitespace-nowrap text-subtle tabular-nums">{at(r.first_at)}</td>
                 <td className="px-2 py-1 text-right tabular-nums text-body">{r.editors}</td>
-                <td className="px-2 py-1 text-right tabular-nums text-body">{compact(r.x_views)}</td>
+                <td className="px-2 py-1 text-right tabular-nums text-body" title={r.x_count ? `${r.x_count} post${r.x_count > 1 ? "s" : ""} X rattaché${r.x_count > 1 ? "s" : ""}` : "Aucun post X rattaché à cette news"}>{r.x_count ? compact(r.x_views) : "—"}</td>
                 <td className={`px-2 py-1 text-right tabular-nums ${(r.relevance ?? 0) >= 58 ? "text-accent" : "text-body"}`}>{r.relevance ?? "—"}</td>
                 <td className="px-2 py-1">
                   <Link href={loupe(base, r.id)} className={`hover:text-accent ${r.m === "majeure" ? "font-semibold text-fg" : "text-body"}`}>

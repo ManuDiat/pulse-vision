@@ -127,8 +127,10 @@ et faire les étapes annexes en un seul aller-retour :
    Si `items` est vide, il n'y a rien à faire. Les refus affichés par le script ne sont pas des erreurs à corriger.
 6. **Rattraper les doublons** (une fois, après l'étape 5, même s'il n'y avait rien à noter) :
    `npm run regroup -- prepare ai-regroup.json`. Le script recompare les news notées des 72 dernières heures
-   qui n'ont pas encore été examinées, sur leurs titres français et résumés, et liste dans `ai-regroup.json`
-   celles qui ont un doublon possible (5 candidates au plus, 150 news au plus par passage).
+   qui n'ont pas encore été examinées, sur leurs titres français et résumés, et sur leur sens (empreintes
+   gratuites, voisines à 0,93 ou plus), et liste dans `ai-regroup.json` celles qui ont un doublon possible
+   (5 candidates au plus, 150 news au plus par passage). Une voisine par le sens n'est qu'une proposition :
+   deux épisodes d'une même affaire (ex. deux auditions différentes) restent à part.
    Pour **chaque** élément de `items`, écrire `{ "id": <id>, "same_event_as": <id d'une candidate ou null> }`
    dans `ai-regroup-results.json`, puis lancer `npm run regroup -- apply ai-regroup-results.json ai-regroup.json`.
    Même règle que `same_event_as` à la notation : **le même événement précis** (même acteur, même fait),
@@ -194,7 +196,11 @@ et faire les étapes annexes en un seul aller-retour :
    - `links` : pour chaque news sauf la première, au plus un lien vers une news **antérieure** de la liste,
      `{ "from", "to", "relation": "reponse"|"suite"|"decision"|"contredit"|"precise" }` ;
    - `open_questions` (3 au plus, 15 mots chacune) ; `promises` : `{ "what", "due": "AAAA-MM-JJ" ou null, "state": "en_attente"|"tenue"|"echue" }` ;
-     `precedents` (2 au plus, cités par les news) : `{ "what", "date": "AAAA-MM-JJ" ou "AAAA-MM" }` ;
+     `precedents` (2 au plus) : les faits **datés** que les news rappellent et qui ont eu lieu avant leur épisode le plus
+     récent, `{ "what", "date": "AAAA-MM-JJ" ou "AAAA-MM" }`. Les étapes clés de l'affaire elle-même comptent
+     (« Jensen Huang démissionne », « Jensen Huang réintégré à la tête de Nvidia, 2026-11-23 »), pas seulement des faits
+     extérieurs ; choisir les deux qui éclairent le plus l'affaire. Dès qu'une news donne la date (ou le mois) d'un tel fait,
+     ne pas laisser la liste vide ;
      `decisions` : `{ "what", "state": "en_vigueur"|"annulee"|"proposee" }`.
    Ne rien ajouter d'absent des textes ; dans le doute, liste vide `[]`. Exemple pour un dossier de deux news :
    ```json

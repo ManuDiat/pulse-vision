@@ -13,6 +13,7 @@ export type Source = {
   reliability: number;
   default_category: string | null;
   needs_ai_filter: boolean;
+  lang?: string | null;
 };
 
 export type RawItem = {
@@ -104,6 +105,31 @@ function iso(d: string | number | undefined | null): string | null {
   return isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+/**
+ * Fuseau des flux qui datent sans fuseau (« 2026-11-30 15:40:18 ») : la date est l'heure locale du média,
+ * pas l'heure UTC. Sans correction, les médias coréens arrivaient avec 9 h d'avance (« 22 h » à 18 h).
+ * config.tz (en heures, ex. 9) l'emporte sur la langue de la source.
+ */
+const LANG_TZ: Record<string, number> = { ko: 9, ja: 9, zh: 8, "zh-tw": 8, "zh-cn": 8, "zh-hk": 8 };
+const HAS_ZONE = /(?:Z|[+-]\d{2}:?\d{2}|\b(?:GMT|UTC|UT|[A-Z]{3,4}))\s*$/i;
+const FUTURE_SLACK = 10 * 60_000;
+export function sourceTz(src: Pick<Source, "config"> & { lang?: string | null }): number | null {
+  const c = Number(src.config?.tz);
+  if (src.config?.tz != null && Number.isFinite(c)) return c;
+  return src.lang ? (LANG_TZ[src.lang.toLowerCase()] ?? null) : null;
+}
+/** Date d'un item de flux, ramenée en UTC ; jamais dans le futur (au pire : maintenant). */
+export function feedDate(raw: string | undefined | null, tzHours: number | null, now = Date.now()): string | null {
+  if (!raw) return null;
+  let ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return null;
+  const shift = (tzHours ?? 0) * 3600_000;
+  if (shift && !HAS_ZONE.test(raw.trim())) ms -= shift;
+  // Fuseau annoncé mais faux (heure locale marquée UTC) : une date future le trahit
+  else if (shift > 0 && ms > now + FUTURE_SLACK && ms - shift <= now + FUTURE_SLACK) ms -= shift;
+  return new Date(Math.min(ms, now)).toISOString();
+}
+
 /** Au-delà, un article est ignoré : il ne sert plus ni au fil, ni à mesurer la reprise d'un sujet. */
 const MAX_AGE_HOURS = 72;
 function recentEnough(published: string | null | undefined): boolean {
@@ -125,6 +151,7 @@ async function fetchRss(src: SourceWithCache): Promise<FetchOutcome> {
   const res = await safeFetch(src.url, { headers });
   if (res.status === 304) return { items: [], notModified: true, etag: src.etag, lastModified: src.last_modified };
   const feed = await parseFeed(res.text);
+  const tz = sourceTz(src);
   const all = feed.items
     .filter((it) => it.link && it.title)
     .map((it) => ({
@@ -133,7 +160,7 @@ async function fetchRss(src: SourceWithCache): Promise<FetchOutcome> {
       excerpt: stripHtml(it.contentSnippet || it.summary || it.content),
       content_html: ((it as Record<string, unknown>)["content:encoded"] as string | undefined) || it.content || null,
       author: (it.creator as string | undefined) || (it.author as string | undefined) || null,
-      published_at: iso(it.isoDate || it.pubDate),
+      published_at: feedDate(it.pubDate || it.isoDate, tz),
     }));
   const recent = all.filter((it) => recentEnough(it.published_at));
   const items = recent.slice(0, Number(src.config.max ?? 30));

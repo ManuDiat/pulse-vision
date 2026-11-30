@@ -1,3 +1,4 @@
+import { nativeFlag } from "./Flags";
 import { CardText } from "./CardText";
 import { Dismissable } from "./Dismissable";
 import { FeedbackButtons } from "./FeedbackButtons";
@@ -215,6 +216,8 @@ export function describe(c: Cluster) {
     excerpt,
     // Traduction française seule : affichée comme un texte français, sans bascule
     originalIsFrench: frenchOnly || (!foreignLang && isFrench(title)),
+    /** Drapeau de la carte : langue d'origine traduite, sinon français, sinon pays du média anglophone */
+    flag: foreignLang ?? nativeFlag(!foreignLang && isFrench(title), main?.url, main?.origin_host),
     /** Langue d'origine d'une source étrangère (ja, zh, ko, de…), sinon null : drapeau et bascule EN | FR */
     foreignLang,
     /** Source étrangère pas encore traduite : ne pas afficher la carte (jamais le texte d'origine) */
@@ -578,6 +581,7 @@ export function NewsCard({
         summaryFr={c.summary_fr}
         originalIsFrench={d.originalIsFrench}
         translatedFrom={d.foreignLang}
+        flag={d.flag}
         why={c.why_fr}
         longFr={c.long_fr}
         whyMode="fr"

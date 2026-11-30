@@ -7,6 +7,8 @@
  * une analyse mal formée est écartée et comptée, jamais lue comme une analyse vide.
  * Composants serveur ; tout texte venu de l'IA est affiché comme texte, jamais comme HTML.
  */
+import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
+import { withShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { IconCheck, IconClock, IconClose, IconIdea, IconKeyDate, IconMilestone, IconWarning } from "@/components/Icons";
@@ -211,7 +213,7 @@ async function loadAnalyses({ supabase, rows, dossiers }: ViewProps, withNews = 
   }
   out.list.sort((x, y) => (order.get(x.id) ?? 0) - (order.get(y.id) ?? 0));
   if (!withNews) return out;
-  for (const r of rows) out.news.set(r.id, { id: r.id, title: r.title_fr ?? "Sans titre", first_at: r.first_at, category: r.category, inView: true });
+  for (const r of rows) out.news.set(r.id, { id: r.id, title: r.shown ?? r.title_fr ?? "Sans titre", first_at: r.first_at, category: r.category, inView: true });
   // Au plus 80 dossiers × (12 apports + 24 bouts de liens) : le nombre de lots reste borné
   const wanted = new Set<number>();
   for (const d of out.list) {
@@ -220,13 +222,13 @@ async function loadAnalyses({ supabase, rows, dossiers }: ViewProps, withNews = 
   }
   const missing = [...wanted].filter((n) => !out.news.has(n));
   for (const part of chunks(missing)) {
-    const { data, error } = await supabase.from("clusters").select("id, title_fr, first_at, category").in("id", part);
+    const { data, error } = await supabase.from("clusters").select(`id, title_fr, first_at, category, ${TITLE_EXTRA}`).in("id", part);
     if (error) {
       out.newsError = true;
       continue;
     }
-    for (const c of (data ?? []) as { id: number; title_fr: string | null; first_at: string; category: string | null }[])
-      out.news.set(c.id, { id: c.id, title: c.title_fr ?? "Sans titre", first_at: c.first_at, category: c.category, inView: false });
+    for (const c of await withShown((data ?? []) as (TitleFields & { id: number; title_fr: string | null; first_at: string; category: string | null })[]))
+      out.news.set(c.id, { id: c.id, title: c.shown ?? "Sans titre", first_at: c.first_at, category: c.category, inView: false });
   }
   return out;
 }
