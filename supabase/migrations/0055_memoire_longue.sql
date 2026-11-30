@@ -2,22 +2,38 @@
 -- Principe : AUCUNE perte de données possible. Une news n'est effacée que si la version exacte qui est en base
 -- est dans une archive vérifiée ; au moindre doute, elle reste (la base grossit, les témoins alertent).
 --
--- 1. Représentation canonique (archive_doc) : la news, ses articles (sans le texte complet), leurs mentions et
---    posts X, ses sujets, son empreinte de sens, en jsonb ordonné, fuseau UTC. L'export écrit ce texte tel quel
---    dans le fichier et l'empreinte d'archive en est le md5 : le fichier et l'empreinte disent la même chose.
---    Le texte complet de chaque article est à côté, vérifié article par article par son md5.
+-- 1. Représentation canonique (archive_doc) : la news et tout ce que son effacement emporte par cascade (articles
+--    sans le texte complet, mentions, posts X, sujets, empreinte de sens, historique des modifications, réponses
+--    aux questions, premier rang), lignes complètes, fuseau UTC. L'export écrit ce texte tel quel dans le fichier
+--    et l'empreinte d'archive en est le md5 : le fichier et l'empreinte disent la même chose.
+--    À côté, vérifiés un par un par leur md5 : le texte complet de chaque article et chaque lien de sens
+--    (semantic_links, dans les deux sens). Un lien disparu parce que l'autre news a été effacée (et archivée avec
+--    lui) ne compte pas comme une divergence ; un lien nouveau ou modifié, si.
 -- 2. Archive froide : chaque jour (UTC, par clusters.first_at) de plus de 30 jours est exporté
 --    (archive_export_page) en JSON gzip dans une Release du dépôt privé ManuDiat/pulse-vision-archives
 --    (collector/archive.ts, workflow archive.yml), relu et vérifié, puis enregistré par archive_commit_day :
 --    jour vérifié (archive_days), manifeste des news encore en base (archive_manifest), fiches, compteurs.
---    Une nouvelle génération reprend telles quelles, depuis la précédente, les news déjà effacées de la base.
+--    Une nouvelle génération reprend telles quelles, depuis la précédente, les news déjà effacées de la base et
+--    les textes déjà vidés. Chaque fichier est annoncé (archive_attempts, SHA-256) avant d'être téléversé : seul
+--    un fichier annoncé et identique peut être adopté ; une génération écartée n'est plus réexaminée.
 -- 3. Mémoire longue : fiche légère par news notable (news_memory) et compteurs par jour (daily_counts_long),
 --    calculés par le script à partir du fichier complet du jour, gardés sans limite.
--- 4. prune (appelée en fin de collecte) : une news n'est effacée, quel que soit son âge, que si son jour est
---    vérifié et à jour, que sa représentation recalculée sous verrou (news, articles, mentions, posts X, sujets,
---    empreinte de sens) a le même md5 que dans l'archive, que chaque texte complet est celui de l'archive et que
---    sa fiche existe quand elle est notable. Sinon la révision du jour augmente : le passage suivant de
---    l'archive produit une nouvelle génération (nouvel asset ; l'ancien n'est jamais supprimé).
+-- 4. prune (appelée en fin de collecte) : jour par jour, sous le même verrou que archive_commit_day (un jour
+--    occupé est laissé pour le passage suivant), une news n'est effacée que si son jour est vérifié et à jour, que
+--    sa représentation recalculée sous verrou a le même md5 que dans l'archive, que chaque texte complet et chaque
+--    lien de sens sont ceux de l'archive et que sa fiche existe quand elle est notable. Sinon la révision du jour
+--    augmente : le passage suivant de l'archive produit une nouvelle génération (l'ancienne n'est jamais supprimée).
+--    Toujours gardées en base : news aimées, rattachées à un dossier, source d'une date clé, retenues pour une
+--    question (une ligne dans question_hits). Si une table liée aux news change (clé étrangère ajoutée, retirée
+--    ou modifiée), prune refuse tout effacement tant que cette migration n'a pas été revue.
+--
+-- Données de travail, effacées avec la news sans archive (choix assumé) :
+--   - question_candidates : présélection en attente du tri de l'IA ; ce qui est retenu va dans question_hits ;
+--   - rank_snapshots : photos du classement, purgées à 35 jours de toute façon ;
+--   - x_post_snapshots : relevés horaires des posts X, purgés à 30 jours de toute façon.
+-- Limite connue (sans perte) : une news gardée en base (aimée, dossier, date clé, question) qui change après son
+-- archive n'est pas réarchivée ; elle reste en base, entière, tant qu'elle est gardée. Seul un texte complet
+-- modifié fait réarchiver son jour.
 
 -- ---------------------------------------------------------------------------------------------------------
 -- Jours archivés et vérifiés (une ligne n'existe que pour un jour vérifié)
@@ -53,11 +69,31 @@ create table if not exists archive_manifest (
   fingerprint text not null,
   -- {"<article_id>": "<md5 du texte complet>" | null}
   articles jsonb not null,
+  -- md5 de chaque lien de sens archivé (archive_links)
+  links text[] not null default '{}',
   notable boolean not null
 );
 alter table archive_manifest enable row level security;
 revoke all on archive_manifest from anon, authenticated;
 create index if not exists archive_manifest_day on archive_manifest (day);
+
+-- Fichiers annoncés avant téléversement : (jour, génération) -> SHA-256 attendu. Un asset n'est adopté que s'il
+-- a été annoncé avec ce SHA-256. rejected_at : génération écartée pour de bon (asset invalide, refusé, inconnu),
+-- jamais réexaminée ; la suivante part au-dessus de la plus haute génération écartée.
+create table if not exists archive_attempts (
+  day date not null,
+  generation int not null check (generation >= 1),
+  sha256 text check (sha256 ~ '^[0-9a-f]{64}$'),
+  at timestamptz not null default now(),
+  rejected_at timestamptz,
+  reason text,
+  primary key (day, generation)
+);
+alter table archive_attempts enable row level security;
+revoke all on archive_attempts from anon, authenticated;
+
+-- Recherche des réponses par news (prune, archive_doc)
+create index if not exists question_hits_cluster on question_hits (cluster_id);
 
 -- ---------------------------------------------------------------------------------------------------------
 -- News notable : celle qu'on garde en fiche pour toujours.
@@ -82,12 +118,27 @@ $$;
 revoke execute on function news_notable(clusters) from public, anon, authenticated;
 grant execute on function news_notable(clusters) to service_role;
 
--- Représentation canonique d'une news, exactement ce que l'archive garde (hors texte complet) :
---   cluster  : toutes ses colonnes sauf les vecteurs de recherche et les files d'attente techniques
---   articles : métadonnées (colonnes listées : à compléter si une colonne est ajoutée à articles), chacun avec
---              ses mentions et ses posts X en lignes complètes (article_id compris)
---   topics   : lignes de cluster_topics ; embedding : ligne de cluster_embeddings (vecteur en texte)
--- Valeurs nulles retirées (jsonb_strip_nulls) : une colonne ajoutée et vide ne change rien. Fuseau UTC fixé.
+-- Retire les valeurs nulles au premier niveau d'un objet seulement (une colonne ajoutée et vide ne change rien) ;
+-- les JSON imbriqués (colonnes jsonb) restent intacts, nulls compris.
+create or replace function strip_top_nulls(p jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = public
+as $$
+  select case when jsonb_typeof(p) = 'object'
+              then (select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) from jsonb_each(p) e where jsonb_typeof(e.value) <> 'null')
+              else p end
+$$;
+
+-- Représentation canonique d'une news, exactement ce que l'archive garde (hors textes complets et liens de sens) :
+--   cluster    : toutes ses colonnes sauf les vecteurs de recherche et les files d'attente techniques
+--   articles   : métadonnées (colonnes listées : à compléter si une colonne est ajoutée à articles), chacun avec
+--                ses mentions et ses posts X en lignes complètes (article_id compris)
+--   topics     : lignes de cluster_topics ; embedding : ligne de cluster_embeddings (vecteur en texte)
+--   revisions  : historique des modifications de la news ou de l'un de ses articles (lignes complètes)
+--   question_hits : réponses aux questions ; first_rank : ligne de cluster_first_rank
+-- Chaque ligne passe par strip_top_nulls. Fuseau UTC fixé.
 create or replace function archive_doc(p_cluster bigint)
 returns jsonb
 language sql
@@ -95,14 +146,14 @@ stable
 set search_path = public
 set timezone = 'UTC'
 as $$
-  select jsonb_strip_nulls(jsonb_build_object(
-    'cluster', to_jsonb(c) - array['search_fr', 'search_en', 'score_batch', 'score_reserved_at', 'score_attempts',
+  select strip_top_nulls(jsonb_build_object(
+    'cluster', strip_top_nulls(to_jsonb(c) - array['search_fr', 'search_en', 'score_batch', 'score_reserved_at', 'score_attempts',
           'score_candidates', 'x_link_candidates', 'x_link_checked_at', 'x_link_as_of', 'regroup_candidates',
-          'regroup_checked_at', 'regroup_as_of'],
+          'regroup_checked_at', 'regroup_as_of']),
     'articles', (
-      select coalesce(jsonb_agg(to_jsonb(am) || jsonb_build_object(
-          'mentions', (select coalesce(jsonb_agg(to_jsonb(m) order by m.id), '[]'::jsonb) from mentions m where m.article_id = am.id),
-          'x_posts', (select coalesce(jsonb_agg(to_jsonb(x) order by x.tweet_id), '[]'::jsonb) from x_posts x where x.article_id = am.id)
+      select coalesce(jsonb_agg(strip_top_nulls(to_jsonb(am)) || jsonb_build_object(
+          'mentions', (select coalesce(jsonb_agg(strip_top_nulls(to_jsonb(m)) order by m.id), '[]'::jsonb) from mentions m where m.article_id = am.id),
+          'x_posts', (select coalesce(jsonb_agg(strip_top_nulls(to_jsonb(x)) order by x.tweet_id), '[]'::jsonb) from x_posts x where x.article_id = am.id)
         ) order by am.id), '[]'::jsonb)
       from (
         select a.id, a.cluster_id, a.url, a.url_norm, a.title, a.title_norm, a.fuzzy, a.excerpt, a.author, a.published_at,
@@ -110,10 +161,16 @@ as $$
                a.origin_name, a.link_hosts, a.authors
         from articles a where a.cluster_id = c.id
       ) am),
-    'topics', (select coalesce(jsonb_agg(to_jsonb(t) order by t.topic_id), '[]'::jsonb) from cluster_topics t where t.cluster_id = c.id),
-    'embedding', (select jsonb_build_object('model', e.model, 'src_hash', e.src_hash, 'created_at', e.created_at,
-                                            'linked_at', e.linked_at, 'vector', e.embedding::text)
-                  from cluster_embeddings e where e.cluster_id = c.id)))
+    'topics', (select coalesce(jsonb_agg(strip_top_nulls(to_jsonb(t)) order by t.topic_id), '[]'::jsonb) from cluster_topics t where t.cluster_id = c.id),
+    'embedding', (select strip_top_nulls(jsonb_build_object('model', e.model, 'src_hash', e.src_hash, 'created_at', e.created_at,
+                                            'linked_at', e.linked_at, 'vector', e.embedding::text))
+                  from cluster_embeddings e where e.cluster_id = c.id),
+    'revisions', (select coalesce(jsonb_agg(strip_top_nulls(to_jsonb(v)) order by v.id), '[]'::jsonb)
+                  from revisions v
+                  where v.cluster_id = c.id or v.article_id in (select a.id from articles a where a.cluster_id = c.id)),
+    'question_hits', (select coalesce(jsonb_agg(strip_top_nulls(to_jsonb(h)) order by h.question_id), '[]'::jsonb)
+                      from question_hits h where h.cluster_id = c.id),
+    'first_rank', (select strip_top_nulls(to_jsonb(f)) from cluster_first_rank f where f.cluster_id = c.id)))
   from clusters c where c.id = p_cluster
 $$;
 create or replace function archive_fingerprint(p_cluster bigint)
@@ -125,24 +182,42 @@ set timezone = 'UTC'
 as $$
   select md5(archive_doc(p_cluster)::text)
 $$;
+-- Liens de sens d'une news (où qu'elle soit, a ou b), une ligne complète en texte par lien
+create or replace function archive_links(p_cluster bigint)
+returns text[]
+language sql
+stable
+set search_path = public
+set timezone = 'UTC'
+as $$
+  select coalesce(array_agg(strip_top_nulls(to_jsonb(l))::text order by l.a, l.b), '{}')
+  from semantic_links l where l.a = p_cluster or l.b = p_cluster
+$$;
+revoke execute on function strip_top_nulls(jsonb) from public, anon, authenticated;
 revoke execute on function archive_doc(bigint) from public, anon, authenticated;
 revoke execute on function archive_fingerprint(bigint) from public, anon, authenticated;
+revoke execute on function archive_links(bigint) from public, anon, authenticated;
+grant execute on function strip_top_nulls(jsonb) to service_role;
 grant execute on function archive_doc(bigint) to service_role;
 grant execute on function archive_fingerprint(bigint) to service_role;
+grant execute on function archive_links(bigint) to service_role;
 
 -- ---------------------------------------------------------------------------------------------------------
 -- Export d'un jour, par pages de news (ids croissants après p_after ; une page = un instantané) :
--- la représentation canonique en texte, son md5, les textes complets des articles (même requête), et deux
--- informations de lecture non couvertes par l'empreinte (drapeau notable, titre du dossier).
+-- la représentation canonique en texte et son md5, les textes complets des articles avec leur md5
+-- ({"<article_id>": {"content": texte | null, "md5": md5 | null}}), les liens de sens en texte, et deux
+-- informations de lecture non couvertes par l'empreinte (drapeau notable, titre du dossier). Même instantané.
 create or replace function archive_export_page(p_day date, p_after bigint default 0, p_limit int default 200)
-returns table (id bigint, doc text, fingerprint text, contents jsonb, notable boolean, dossier_title text)
+returns table (id bigint, doc text, fingerprint text, contents jsonb, links text[], notable boolean, dossier_title text)
 language sql
 stable
 set search_path = public
 set timezone = 'UTC'
 as $$
   select c.id, d.doc, md5(d.doc),
-         (select coalesce(jsonb_object_agg(a.id::text, a.content), '{}'::jsonb) from articles a where a.cluster_id = c.id),
+         (select coalesce(jsonb_object_agg(a.id::text, jsonb_build_object('content', a.content, 'md5', md5(a.content))), '{}'::jsonb)
+          from articles a where a.cluster_id = c.id),
+         archive_links(c.id),
          news_notable(c),
          (select x.title_fr from dossiers x where x.id = c.dossier_id)
   from clusters c
@@ -158,6 +233,7 @@ grant execute on function archive_export_page(date, bigint, int) to service_role
 
 -- Jours à archiver : jours de plus de 30 jours qui ont des news et ne sont pas vérifiés, ou dont la révision a
 -- avancé depuis l'archive en place. revision : à lire avant l'export, et à rendre à archive_commit_day.
+-- next_generation : au-dessus de la génération en place et de toute génération écartée.
 create or replace function archive_days_todo(p_limit int default 10)
 returns table (day date, next_generation int, revision int)
 language sql
@@ -169,7 +245,10 @@ as $$
     from clusters c
     where c.first_at < ((now() at time zone 'UTC')::date - 30)::timestamp at time zone 'UTC'
   )
-  select x.day, coalesce(d.generation, 0) + 1, coalesce(d.revision, 0)
+  select x.day,
+         greatest(coalesce(d.generation, 0),
+                  coalesce((select max(t.generation) from archive_attempts t where t.day = x.day and t.rejected_at is not null), 0)) + 1,
+         coalesce(d.revision, 0)
   from days x left join archive_days d on d.day = x.day
   where d.day is null or d.revision > d.archived_revision
   order by x.day
@@ -177,6 +256,48 @@ as $$
 $$;
 revoke execute on function archive_days_todo(int) from public, anon, authenticated;
 grant execute on function archive_days_todo(int) to service_role;
+
+-- Annonce d'un fichier avant téléversement (seulement si aucun asset de ce nom n'existe encore)
+create or replace function archive_attempt_record(p_day date, p_generation int, p_sha256 text)
+returns void
+language plpgsql
+set search_path = public
+as $$
+begin
+  perform pg_advisory_xact_lock(55055, p_day - date '2000-01-01');
+  if p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$' or p_generation is null or p_generation < 1 then
+    raise exception 'annonce invalide pour le %', p_day;
+  end if;
+  if exists (select 1 from archive_days d where d.day = p_day and d.generation >= p_generation) then
+    raise exception 'jour % : génération % déjà dépassée', p_day, p_generation;
+  end if;
+  if exists (select 1 from archive_attempts t where t.day = p_day and t.generation = p_generation and t.rejected_at is not null) then
+    raise exception 'jour % : génération % écartée', p_day, p_generation;
+  end if;
+  insert into archive_attempts (day, generation, sha256) values (p_day, p_generation, p_sha256)
+  on conflict (day, generation) do update set sha256 = excluded.sha256, at = now();
+end;
+$$;
+-- Génération écartée pour de bon (jamais celle en place)
+create or replace function archive_attempt_reject(p_day date, p_generation int, p_reason text)
+returns boolean
+language plpgsql
+set search_path = public
+as $$
+begin
+  perform pg_advisory_xact_lock(55055, p_day - date '2000-01-01');
+  if exists (select 1 from archive_days d where d.day = p_day and d.generation = p_generation) then
+    return false;
+  end if;
+  insert into archive_attempts (day, generation, rejected_at, reason) values (p_day, p_generation, now(), left(p_reason, 500))
+  on conflict (day, generation) do update set rejected_at = coalesce(archive_attempts.rejected_at, now()), reason = excluded.reason;
+  return true;
+end;
+$$;
+revoke execute on function archive_attempt_record(date, int, text) from public, anon, authenticated;
+revoke execute on function archive_attempt_reject(date, int, text) from public, anon, authenticated;
+grant execute on function archive_attempt_record(date, int, text) to service_role;
+grant execute on function archive_attempt_reject(date, int, text) to service_role;
 
 -- ---------------------------------------------------------------------------------------------------------
 -- Fiche de mémoire longue : de quoi afficher une carte compacte, sans résumé ni texte
@@ -192,6 +313,7 @@ create table if not exists news_memory (
   scope smallint,
   consequence smallint,
   source_count int,
+  -- Lien et média du même article (l'article principal)
   main_url text,
   main_source text,
   -- Médias de la news (10 au plus), sans les posts X
@@ -229,10 +351,12 @@ create index if not exists daily_counts_long_dim on daily_counts_long (dimension
 -- ---------------------------------------------------------------------------------------------------------
 -- Enregistre un fichier d'archive relu et vérifié. Sérialisé par jour (verrou consultatif + ligne), tout ou rien.
 --   - même fichier (SHA-256) déjà en place : succès, rien ne change ;
+--   - fichier non annoncé (archive_attempts) avec ce SHA-256, ou génération écartée : refus ;
 --   - génération <= celle en place, export plus ancien que celui en place, révision en recul : refus ;
 --   - une news du fichier en place absente du nouveau, ou une news inconnue (ni archivée, ni en base) : refus ;
---   - effectifs déclarés différents des listes reçues : refus.
--- p_ids      : toutes les news du fichier ; p_manifest : [{"id", "fp", "articles": {"<id>": md5|null}, "notable"}]
+--   - ids et manifeste différents (comparés comme ensembles dans les deux sens), id absent ou nul, doublon : refus.
+-- p_ids      : toutes les news du fichier
+-- p_manifest : [{"id", "fp", "articles": {"<id>": md5|null}, "links": [md5], "notable"}]
 -- p_memory   : fiches des news notables ; p_daily : [{"dimension","key","news","notable"}] (compteurs du jour entier)
 create or replace function archive_commit_day(
   p_day date, p_generation int, p_revision int, p_release_tag text, p_asset_name text, p_bytes bigint, p_sha256 text,
@@ -258,16 +382,21 @@ begin
   if p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$' or p_generation is null or p_generation < 1 or p_revision is null or p_revision < 0 then
     raise exception 'empreinte SHA-256, génération ou révision invalide';
   end if;
-  if jsonb_typeof(p_manifest) is distinct from 'array' or jsonb_typeof(p_daily) is distinct from 'array' or p_ids is null then
+  if jsonb_typeof(p_manifest) is distinct from 'array' or jsonb_typeof(p_daily) is distinct from 'array' or p_ids is null
+     or array_position(p_ids, null) is not null then
     raise exception 'manifeste, compteurs ou liste des news invalides';
   end if;
 
   select * into v_old from archive_days where day = p_day for update;
   v_found := found;
+  if v_found and v_old.sha256 = p_sha256 then
+    return jsonb_build_object('day', p_day, 'unchanged', true, 'generation', v_old.generation);
+  end if;
+  if not exists (select 1 from archive_attempts t
+                 where t.day = p_day and t.generation = p_generation and t.sha256 = p_sha256 and t.rejected_at is null) then
+    raise exception 'jour % : fichier g% non annoncé avec ce SHA-256, ou génération écartée', p_day, p_generation;
+  end if;
   if v_found then
-    if v_old.sha256 = p_sha256 then
-      return jsonb_build_object('day', p_day, 'unchanged', true, 'generation', v_old.generation);
-    end if;
     if p_generation <= v_old.generation then
       raise exception 'jour % : génération % déjà dépassée (en place : %)', p_day, p_generation, v_old.generation;
     end if;
@@ -281,18 +410,32 @@ begin
     raise exception 'jour % : révision % pour un jour jamais archivé', p_day, p_revision;
   end if;
 
-  -- Effectifs : listes reçues cohérentes entre elles et avec le fichier
+  -- Manifeste bien formé : chaque entrée a un id entier, une empreinte md5, une carte des textes, des liens
+  if exists (select 1 from jsonb_array_elements(p_manifest) e
+             where jsonb_typeof(e) <> 'object'
+                or jsonb_typeof(e -> 'id') is distinct from 'number'
+                or (e ->> 'id') !~ '^[1-9][0-9]{0,18}$'
+                or coalesce(e ->> 'fp', '') !~ '^[0-9a-f]{32}$'
+                or jsonb_typeof(e -> 'articles') is distinct from 'object'
+                or jsonb_typeof(e -> 'links') is distinct from 'array'
+                or jsonb_typeof(e -> 'notable') is distinct from 'boolean') then
+    raise exception 'jour % : entrée de manifeste sans id valide ou mal formée', p_day;
+  end if;
+
+  -- Effectifs, doublons, et mêmes ensembles d'ids dans les deux sens
   if cardinality(p_ids) is distinct from (p_counts ->> 'clusters')::int
      or jsonb_array_length(p_manifest) is distinct from cardinality(p_ids)
-     or (select count(distinct x) from unnest(p_ids) x) is distinct from cardinality(p_ids::bigint[])::bigint
-     or exists (select 1 from jsonb_array_elements(p_manifest) e where not ((e ->> 'id')::bigint = any (p_ids))) then
-    raise exception 'jour % : effectifs incohérents (% news déclarées, % ids, % entrées de manifeste)', p_day,
+     or (select count(distinct x) from unnest(p_ids) x) is distinct from cardinality(p_ids)::bigint
+     or (select count(distinct e ->> 'id') from jsonb_array_elements(p_manifest) e) is distinct from jsonb_array_length(p_manifest)::bigint
+     or exists (select x from unnest(p_ids) x except select (e ->> 'id')::bigint from jsonb_array_elements(p_manifest) e)
+     or exists (select (e ->> 'id')::bigint from jsonb_array_elements(p_manifest) e except select x from unnest(p_ids) x) then
+    raise exception 'jour % : effectifs ou ensembles incohérents (% news déclarées, % ids, % entrées de manifeste)', p_day,
       p_counts ->> 'clusters', cardinality(p_ids), jsonb_array_length(p_manifest);
   end if;
 
   -- Dans les deux sens : rien de perdu depuis le fichier en place, rien d'inconnu
   if v_found then
-    select count(*) into v_n from unnest(v_old.cluster_ids) x where not (x = any (p_ids));
+    select count(*) into v_n from (select unnest(v_old.cluster_ids) except select unnest(p_ids)) s;
     if v_n > 0 then
       raise exception 'jour % : % news du fichier en place absentes du nouveau', p_day, v_n;
     end if;
@@ -306,8 +449,9 @@ begin
 
   -- Manifeste : les news du fichier encore en base
   delete from archive_manifest where day = p_day or cluster_id = any (p_ids);
-  insert into archive_manifest (cluster_id, day, generation, fingerprint, articles, notable)
-  select (e ->> 'id')::bigint, p_day, p_generation, e ->> 'fp', e -> 'articles', (e ->> 'notable')::boolean
+  insert into archive_manifest (cluster_id, day, generation, fingerprint, articles, links, notable)
+  select (e ->> 'id')::bigint, p_day, p_generation, e ->> 'fp', e -> 'articles',
+         coalesce(array(select jsonb_array_elements_text(e -> 'links')), '{}'), (e ->> 'notable')::boolean
   from jsonb_array_elements(p_manifest) e
   where exists (select 1 from clusters c where c.id = (e ->> 'id')::bigint);
 
@@ -425,9 +569,32 @@ revoke execute on function theme_months(int) from public, anon, authenticated;
 grant execute on function theme_months(int) to service_role;
 
 -- ---------------------------------------------------------------------------------------------------------
+-- Jour dont l'archive en place ne couvre plus l'état de la base : une news de ce jour absente du manifeste
+-- (gardée ou non : son état courant n'est pas archivé), ou un texte complet différent de celui archivé.
+create or replace function archive_day_stale(p_day date)
+returns boolean
+language sql
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1 from clusters c
+    where c.first_at >= p_day::timestamp at time zone 'UTC'
+      and c.first_at < (p_day + 1)::timestamp at time zone 'UTC'
+      and (
+        not exists (select 1 from archive_manifest am where am.cluster_id = c.id)
+        or exists (
+          select 1 from articles a
+          join archive_manifest am on am.cluster_id = a.cluster_id
+          where a.cluster_id = c.id and a.content is not null
+            and (am.articles ->> a.id::text) is distinct from md5(a.content))))
+$$;
+revoke execute on function archive_day_stale(date) from public, anon, authenticated;
+grant execute on function archive_day_stale(date) to service_role;
+
 -- Purge, appelée en fin de collecte (collector/collect.ts). Reprise de 0053_base_regime.sql pour tout ce qui
 -- n'est pas une news ; pour les news, une seule règle, conditionnée à l'archive (plus aucune suppression sans
--- archive). Par lots de 200 news au plus ; un jour en attente de réarchivage est laissé de côté jusque-là.
+-- archive). 200 news au plus par appel, jour par jour ; 500 textes vidés au plus.
 create or replace function prune(p_days integer default 90)
 returns jsonb
 language plpgsql
@@ -435,88 +602,162 @@ set search_path to 'public'
 set timezone = 'UTC'
 as $function$
 declare
+  -- Toutes les clés étrangères qui mènent, directement ou par cascade, à clusters : exactement celles-ci.
+  -- Effacées avec la news et archivées : articles, mentions, x_posts, cluster_topics, cluster_embeddings, revisions,
+  -- semantic_links, question_hits, cluster_first_rank. Données de travail : question_candidates, rank_snapshots,
+  -- x_post_snapshots. Une autre liste (table ajoutée, action changée) : prune refuse d'effacer quoi que ce soit.
+  v_expected constant text[] := array[
+    'articles(cluster_id)>clusters:c', 'cluster_embeddings(cluster_id)>clusters:c', 'cluster_first_rank(cluster_id)>clusters:c',
+    'cluster_topics(article_id)>articles:n', 'cluster_topics(cluster_id)>clusters:c', 'mentions(article_id)>articles:c',
+    'question_candidates(cluster_id)>clusters:c', 'question_hits(cluster_id)>clusters:c', 'rank_snapshots(cluster_id)>clusters:c',
+    'revisions(article_id)>articles:c', 'revisions(cluster_id)>clusters:c', 'semantic_links(a)>clusters:c',
+    'semantic_links(b)>clusters:c', 'x_post_snapshots(tweet_id)>x_posts:c', 'x_posts(article_id)>articles:c'];
+  v_actual text[];
+  v_budget int := 200;
   v_deleted int := 0;
   v_kept int := 0;
+  v_busy int := 0;
+  v_marked date[] := '{}';
   v_texts int;
-  v_marked int;
   v_runs int;
+  v_ok boolean;
+  d record;
   r record;
 begin
   if p_days is null or p_days < 30 then
     raise exception 'rétention invalide : % jours (30 au moins)', p_days;
   end if;
 
-  -- News de plus de 30 jours (ou sans mention depuis p_days jours) dont le jour est archivé et à jour.
-  -- Toujours gardées : aimées (verdict = 1), dossiers, sources d'une date clé.
-  for r in
-    select c.id, am.day, am.fingerprint, am.articles, am.notable
-    from clusters c
-    join archive_manifest am on am.cluster_id = c.id
-    join archive_days d on d.day = am.day
-    where (c.first_at < now() - interval '30 days' or c.last_seen_at < now() - make_interval(days => p_days))
-      and d.revision = d.archived_revision
-      and c.verdict is distinct from 1
-      and c.dossier_id is null
-      and not exists (
-        select 1 from topic_milestones m
-        where m.source_cluster_key = c.id::text and m.removed_at is null
-      )
-    order by c.id
-    limit 200
-    for update of c skip locked
+  -- Garde-fou : ce que l'effacement d'une news emporte doit être exactement ce que l'archive couvre
+  with recursive dep(rel) as (
+    select 'public.clusters'::regclass::oid
+    union
+    select k.conrelid from pg_constraint k join dep on k.confrelid = dep.rel where k.contype = 'f'
+  )
+  select coalesce(array_agg(s.x order by s.x collate "C"), '{}') into v_actual
+  from (
+    select k.conrelid::regclass::text || '(' ||
+           (select string_agg(t.attname, ',' order by t.attnum) from pg_attribute t where t.attrelid = k.conrelid and t.attnum = any (k.conkey))
+           || ')>' || k.confrelid::regclass::text || ':' || k.confdeltype::text as x
+    from pg_constraint k
+    where k.contype = 'f' and k.confrelid in (select rel from dep)
+  ) s;
+  if exists (select unnest(v_actual) except select unnest(v_expected))
+     or exists (select unnest(v_expected) except select unnest(v_actual)) then
+    raise exception 'prune : les tables liées aux news ont changé, aucun effacement (attendu : %, trouvé : %). Revoir archive_doc, prune et cette liste.',
+      v_expected, v_actual;
+  end if;
+
+  -- 1. News : jour par jour, sous le verrou du jour (le même que archive_commit_day), pris avant tout autre
+  for d in
+    select ad.day from archive_days ad
+    where ad.revision = ad.archived_revision
+      and exists (select 1 from archive_manifest am where am.day = ad.day)
+    order by ad.day
   loop
-    -- Verrous sur tout ce que l'archive couvre : plus de modification ni de rattachement (les clés étrangères
-    -- bloquent les insertions d'enfants) jusqu'à la fin de la transaction, puis recalcul de l'empreinte
-    perform 1 from articles a where a.cluster_id = r.id order by a.id for update;
-    perform 1 from mentions m join articles a on a.id = m.article_id where a.cluster_id = r.id order by m.id for update of m;
-    perform 1 from x_posts x join articles a on a.id = x.article_id where a.cluster_id = r.id order by x.tweet_id for update of x;
-    perform 1 from cluster_topics t where t.cluster_id = r.id order by t.topic_id for update;
-    perform 1 from cluster_embeddings e where e.cluster_id = r.id for update;
-    if md5(archive_doc(r.id)::text) is not distinct from r.fingerprint
-       and not exists (
-         select 1 from articles a
-         where a.cluster_id = r.id and a.content is not null
-           and (r.articles ->> a.id::text) is distinct from md5(a.content))
-       and (not r.notable or exists (select 1 from news_memory nm where nm.cluster_id = r.id))
-    then
-      delete from clusters where id = r.id;
-      delete from archive_manifest where cluster_id = r.id;
-      v_deleted := v_deleted + 1;
-    else
-      update archive_days set revision = revision + 1 where day = r.day;
-      v_kept := v_kept + 1;
+    exit when v_budget <= 0;
+    if not pg_try_advisory_xact_lock(55055, d.day - date '2000-01-01') then
+      v_busy := v_busy + 1;
+      continue;
     end if;
+    -- Sous le verrou, l'archive du jour ne change plus : elle doit être à jour
+    perform 1 from archive_days ad where ad.day = d.day and ad.revision = ad.archived_revision;
+    continue when not found;
+
+    for r in
+      select c.id, am.fingerprint, am.articles, am.links, am.notable
+      from archive_manifest am
+      join clusters c on c.id = am.cluster_id
+      where am.day = d.day
+        and (c.first_at < now() - interval '30 days' or c.last_seen_at < now() - make_interval(days => p_days))
+        and c.verdict is distinct from 1
+        and c.dossier_id is null
+        and not exists (select 1 from topic_milestones m where m.source_cluster_key = c.id::text and m.removed_at is null)
+        and not exists (select 1 from question_hits h where h.cluster_id = c.id)
+      order by c.id
+      limit v_budget
+      for update of c skip locked
+    loop
+      v_budget := v_budget - 1;
+      -- Verrous sur tout ce que l'archive couvre : plus de modification ni de rattachement (les clés étrangères
+      -- bloquent les insertions d'enfants) jusqu'à la fin de la transaction, puis recalcul de l'empreinte
+      perform 1 from articles a where a.cluster_id = r.id order by a.id for update;
+      perform 1 from mentions m join articles a on a.id = m.article_id where a.cluster_id = r.id order by m.id for update of m;
+      perform 1 from x_posts x join articles a on a.id = x.article_id where a.cluster_id = r.id order by x.tweet_id for update of x;
+      perform 1 from cluster_topics t where t.cluster_id = r.id order by t.topic_id for update;
+      perform 1 from cluster_embeddings e where e.cluster_id = r.id for update;
+      perform 1 from revisions v
+      where v.cluster_id = r.id or v.article_id in (select a.id from articles a where a.cluster_id = r.id)
+      order by v.id for update of v;
+      perform 1 from semantic_links l where l.a = r.id or l.b = r.id order by l.a, l.b for update;
+      perform 1 from question_hits h where h.cluster_id = r.id order by h.question_id for update;
+      perform 1 from cluster_first_rank f where f.cluster_id = r.id for update;
+
+      if md5(archive_doc(r.id)::text) is not distinct from r.fingerprint
+         and not exists (
+           select 1 from articles a
+           where a.cluster_id = r.id and a.content is not null
+             and (r.articles ->> a.id::text) is distinct from md5(a.content))
+         and not exists (select 1 from unnest(archive_links(r.id)) l where not (md5(l) = any (r.links)))
+         and (not r.notable or exists (select 1 from news_memory nm where nm.cluster_id = r.id))
+      then
+        -- Revérification juste avant l'effacement, news verrouillée : toujours pas aimée, ni dossier, ni source
+        -- d'une date clé (clé texte sans clé étrangère), ni retenue pour une question
+        select c.verdict is distinct from 1 and c.dossier_id is null into v_ok from clusters c where c.id = r.id;
+        if coalesce(v_ok, false)
+           and not exists (select 1 from topic_milestones m where m.source_cluster_key = r.id::text and m.removed_at is null)
+           and not exists (select 1 from question_hits h where h.cluster_id = r.id) then
+          delete from clusters where id = r.id;
+          delete from archive_manifest where cluster_id = r.id;
+          v_deleted := v_deleted + 1;
+        end if;
+      else
+        update archive_days set revision = revision + 1 where day = d.day;
+        v_marked := v_marked || d.day;
+        v_kept := v_kept + 1;
+      end if;
+    end loop;
   end loop;
 
-  -- Texte complet des news gardées au-delà de 30 jours : vidé seulement si ce texte exact est archivé
-  -- (comparaison du md5 dans le WHERE : une modification concurrente est revérifiée par l'UPDATE lui-même)
+  -- 2. Texte complet des news gardées au-delà de 30 jours : vidé seulement si ce texte exact est archivé.
+  -- Lot borné, articles verrouillés (ceux déjà pris ailleurs attendent le passage suivant) ; le md5 est
+  -- recomparé par l'UPDATE lui-même.
+  with picked as (
+    select a.id
+    from articles a
+    join clusters c on c.id = a.cluster_id
+    join archive_manifest am on am.cluster_id = a.cluster_id
+    where c.first_at < now() - interval '30 days'
+      and a.content is not null
+      and (am.articles ->> a.id::text) = md5(a.content)
+    order by a.id
+    limit 500
+    for update of a skip locked
+  )
   update articles a set content = null
-  from archive_manifest am, clusters c
-  where am.cluster_id = a.cluster_id
-    and c.id = a.cluster_id
-    and c.first_at < now() - interval '30 days'
+  from picked p, archive_manifest am
+  where a.id = p.id
+    and am.cluster_id = a.cluster_id
     and a.content is not null
     and (am.articles ->> a.id::text) = md5(a.content);
   get diagnostics v_texts = row_count;
 
-  -- Jours où une news de plus de 30 jours n'est pas (ou plus) dans l'archive : révision suivante, à chaque
-  -- constat (un export commencé avant n'acquitte que la révision lue à son départ)
-  update archive_days d set revision = d.revision + 1
-  where d.day < (now() at time zone 'UTC')::date - 30
-    and exists (
-      select 1 from clusters c
-      where c.first_at >= d.day::timestamp at time zone 'UTC'
-        and c.first_at < (d.day + 1)::timestamp at time zone 'UTC'
-        and (
-          -- News absente du manifeste (gardée ou non : son état courant n'est pas archivé)
-          not exists (select 1 from archive_manifest am where am.cluster_id = c.id)
-          -- Ou texte complet absent de l'archive
-          or exists (
-            select 1 from articles a
-            join archive_manifest am on am.cluster_id = a.cluster_id
-            where a.cluster_id = c.id and a.content is not null
-              and (am.articles ->> a.id::text) is distinct from md5(a.content))));
-  get diagnostics v_marked = row_count;
+  -- 3. Jours où une news n'est pas (ou plus) dans l'archive : révision suivante, à chaque constat (un export
+  -- commencé avant n'acquitte que la révision lue à son départ). Même verrou de jour ; jour occupé : plus tard.
+  for d in
+    select ad.day from archive_days ad
+    where ad.day < (now() at time zone 'UTC')::date - 30 and archive_day_stale(ad.day)
+    order by ad.day
+  loop
+    if not pg_try_advisory_xact_lock(55055, d.day - date '2000-01-01') then
+      v_busy := v_busy + 1;
+      continue;
+    end if;
+    update archive_days set revision = revision + 1 where day = d.day and archive_day_stale(d.day);
+    if found then
+      v_marked := v_marked || d.day;
+    end if;
+  end loop;
 
   delete from runs where started_at < now() - interval '30 days';
   get diagnostics v_runs = row_count;
@@ -535,7 +776,8 @@ begin
   delete from x_posts where article_id is null and posted_at < now() - interval '90 days';
 
   return jsonb_build_object('clusters_deleted', v_deleted, 'clusters_kept_changed', v_kept, 'texts_cleared', v_texts,
-                            'days_to_rearchive', v_marked, 'runs_deleted', v_runs);
+                            'days_to_rearchive', (select count(distinct x) from unnest(v_marked) x),
+                            'days_busy', v_busy, 'runs_deleted', v_runs);
 end;
 $function$;
 revoke execute on function prune(integer) from public, anon, authenticated;
