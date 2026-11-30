@@ -3,11 +3,11 @@ name: Collecte des news
 on:
   # La collecte est lancée une fois par heure (minute 39 UTC) par une tâche planifiée Claude.
   workflow_dispatch: {}    # lancement manuel possible depuis l'onglet Actions
-  # Secours seulement : si la tâche Claude n'a rien lancé, ce planning prend le relais à :55. Le job
+  # Secours seulement : si la tâche Claude n'a rien lancé, ce planning prend le relais à :54. Le job
   # « garde » l'arrête aussitôt quand un passage de ce workflow a démarré il y a moins de 40 min
   # (le cron seul doublait les passages, décision d'Emmanuel du 28/11).
   schedule:
-    - cron: '55 * * * *'
+    - cron: '54 * * * *'
 
 permissions:
   contents: read
