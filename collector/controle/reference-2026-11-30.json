@@ -1,0 +1,22 @@
+{
+  "jeu_version": "jeu-v1",
+  "method_version": "etat-2026-11-30 (notation et xlink en ligne au 2026-11-30, avant tout réglage automatique)",
+  "mesure_le": "2026-11-30T22:30:00Z",
+  "comment": "Ligne de base calculée par SELECT sur la base (rien n'a été écrit en base). Les mesures de notation et de rattachement X sur les exemples étiquetés ont été recalculées à l'identique par npm run controle -- mesurer --instantane ; stabilité et plafond de pré-tri par la même définition en SQL (control_near_pairs : 10 plus proches voisines, similarité >= 0,93). xlink_plafond_mots demande la base en direct (clé secrète) : à calculer au premier passage.",
+  "mesures": [
+    { "side": "test", "metric": "accord_fit_vote", "numerator": 14, "denominator": 14, "details": { "positifs": [8, 8], "negatifs": [6, 6] } },
+    { "side": "test", "metric": "accord_fit_vote_aveugle", "numerator": 8, "denominator": 8, "details": { "note": "6 des 14 news test ont été notées après le vote (le vote a pu servir d'exemple de goût)" } },
+    { "side": "test", "metric": "stabilite_quasi_doublons_ecart", "numerator": 102, "denominator": 328, "details": { "ecart_2_ou_plus": 14 } },
+    { "side": "test", "metric": "plafond_pretri_voisines", "numerator": 122, "denominator": 2673 },
+    { "side": "test", "metric": "xlink_rappel", "numerator": 0, "denominator": 2 },
+    { "side": "test", "metric": "xlink_precision", "numerator": 0, "denominator": 0, "details": { "note": "aucune paire réunie n'est encore étiquetée : 5 paires « deja_rattache » attendent l'annotation" } },
+    { "side": "test", "metric": "xlink_plafond_fenetre", "numerator": 1, "denominator": 2 },
+    { "side": "reglage", "metric": "accord_fit_vote", "numerator": 10, "denominator": 10, "details": { "positifs": [9, 9], "negatifs": [1, 1] } },
+    { "side": "reglage", "metric": "accord_fit_vote_aveugle", "numerator": 10, "denominator": 10 },
+    { "side": "reglage", "metric": "stabilite_quasi_doublons_ecart", "numerator": 52, "denominator": 162, "details": { "ecart_2_ou_plus": 5 } },
+    { "side": "reglage", "metric": "plafond_pretri_voisines", "numerator": 96, "denominator": 2070 },
+    { "side": "reglage", "metric": "xlink_rappel", "numerator": 0, "denominator": 6 },
+    { "side": "reglage", "metric": "xlink_precision", "numerator": 0, "denominator": 0 },
+    { "side": "reglage", "metric": "xlink_plafond_fenetre", "numerator": 6, "denominator": 6 }
+  ]
+}
