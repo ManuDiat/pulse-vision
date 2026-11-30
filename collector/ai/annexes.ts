@@ -7,6 +7,8 @@
 //   npm run annexes -- prepare [ai-annexes.json]                              prépare toutes les étapes
 //   npm run annexes -- apply [ai-annexes-results.json] [ai-annexes.json] [--reprise]   envoie les résultats de chaque étape
 //   (--reprise : renvoi des seules étapes à corriger, indiqué par le bilan)
+//   npm run annexes -- split [ai-annexes.json]       découpe le fichier préparé en parts pour des sous-agents Haiku
+//   npm run annexes -- merge [ai-annexes-results.json] réunit les résultats des parts (ai-annexes-res-<part>.json)
 // Sortie : 0 si tout est passé ou peut attendre le passage suivant, 2 s'il y a seulement des entrées à corriger,
 // 1 si une étape est en échec technique.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -204,7 +206,90 @@ async function apply(resultsFile: string, pendingFile: string, token: string, re
   return toFix.length ? 2 : 0;
 }
 
+/**
+ * Parts confiées chacune à un sous-agent (modèle léger) : un fichier préparé entier ne tient pas dans son contexte.
+ * Les petites étapes vont ensemble ; dossiers, analysis et long ont chacune leur part.
+ */
+const PARTS: Record<string, string[]> = {
+  petites: ["xlink", "regroup", "magnitude", "questions", "refit"],
+  dossiers: ["dossiers"],
+  analysis: ["analysis"],
+  long: ["long"],
+};
+const DOC_STEPS: Record<string, string> = {
+  xlink: "5", regroup: "6", magnitude: "7", dossiers: "8", analysis: "8 bis", questions: "8 ter", refit: "9", long: "10",
+};
+const partFile = (base: string, part: string, kind: "in" | "res") =>
+  base.replace(/\.json$/, "") + (kind === "in" ? `-part-${part}.json` : `-res-${part}.json`);
+
+/** Une section préparée est vide si elle n'a aucun élément à traiter */
+function isEmpty(section: unknown): boolean {
+  if (!section || typeof section !== "object") return true;
+  const o = section as Record<string, unknown>;
+  for (const k of ["items", "dossiers", "questions"]) if (Array.isArray(o[k]) && (o[k] as unknown[]).length) return false;
+  return true;
+}
+
+function split(pendingFile: string) {
+  const all = JSON.parse(readFileSync(pendingFile, "utf8")) as Record<string, unknown>;
+  // Pas de part ni de résultat d'un découpage précédent : merge ne doit réunir que ceux de ce passage
+  for (const part of Object.keys(PARTS)) for (const kind of ["in", "res"] as const) rmSync(partFile(pendingFile, part, kind), { force: true });
+  const made: string[] = [];
+  for (const [part, keys] of Object.entries(PARTS)) {
+    const sub: Record<string, unknown> = {};
+    for (const k of keys) if (!isEmpty(all[k])) sub[k] = all[k];
+    if (!Object.keys(sub).length) continue;
+    const file = partFile(pendingFile, part, "in");
+    writeFileSync(file, JSON.stringify(sub));
+    const steps = Object.keys(sub).map((k) => `${k} (étape ${DOC_STEPS[k]})`).join(", ");
+    made.push(part);
+    console.log(`Part « ${part} » : ${steps} → ${file} ; résultats attendus dans ${partFile(pendingFile, part, "res")}`);
+  }
+  if (!made.length) console.log("Aucune étape annexe à faire : rien à découper.");
+  else console.log(`${made.length} part(s) : ${made.join(", ")}.`);
+}
+
+function merge(resultsFile: string, pendingFile: string) {
+  const out: Record<string, unknown> = {};
+  const problems: string[] = [];
+  for (const part of Object.keys(PARTS)) {
+    const inFile = partFile(pendingFile, part, "in");
+    const resFile = partFile(pendingFile, part, "res");
+    let expected: Record<string, unknown>;
+    try {
+      expected = JSON.parse(readFileSync(inFile, "utf8")) as Record<string, unknown>;
+    } catch {
+      continue; // part non créée par split : rien à attendre
+    }
+    let res: unknown;
+    try {
+      res = JSON.parse(readFileSync(resFile, "utf8"));
+    } catch (e) {
+      problems.push(`part « ${part} » : ${resFile} absent ou JSON illisible (${message(e)})`);
+      continue;
+    }
+    if (!res || typeof res !== "object" || Array.isArray(res)) {
+      problems.push(`part « ${part} » : ${resFile} doit être un objet { étape: [...] }`);
+      continue;
+    }
+    for (const k of Object.keys(expected)) {
+      const v = (res as Record<string, unknown>)[k];
+      if (v === undefined) problems.push(`part « ${part} » : section « ${k} » absente`);
+      else out[k] = v;
+    }
+  }
+  writeFileSync(resultsFile, JSON.stringify(out));
+  console.log(`Résultats réunis → ${resultsFile} : ${Object.keys(out).join(", ") || "aucune section"}.`);
+  if (problems.length) {
+    console.error("À savoir (l'envoi signalera les étapes manquantes, qui repasseront au passage suivant) :");
+    for (const p of problems) console.error(`- ${p}`);
+  }
+}
+
 async function main() {
+  const pre = process.argv.slice(2);
+  if (pre[0] === "split") return split(pre[1] ?? "ai-annexes.json");
+  if (pre[0] === "merge") return merge(pre[1] ?? "ai-annexes-results.json", pre[2] ?? "ai-annexes.json");
   const token = process.env.SCORER_TOKEN;
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
   const args = process.argv.slice(2);
@@ -212,7 +297,7 @@ async function main() {
   const [mode, a, b] = args.filter((x) => x !== "--reprise");
   if (mode === "prepare") return prepare(a ?? "ai-annexes.json", token);
   if (mode === "apply") return apply(a ?? "ai-annexes-results.json", b ?? "ai-annexes.json", token, retry).then((code) => process.exit(code));
-  throw new Error("Usage : npm run annexes -- prepare|apply …");
+  throw new Error("Usage : npm run annexes -- prepare|split|merge|apply …");
 }
 
 if (isMain(import.meta.url))
