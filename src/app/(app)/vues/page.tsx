@@ -403,7 +403,8 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const [periodLabel, hours] = VIEW_PERIODS[period];
   const cats = (categories ?? []) as { slug: string; name: string }[];
   // Filtres à plusieurs valeurs (theme=llm,outils ; suivi=… ; acteur=…), validés contre les listes connues
-  const many = (v: string | undefined) => [...new Set((v ?? "").split(",").filter(Boolean))].slice(0, 30);
+  // Seuls les choix connus sont gardés (thèmes, sujets, acteurs existants) : pas besoin d'autre plafond
+  const many = (v: string | undefined) => [...new Set((v ?? "").slice(0, 2000).split(",").filter(Boolean))];
   const themes = usesTheme ? cats.filter((c) => many(one(p.theme)).includes(c.slug)) : [];
   const actorChoices = visibleActors(hiddenActors, topics.map((t) => t.name));
   const followedList = topicFilterable ? topics.filter((t) => many(one(p.suivi)).includes(t.slug)) : [];

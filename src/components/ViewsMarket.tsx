@@ -11,7 +11,7 @@ import { WIDE_ACTORS } from "@/components/ViewsLinks";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
-import { acteursOf, suivisOf, viewHref, type ViewBase, type ViewRow, themesOf } from "@/lib/viewdata";
+import { acteursOf, suivisOf, topicLinks, viewHref, type ViewBase, type ViewRow, themesOf } from "@/lib/viewdata";
 
 const DAY = 24 * 3600_000;
 const TZ = "Asia/Dubai";
@@ -218,14 +218,12 @@ export async function JoursSemaineView({ supabase, base }: ViewProps) {
   if (suivis.length || acteurs.length) {
     const inTopic = new Set<number>();
     if (suivis.length) {
-      const { data: tps } = await supabase.from("topics").select("id").in("slug", suivis);
+      const { data: tps, error: tpsError } = await supabase.from("topics").select("id").in("slug", suivis);
+      if (tpsError) return <Empty>Tes sujets suivis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
       const ids = ((tps ?? []) as { id: number }[]).map((x) => x.id);
-      for (const part of chunks(all.map((c) => c.id))) {
-        if (!ids.length) break;
-        const { data: links, error: linkError } = await supabase.from("cluster_topics").select("cluster_id").in("topic_id", ids).in("cluster_id", part);
-        if (linkError) return <Empty>Les news de tes sujets n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
-        for (const l of (links ?? []) as { cluster_id: number }[]) inTopic.add(l.cluster_id);
-      }
+      const { links, error: linkError } = await topicLinks(supabase, all.map((c) => c.id), ids);
+      if (linkError) return <Empty>Les news de tes sujets n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
+      for (const l of links) inTopic.add(l.cluster_id);
     }
     data = all.filter((c) => inTopic.has(c.id) || acteurs.some((a) => a.test(c.title_fr ?? "")));
   }

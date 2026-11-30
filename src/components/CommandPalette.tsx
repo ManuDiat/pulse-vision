@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconNext, IconSearch } from "./Icons";
+import { useFocusTrap } from "./useFocusTrap";
 
 /**
  * Recherche rapide (Ctrl K ou ⌘ K, ou le bouton « Rechercher » du menu) : pages, vues, sujets, thèmes,
@@ -38,6 +39,8 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
   const [sel, setSel] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useFocusTrap(open, box, input);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -59,7 +62,6 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
     if (open) {
       setQ("");
       setSel(0);
-      requestAnimationFrame(() => input.current?.focus());
     }
   }, [open]);
 
@@ -86,6 +88,8 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
     router.push(it.href);
   };
   const onKey = (e: React.KeyboardEvent) => {
+    // Saisie en cours de composition (accents, IME) : Entrée valide la lettre, pas le résultat
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "Escape") setOpen(false);
     else if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -103,6 +107,7 @@ export function CommandPalette({ items }: { items: PaletteItem[] }) {
     <div className="fixed inset-0 z-[60] flex items-start justify-center px-4 pt-[12vh]" onKeyDown={onKey}>
       <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px] animate-[pv-fade_.16s_ease-out] motion-reduce:animate-none" aria-hidden="true" onClick={() => setOpen(false)} />
       <div
+        ref={box}
         role="dialog"
         aria-modal="true"
         aria-label="Recherche rapide"

@@ -34,6 +34,28 @@ export type ViewRow = Ranked & { kind: string | null; x_views: number | null; x_
 export type ViewData = { rows: ViewRow[]; dossiers: Map<number, string>; error: { message: string } | null };
 
 /**
+ * Liens news ↔ sujets suivis, par lots de news et paginés (une news peut être dans plusieurs sujets :
+ * un lot peut dépasser les 1 000 lignes que renvoie la base d'un coup).
+ */
+export async function topicLinks(
+  supabase: SupabaseClient,
+  clusterIds: number[],
+  topicIds: number[],
+): Promise<{ links: { cluster_id: number; topic_id: number }[]; error: { message: string } | null }> {
+  const links: { cluster_id: number; topic_id: number }[] = [];
+  if (!clusterIds.length || !topicIds.length) return { links, error: null };
+  for (const part of chunks(clusterIds)) {
+    const { data, error } = await fetchPaged<{ cluster_id: number; topic_id: number }>(
+      (from, to) => supabase.from("cluster_topics").select("cluster_id, topic_id").in("topic_id", topicIds).in("cluster_id", part).order("cluster_id").order("topic_id").range(from, to),
+      part.length * topicIds.length + 1000,
+    );
+    if (error) return { links, error };
+    links.push(...data);
+  }
+  return { links, error: null };
+}
+
+/**
  * `themes` : thèmes gardés (vide = tous). `topicIds` et `actors` : sujets suivis et acteurs repérés ; une news est
  * gardée si elle parle d'au moins un d'entre eux (union), puis seulement dans les thèmes choisis.
  */
@@ -68,11 +90,9 @@ export async function loadViewData(
   if (actors.length) {
     const inTopic = new Set<number>();
     if (topicIds.length) {
-      for (const part of chunks(usable.map((c) => c.id))) {
-        const { data: links, error: linkError } = await supabase.from("cluster_topics").select("cluster_id").in("topic_id", topicIds).in("cluster_id", part);
-        if (linkError) return { rows: [], dossiers: new Map(), error: linkError };
-        for (const l of (links ?? []) as { cluster_id: number }[]) inTopic.add(l.cluster_id);
-      }
+      const { links, error: linkError } = await topicLinks(supabase, usable.map((c) => c.id), topicIds);
+      if (linkError) return { rows: [], dossiers: new Map(), error: linkError };
+      for (const l of links) inTopic.add(l.cluster_id);
     }
     usable = usable.filter((c) => {
       const t = c.title_fr ?? c.title ?? "";

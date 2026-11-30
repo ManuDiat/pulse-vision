@@ -13,11 +13,12 @@ const DAYS = 7;
 export async function ActorSettings({ topicNames }: { topicNames: string[] }) {
   const since = new Date(Date.now() - DAYS * 86_400_000).toISOString();
   // L'API rend 1 000 lignes au plus par appel : lecture par pages
-  const [hidden, { data }] = await Promise.all([
+  const [hidden, { data, error }] = await Promise.all([
     getHiddenActors(),
-    fetchPaged<{ title_fr: string }>((from, to) => db().from("clusters").select("title_fr").gte("first_at", since).eq("x_only", false).not("title_fr", "is", null).order("id").range(from, to), 8000),
+    fetchPaged<{ title_fr: string }>((from, to) => db().from("clusters").select("title_fr").gte("first_at", since).eq("x_only", false).not("title_fr", "is", null).order("id").range(from, to), 20000),
   ]);
   const titles = ((data ?? []) as { title_fr: string }[]).map((c) => c.title_fr);
+  const partial = !error && titles.length >= 20000;
   const off = new Set(hidden);
   const mine = new Set(topicNames.map(nameKey));
   const rows = ALL_ACTORS.map((a) => ({ a, n: titles.filter((t) => a.test(t)).length, hidden: off.has(a.slug), followed: mine.has(nameKey(a.name)) })).sort(
@@ -39,7 +40,9 @@ export async function ActorSettings({ topicNames }: { topicNames: string[] }) {
               <span className="text-sm font-semibold text-fg">
                 {a.name}{" "}
                 <span className="font-normal text-subtle">
-                  · {n} news sur {DAYS} jours{followed ? " · déjà un de tes sujets" : h ? " · masqué" : ""}
+                  · {error ? "décompte indisponible" : `${partial ? "au moins " : ""}${n} news sur ${DAYS} jours`}
+                  {followed ? " · déjà un de tes sujets" : ""}
+                  {h ? " · masqué" : ""}
                 </span>
               </span>
               <span className="truncate text-xs text-subtle" title={a.words.join(", ")}>
@@ -54,7 +57,7 @@ export async function ActorSettings({ topicNames }: { topicNames: string[] }) {
                 </button>
               </form>
             )}
-            {!followed && (
+            {(!followed || h) && (
               <form action={toggleActor}>
                 <input type="hidden" name="slug" value={a.slug} />
                 <input type="hidden" name="hide" value={h ? "0" : "1"} />

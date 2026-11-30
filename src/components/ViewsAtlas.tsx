@@ -10,7 +10,7 @@ import { ACTORS, at, dayLabel, dayOf, dossiersOf, dur, t, title } from "@/compon
 import type { ViewProps } from "@/components/Views";
 import { RANK, toBubbles } from "@/lib/bubbles";
 import { byPriority, chunks } from "@/lib/tiers";
-import { VIEW_PERIODS, acteursOf, viewHref, type ViewBase, type ViewRow, suivisOf } from "@/lib/viewdata";
+import { VIEW_PERIODS, acteursOf, topicLinks, viewHref, type ViewBase, type ViewRow, suivisOf } from "@/lib/viewdata";
 import { WIDE_ACTORS, nameKey } from "@/lib/actors";
 import { AffairIcons, FullTitle } from "@/components/AffairIcons";
 
@@ -135,7 +135,7 @@ export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) 
 
 // 2. Carte d'un sujet suivi : tes sujets (Réglages) ou une grande entreprise
 export async function SujetView({ supabase, rows, dossiers, cats, scope, params, base }: ViewProps) {
-  const { data: topics, error: topicsError } = await supabase.from("topics").select("id, slug, name").order("name");
+  const { data: topics, error: topicsError } = await supabase.from("topics").select("id, slug, name").is("archived_at", null).order("name");
   if (topicsError) return <Empty>Tes sujets suivis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
   const mine = ((topics ?? []) as { id: number; slug: string; name: string }[]).map((tp) => ({ key: `s${tp.id}`, slug: tp.slug as string | null, name: tp.name, topic: tp.id }));
   // Acteurs repérés (sans ceux masqués, ni ceux qui portent déjà le nom d'un de tes sujets)
@@ -144,14 +144,20 @@ export async function SujetView({ supabase, rows, dossiers, cats, scope, params,
   const choices = [...mine, ...actors];
   // Avec le filtre « Sujet suivi », la carte s'ouvre sur ce sujet
   const pick = (base.suivi ? choices.find((c) => c.slug === suivisOf(base)[0]) : undefined) ?? choices.find((c) => c.key === params.sujet) ?? choices[0];
+  if (!pick)
+    return (
+      <Empty>
+        Aucun sujet à montrer : tu ne suis encore aucun sujet et tous les acteurs repérés sont masqués.{" "}
+        <Link href="/reglages?onglet=sujets" className="text-accent underline underline-offset-4">
+          Gérer mes sujets
+        </Link>
+      </Empty>
+    );
   let list: ViewRow[];
   if (pick.topic != null) {
-    const ids = new Set<number>();
-    for (const part of chunks(rows.map((r) => r.id))) {
-      const { data, error } = await supabase.from("cluster_topics").select("cluster_id").eq("topic_id", pick.topic).in("cluster_id", part);
-      if (error) return <Empty>Les news de ce sujet n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
-      for (const r of (data ?? []) as { cluster_id: number }[]) ids.add(r.cluster_id);
-    }
+    const { links, error } = await topicLinks(supabase, rows.map((r) => r.id), [pick.topic]);
+    if (error) return <Empty>Les news de ce sujet n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
+    const ids = new Set(links.map((l) => l.cluster_id));
     list = rows.filter((r) => ids.has(r.id));
   } else {
     const test = ACTORS.find(([n]) => n === pick.name)![1];
@@ -508,18 +514,16 @@ export async function MosaiqueView({ supabase, rows, dossiers, cats, scope, para
   } else {
     // Les sujets cochés dans Filtres, sinon tous tes sujets suivis ; les acteurs cochés s'ajoutent
     const wanted = suivisOf(base);
-    const { data: tps } = await supabase.from("topics").select("id, slug, name").is("archived_at", null).order("position").order("name");
+    const { data: tps, error: tpsError } = await supabase.from("topics").select("id, slug, name").is("archived_at", null).order("position").order("name");
+    if (tpsError) return <Empty>Tes sujets suivis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
     const topics = ((tps ?? []) as { id: number; slug: string; name: string }[]).filter((tp) => !wanted.length || wanted.includes(tp.slug));
     const member = new Map<number, Set<number>>();
-    for (const part of chunks(rows.map((r) => r.id))) {
-      if (!topics.length) break;
-      const { data, error } = await supabase.from("cluster_topics").select("cluster_id, topic_id").in("topic_id", topics.map((tp) => tp.id)).in("cluster_id", part);
-      if (error) return <Empty>Les news de tes sujets n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
-      for (const l of (data ?? []) as { cluster_id: number; topic_id: number }[]) {
-        const set = member.get(l.topic_id) ?? new Set<number>();
-        set.add(l.cluster_id);
-        member.set(l.topic_id, set);
-      }
+    const { links, error } = await topicLinks(supabase, rows.map((r) => r.id), topics.map((tp) => tp.id));
+    if (error) return <Empty>Les news de tes sujets n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
+    for (const l of links) {
+      const set = member.get(l.topic_id) ?? new Set<number>();
+      set.add(l.cluster_id);
+      member.set(l.topic_id, set);
     }
     const actors = acteursOf(base).map((slug) => WIDE_ACTORS.find((a) => a.slug === slug)).filter((a) => !!a);
     cols = [
@@ -592,14 +596,17 @@ export async function MosaiqueView({ supabase, rows, dossiers, cats, scope, para
                   </Link>
                   <div
                     role="tooltip"
-                    className={`pointer-events-none absolute top-1 z-30 hidden w-72 flex-col gap-1.5 rounded-xl border border-line-strong bg-card p-3 opacity-0 shadow-[0_16px_36px_rgba(0,0,0,.5)] transition-opacity duration-150 group-hover/tile:pointer-events-auto group-hover/tile:opacity-100 group-focus-within/tile:pointer-events-auto group-focus-within/tile:opacity-100 motion-reduce:transition-none md:flex ${
+                    className={`pointer-events-none absolute top-1 z-30 hidden w-72 flex-col gap-1.5 rounded-xl border border-line-strong bg-card p-3 opacity-0 shadow-[0_16px_36px_rgba(0,0,0,.5)] transition-opacity duration-150 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 motion-reduce:transition-none md:flex ${
                       ci >= themes.length - 2 && themes.length > 2 ? "right-1" : "left-1"
                     }`}
                   >
                     <span className="font-serif text-[15px]/5 font-semibold text-fg">{g.name}</span>
                     <span className="flex items-center justify-between gap-2 text-xs text-subtle">
                       {g.items.length > 1 ? `${g.items.length} épisodes` : "1 news"}
-                      <AffairIcons loupe={g.href} title={g.name} side="bottom" />
+                      {/* Seules les icônes captent le clic : le reste de la bulle laisse passer le clic vers la case */}
+                      <span className="group-hover/tile:pointer-events-auto group-focus-within/tile:pointer-events-auto">
+                        <AffairIcons loupe={g.href} title={g.name} side="bottom" />
+                      </span>
                     </span>
                   </div>
                 </li>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { IconChevron, IconClock, IconClose, IconInfo, IconMore, IconSettings } from "@/components/Icons";
+import { useFocusTrap } from "@/components/useFocusTrap";
 
 /**
  * Barre d'outils d'une vue (version 1 « Ligne claire », choisie par Emmanuel le 30/11) :
@@ -25,7 +26,11 @@ function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLE
       if (ref.current && !ref.current.contains(e.target as Node)) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape") {
+        close();
+        // Le focus revient sur le bouton qui a ouvert le menu
+        ref.current?.querySelector<HTMLElement>("button")?.focus();
+      }
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
@@ -111,6 +116,8 @@ export function FilterPanel({ groups, note }: { groups: FilterGroup[]; note?: st
   const close = () => setOpen(false);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(open, close, ref);
+  const sheet = useRef<HTMLElement>(null);
+  useFocusTrap(open, sheet);
   const count = groups.reduce((n, g) => n + g.selected.length, 0);
 
   const start = () => {
@@ -123,7 +130,9 @@ export function FilterPanel({ groups, note }: { groups: FilterGroup[]; note?: st
     let subjectsChanged = false;
     for (const g of groups) {
       const v = (draft[g.key] ?? []).join(",");
-      if (g.key !== "theme" && v !== g.selected.join(",")) subjectsChanged = true;
+      // Comparés comme ensembles : décocher puis recocher un sujet ne compte pas comme un changement
+      const now = new Set(draft[g.key] ?? []);
+      if (g.key !== "theme" && (now.size !== g.selected.length || g.selected.some((x) => !now.has(x)))) subjectsChanged = true;
       if (v) q.set(g.key, v);
       else q.delete(g.key);
     }
@@ -147,6 +156,7 @@ export function FilterPanel({ groups, note }: { groups: FilterGroup[]; note?: st
         <>
           <div className="fixed inset-0 z-40 bg-black/50 animate-[pv-fade_.18s_ease-out] motion-reduce:animate-none" aria-hidden="true" onClick={close} />
           <aside
+            ref={sheet}
             role="dialog"
             aria-modal="true"
             aria-label="Filtres"
