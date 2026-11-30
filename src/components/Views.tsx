@@ -10,6 +10,7 @@ import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
 import { toBubbles, RANK } from "@/lib/bubbles";
 import { byPriority, loadFull } from "@/lib/tiers";
 import { viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { ScrollHere } from "@/components/ScrollHere";
 
 type Cat = { slug: string; name: string };
 export type ViewProps = {
@@ -140,10 +141,10 @@ export async function LoupeView({ supabase, rows, dossiers, params, base, scope 
   const title = members && dossierId != null ? nameOf(dossierId, members) : episodes[0]?.title_fr ?? "";
   const mag = new Map(rows.map((r) => [r.id, r.m]));
 
-  return (
-    <div className="flex flex-col gap-8">
-      {asked && episodes.length === 0 && <Empty>Cette affaire n&apos;a pas de news {scope}. Choisis une période plus longue ou un dossier ci-dessous.</Empty>}
-      {episodes.length > 0 && (
+  // Dossier choisi dans la liste : il se déplie à sa place, sans remonter en haut de la page
+  const inline = !!params.dossier && dossierId != null && picker.some((d) => d.id === dossierId);
+  const detail =
+    episodes.length > 0 ? (
         <section className="flex flex-col gap-4 rounded-xl border border-line bg-card p-5 md:p-7">
           <p className="m-0 text-xs font-semibold uppercase tracking-widest text-accent">
             {members ? `Dossier · ${episodes.length} épisode${episodes.length > 1 ? "s" : ""} ${scope}` : "News seule, sans dossier pour l'instant"}
@@ -166,7 +167,12 @@ export async function LoupeView({ supabase, rows, dossiers, params, base, scope 
             ))}
           </ol>
         </section>
-      )}
+    ) : null;
+
+  return (
+    <div className="flex flex-col gap-8">
+      {asked && episodes.length === 0 && <Empty>Cette affaire n&apos;a pas de news {scope}. Choisis une période plus longue ou un dossier ci-dessous.</Empty>}
+      {!inline && detail}
       <section className="flex flex-col">
         <TierTitle note="les plus lourds d'abord">Dossiers de la période</TierTitle>
         {picker.length === 0 ? (
@@ -174,11 +180,21 @@ export async function LoupeView({ supabase, rows, dossiers, params, base, scope 
         ) : (
           <ul className="m-0 flex list-none flex-col p-0">
             {picker.map((d) => (
-              <li key={d.id} className="border-b border-line last:border-b-0">
-                <Link href={viewHref(base, "loupe", { dossier: d.id })} aria-current={d.id === dossierId ? "page" : undefined} className="flex min-h-11 items-baseline justify-between gap-3 py-2 text-body hover:text-fg">
+              <li key={d.id} id={`dossier-${d.id}`} className="scroll-mt-24 border-b border-line last:border-b-0">
+                {inline && d.id === dossierId && <ScrollHere key={d.id} />}
+                <Link
+                  href={viewHref(base, "loupe", inline && d.id === dossierId ? {} : { dossier: d.id })}
+                  scroll={false}
+                  aria-current={d.id === dossierId ? "page" : undefined}
+                  aria-expanded={inline ? d.id === dossierId : undefined}
+                  className="flex min-h-11 items-baseline justify-between gap-3 py-2 text-body hover:text-fg"
+                >
                   <span className={d.id === dossierId ? "font-semibold text-accent" : ""}>{d.name}</span>
                   <span className="shrink-0 text-xs text-subtle">{d.n} news</span>
                 </Link>
+                {inline && d.id === dossierId && (
+                  <div className="pb-4">{detail}</div>
+                )}
               </li>
             ))}
           </ul>

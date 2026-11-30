@@ -194,7 +194,11 @@ et faire les étapes annexes en un seul aller-retour :
    - `links` : pour chaque news sauf la première, au plus un lien vers une news **antérieure** de la liste,
      `{ "from", "to", "relation": "reponse"|"suite"|"decision"|"contredit"|"precise" }` ;
    - `open_questions` (3 au plus, 15 mots chacune) ; `promises` : `{ "what", "due": "AAAA-MM-JJ" ou null, "state": "en_attente"|"tenue"|"echue" }` ;
-     `precedents` (2 au plus, cités par les news) : `{ "what", "date": "AAAA-MM-JJ" ou "AAAA-MM" }` ;
+     `precedents` (2 au plus) : les faits **datés** que les news rappellent et qui ont eu lieu avant leur épisode le plus
+     récent, `{ "what", "date": "AAAA-MM-JJ" ou "AAAA-MM" }`. Les étapes clés de l'affaire elle-même comptent
+     (« Jensen Huang démissionne », « Jensen Huang réintégré à la tête de Nvidia, 2026-11-23 »), pas seulement des faits
+     extérieurs ; choisir les deux qui éclairent le plus l'affaire. Dès qu'une news donne la date (ou le mois) d'un tel fait,
+     ne pas laisser la liste vide ;
      `decisions` : `{ "what", "state": "en_vigueur"|"annulee"|"proposee" }`.
    Ne rien ajouter d'absent des textes ; dans le doute, liste vide `[]`. Exemple pour un dossier de deux news :
    ```json

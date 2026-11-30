@@ -8,6 +8,7 @@ import { getTopics } from "@/lib/topics";
 import { NOT_TOPIC_FILTERABLE, TOPIC_PERIOD } from "@/lib/topicviews";
 import { CountOpen } from "./CountOpen";
 import { ViewTime } from "./ViewTime";
+import { BackToViews, RememberIndex } from "./BackToViews";
 import { ViewRating } from "./ViewRating";
 import { RATING_LABEL, type RatingEntry, type ViewRating as Rating } from "@/lib/viewratings";
 import { CardPeek } from "./CardPeek";
@@ -374,23 +375,26 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   if (!view || !Component) return <Index suivi={one(p.suivi)} tri={one(p.tri)} avis={one(p.avis)} usage={one(p.usage)} />;
 
   const supabase = db();
-  const ratings = await supabase
-    .from("view_ratings")
-    .select("rating, note, created_at")
-    .eq("view", view.slug)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(20);
+  const topicFilterable = !NOT_TOPIC_FILTERABLE.has(view.slug);
+  // Lectures indépendantes en parallèle : chaque aller-retour vers la base compte dans le temps d'ouverture
+  const [ratings, { data: categories }, topics] = await Promise.all([
+    supabase
+      .from("view_ratings")
+      .select("rating, note, created_at")
+      .eq("view", view.slug)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(20),
+    supabase.from("categories").select("slug, name").eq("active", true).order("position"),
+    topicFilterable ? getTopics() : Promise.resolve([] as Awaited<ReturnType<typeof getTopics>>),
+  ]);
   const history: RatingEntry[] = ((ratings.data ?? []) as { rating: Rating; note: string | null; created_at: string }[]).map((r) => ({ rating: r.rating, note: r.note, at: r.created_at }));
   const asked = one(p.periode);
   const period: ViewPeriod = asked && Object.hasOwn(VIEW_PERIODS, asked) ? (asked as ViewPeriod) : DEFAULT_PERIOD;
   const [periodLabel, hours] = VIEW_PERIODS[period];
-  const { data: categories } = await supabase.from("categories").select("slug, name").eq("active", true).order("position");
   const cats = (categories ?? []) as { slug: string; name: string }[];
   const theme = cats.find((c) => c.slug === one(p.theme)) ?? null;
-  // Filtre « Sujet suivi » : seulement pour les vues qui lisent les news de la période
-  const topicFilterable = !NOT_TOPIC_FILTERABLE.has(view.slug);
-  const topics = topicFilterable ? await getTopics() : [];
+  // Filtre « Sujet suivi » : seulement pour les vues qui lisent les news de la période (sujets lus plus haut)
   const askedTopic = one(p.suivi);
   const followed = topics.find((t) => t.slug === askedTopic) ?? null;
   const lostTopic = topicFilterable && !!askedTopic && !followed;
@@ -428,9 +432,7 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
     <div className="mx-auto flex max-w-5xl flex-col gap-8">
       <header className="flex flex-col gap-3">
         <p className="m-0 text-sm">
-          <Link href={followed ? `/vues?suivi=${encodeURIComponent(followed.slug)}` : "/vues"} className="text-muted hover:text-fg">
-            Toutes les vues
-          </Link>
+          <BackToViews fallback={followed ? `/vues?suivi=${encodeURIComponent(followed.slug)}` : "/vues"} slug={view.slug} />
         </p>
         <h1 className="m-0 font-serif text-4xl/10 font-bold">{view.name}</h1>
         <p className="m-0 text-base text-muted">{view.question}</p>
@@ -598,7 +600,7 @@ async function Index({ suivi, tri, avis, usage }: { suivi?: string; tri?: string
     const u = usageOf(v.slug);
     const c = current.get(v.slug);
     return (
-      <li key={v.slug}>
+      <li key={v.slug} id={`vue-${v.slug}`} className="scroll-mt-24">
         <Link href={open(v.slug)} className="flex h-full flex-col gap-1.5 rounded-xl border border-line bg-card p-4 transition-colors hover:border-accent/50 motion-reduce:transition-none">
           <span className="flex items-start justify-between gap-2">
             <span className="font-serif text-lg/6 font-semibold text-fg">{v.name}</span>
@@ -640,6 +642,7 @@ async function Index({ suivi, tri, avis, usage }: { suivi?: string; tri?: string
             Sujet suivi introuvable (renommé ou retiré) : les vues s&apos;ouvrent sur tous les sujets.
           </p>
         )}
+        <RememberIndex />
         {followed && (
           <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-accent/40 bg-accent-soft px-4 py-3 text-sm text-accent-fg">
             <IconFollow size={16} />

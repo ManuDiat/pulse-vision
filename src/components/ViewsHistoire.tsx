@@ -140,12 +140,12 @@ export async function AmpleurRecurrenteView({ supabase, cats, base }: ViewProps)
       else l.cells.set(k, [r]);
     }
   }
-  const sorted = lines
-    .map((l) => ({ ...l, every: full.length > 0 && full.every((m) => l.cells.has(m)), total: [...l.cells.values()].reduce((s, x) => s + x.length, 0) }))
-    .sort((a, b) => Number(b.every) - Number(a.every) || b.cells.size - a.cells.size || b.total - a.total);
   // Mois entièrement collectés : ni le mois en cours, ni un mois commencé avant la collecte ou coupé par la limite des 90 jours
   const monthStartMs = (k: string) => Date.parse(`${k}-01T00:00:00+04:00`);
   const full = months.filter((m) => m !== monthKey(Date.now()) && monthStartMs(m) >= since);
+  const sorted = lines
+    .map((l) => ({ ...l, every: full.length > 0 && full.every((m) => l.cells.has(m)), total: [...l.cells.values()].reduce((s, x) => s + x.length, 0) }))
+    .sort((a, b) => Number(b.every) - Number(a.every) || b.cells.size - a.cells.size || b.total - a.total);
   const fullMonths = full.length;
   return (
     <div className="flex flex-col gap-5">

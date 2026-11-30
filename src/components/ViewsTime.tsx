@@ -329,18 +329,23 @@ export function NuitView({ rows, base }: ViewProps) {
   const start = now >= elevenToday ? elevenToday : elevenToday - 24 * H;
   const end = Math.min(start + 8 * H, now);
   const ongoing = end === now;
-  const night = rows.filter((r) => t(r) >= start && t(r) < end).sort((a, b) => b.weight - a.weight || b.forMe - a.forMe);
+  const night = rows.filter((r) => t(r) >= start && t(r) < end);
+  // Les 30 plus importantes, racontées dans l'ordre de la nuit (de 23 h à 7 h)
+  const shown = [...night]
+    .sort((a, b) => b.weight - a.weight || b.forMe - a.forMe)
+    .slice(0, 30)
+    .sort((a, b) => t(a) - t(b));
   const label = `${new Date(start).toLocaleString("fr-FR", { timeZone: TZ, weekday: "long", hour: "2-digit", minute: "2-digit" })} → ${new Date(end).toLocaleString("fr-FR", { timeZone: TZ, weekday: "long", hour: "2-digit", minute: "2-digit" })}`;
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
-        {ongoing ? "Ta nuit en cours" : "Ta dernière nuit"}, {label} (heure de Dubaï) : {night.length} news, la plus importante en tête.
+        {ongoing ? "Ta nuit en cours" : "Ta dernière nuit"}, {label} (heure de Dubaï) : {night.length} news{night.length > shown.length ? ` (les ${shown.length} plus importantes)` : ""}, dans l&apos;ordre des heures. Les majeures et notables sont marquées.
       </p>
       {night.length === 0 ? (
         <Empty>Rien de publié cette nuit-là.</Empty>
       ) : (
         <ol className="m-0 flex list-none flex-col p-0">
-          {night.slice(0, 30).map((r) => (
+          {shown.map((r) => (
             <li key={r.id} className="border-b border-line last:border-b-0">
               <Link href={viewHref(base, "loupe", { news: r.id })} className="grid min-h-11 grid-cols-[52px_1fr] items-baseline gap-3 py-2.5 text-body hover:text-fg">
                 <span className="text-xs tabular-nums text-subtle">{new Date(r.first_at).toLocaleTimeString("fr-FR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" })}</span>
