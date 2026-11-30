@@ -184,7 +184,10 @@ export default async function Accueil() {
   const fresh = usable.filter((c) => Date.parse(c.first_at) >= sinceMs);
   const pending = fresh.filter((c) => !c.scored_at).length;
   const lateIds = new Set(lateRes.data.map((c) => c.id));
-  const late = lateRes.data.filter((c) => c.kind !== "depot");
+  // La fenêtre lue couvre aussi les 24 h de la carte : une news « arrivée avant ta visite, triée après » peut déjà y être.
+  // Sans ce filtre, elle était classée deux fois et s'affichait en double dans « À lire d'abord ».
+  const windowIds = new Set(usable.map((c) => c.id));
+  const late = lateRes.data.filter((c) => c.kind !== "depot" && !windowIds.has(c.id));
   const moved = movedRes.data.filter((c) => c.kind !== "depot" && !lateIds.has(c.id));
   const [rankedWindow, rankedMoved] = await Promise.all([
     rankRows(supabase, [...usable.filter((c) => c.scored_at), ...late], hours),
