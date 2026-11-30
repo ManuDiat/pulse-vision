@@ -377,7 +377,7 @@ export function PupitreView({ rows, dossiers, scope, params, base }: ViewProps) 
   };
   const drawers = [
     { key: "majeures", label: "Majeures", note: "les faits qui changent quelque chose", list: rows.filter((r) => r.m === "majeure") },
-    { key: "pour-toi", label: "Pour toi", note: "dans tes goûts ou tes « Intéressant »", list: rows.filter((r) => (r.relevance ?? 0) >= 58 || r.verdict === 1) },
+    { key: "pour-toi", label: "Pour toi", note: "dans tes goûts ou tes « Plus comme ça »", list: rows.filter((r) => (r.relevance ?? 0) >= 58 || r.verdict === 1) },
     { key: "dossiers", label: "Dossiers actifs", note: "une news par affaire, la plus importante", list: firstOfDossier([...rows].sort(byImportance).filter((r) => r.dossier_id != null)) },
     { key: "notables", label: "Notables", note: "à connaître sans urgence", list: rows.filter((r) => r.m === "notable") },
     { key: "suivis", label: "Sujets suivis", note: "news qui touchent tes sujets", list: rows.filter((r) => r.followed) },

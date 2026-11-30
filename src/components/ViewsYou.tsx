@@ -94,8 +94,8 @@ export async function AccordView({ supabase, cats, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-8">
       <p className="m-0 text-sm text-muted">
-        Tes avis des 30 derniers jours sur des news notées, quelle que soit la période choisie : {yes.length} « Intéressant » et {no.length} « Pas pour moi », dont {taste.length} « Pas mon goût »
-        {noReason ? ` et ${noReason} sans motif` : ""}. Seuls « Intéressant » et « Pas mon goût » parlent de tes goûts ; les autres sont mis à part.
+        Tes avis des 30 derniers jours sur des news notées, quelle que soit la période choisie : {yes.length} « Plus comme ça » et {no.length} « Moins comme ça », dont {taste.length} « Pas mon goût »
+        {noReason ? ` et ${noReason} sans motif` : ""}. Seuls « Plus comme ça » et « Pas mon goût » parlent de tes goûts ; les autres sont mis à part.
         {judged > 0
           ? ` Accord rétrospectif : la pertinence actuelle (recalculée depuis tes avis) va dans ton sens pour ${Math.round((good / judged) * 100)} % de ces ${judged} avis (seuil « pour toi » : 58).`
           : " Aucun avis comparable pour l'instant."}
@@ -109,7 +109,7 @@ export async function AccordView({ supabase, cats, base }: ViewProps) {
                 Pertinence
               </th>
               <th scope="col" className="p-2 sm:p-3 text-right font-medium">
-                Intéressant
+                Plus comme ça
               </th>
               <th scope="col" className="p-2 sm:p-3 text-right font-medium">
                 Pas mon goût
@@ -179,7 +179,7 @@ export async function AccordView({ supabase, cats, base }: ViewProps) {
               ))}
             </ul>
           ) : (
-            <p className="m-0 py-3 text-sm text-muted">{yes.length ? "Aucune : tout ce que tu as aimé est noté 58 ou plus." : "Aucun « Intéressant » pour comparer."}</p>
+            <p className="m-0 py-3 text-sm text-muted">{yes.length ? "Aucune : tout ce que tu as aimé est noté 58 ou plus." : "Aucun « Plus comme ça » pour comparer."}</p>
           )}
         </section>
       </div>
@@ -195,7 +195,7 @@ export function SuspensView({ rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        {plural(list.length, "news")} {scope} majeures, notables ou pertinentes pour toi n&apos;ont pas encore d&apos;avis. Les plus pertinentes d&apos;abord. « Intéressant » et « Pas mon goût » affinent le tri « Pour moi » ; les autres motifs servent à nettoyer.
+        {plural(list.length, "news")} {scope} majeures, notables ou pertinentes pour toi n&apos;ont pas encore d&apos;avis. Les plus pertinentes d&apos;abord. « Plus comme ça » et « Pas mon goût » affinent le tri « Pour moi » ; les autres motifs servent à nettoyer.
       </p>
       <ul className="m-0 flex list-none flex-col p-0">
         {list.slice(0, 25).map((r) => (
@@ -239,7 +239,7 @@ export function ExempleView({ rows, scope, params, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        {liked.length ? `Choisis une news que tu as trouvée intéressante ${scope}` : `Tu n'as pas encore d'avis « Intéressant » ${scope} : les exemples sont les news les plus pertinentes pour toi`}. On cherche celles qui partagent ses mots peu courants ou ses acteurs ; le même dossier et le même thème ajoutent un peu, mais ne suffisent pas seuls.
+        {liked.length ? `Choisis une news que tu as trouvée intéressante ${scope}` : `Tu n'as pas encore d'avis « Plus comme ça » ${scope} : les exemples sont les news les plus pertinentes pour toi`}. On cherche celles qui partagent ses mots peu courants ou ses acteurs ; le même dossier et le même thème ajoutent un peu, mais ne suffisent pas seuls.
       </p>
       <nav aria-label="News d'exemple" className="flex flex-col gap-1">
         {seeds.map((r) => (
@@ -278,7 +278,7 @@ export function GoutsView({ rows, cats, scope }: ViewProps) {
   if (!themes.length) return <Empty>Aucune news notée {scope}.</Empty>;
   return (
     <div className="flex flex-col gap-6">
-      <p className="m-0 text-sm text-muted">Ce que la notation a appris de tes goûts, thème par thème {scope} : la pertinence moyenne qu&apos;elle donne, la part de news au-dessus du seuil « pour toi » (58) et tes « Intéressant ».</p>
+      <p className="m-0 text-sm text-muted">Ce que la notation a appris de tes goûts, thème par thème {scope} : la pertinence moyenne qu&apos;elle donne, la part de news au-dessus du seuil « pour toi » (58) et tes « Plus comme ça ».</p>
       <ul className="m-0 flex list-none flex-col gap-4 p-0">
         {themes.map((c) => (
           <li key={c.slug} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1.5">
@@ -297,7 +297,7 @@ export function GoutsView({ rows, cats, scope }: ViewProps) {
           </li>
         ))}
       </ul>
-      <p className="m-0 text-xs text-subtle">Le trait vertical marque le seuil « pour toi » (58). La moyenne porte sur les news notées ; « pour toi » compte aussi tes « Intéressant ». Les news « Pas pour moi » ne sont pas là.</p>
+      <p className="m-0 text-xs text-subtle">Le trait vertical marque le seuil « pour toi » (58). La moyenne porte sur les news notées ; « pour toi » compte aussi tes « Plus comme ça ». Les news « Moins comme ça » ne sont pas là.</p>
     </div>
   );
 }
@@ -344,7 +344,7 @@ export function CroiseesView({ rows, scope, base }: ViewProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">
-        {plural(world.length, "majeure")} et {plural(me.length, "news")} pour toi (pertinence 58 ou plus, ou « Intéressant ») {scope} ; {both.length} sont les deux à la fois.
+        {plural(world.length, "majeure")} et {plural(me.length, "news")} pour toi (pertinence 58 ou plus, ou « Plus comme ça ») {scope} ; {both.length} sont les deux à la fois.
       </p>
       <div className="grid gap-8 md:grid-cols-3">
         <section className="flex flex-col">
@@ -357,7 +357,7 @@ export function CroiseesView({ rows, scope, base }: ViewProps) {
         </section>
         <section className="flex flex-col">
           <TierTitle note={`${Math.min(12, meOnly.length)} sur ${meOnly.length}`}>Pour toi, pas majeures</TierTitle>
-          {meOnly.length ? <Ranked list={meOnly.slice(0, 12)} base={base} note={(r) => (r.relevance != null ? `pert. ${r.relevance}` : "intéressant")} /> : <p className="m-0 py-3 text-sm text-muted">Aucune.</p>}
+          {meOnly.length ? <Ranked list={meOnly.slice(0, 12)} base={base} note={(r) => (r.relevance != null ? `pert. ${r.relevance}` : "plus comme ça")} /> : <p className="m-0 py-3 text-sm text-muted">Aucune.</p>}
         </section>
       </div>
     </div>
@@ -486,7 +486,7 @@ export function CurseurView({ rows, scope, params, base }: ViewProps) {
         ))}
       </nav>
       <p className="m-0 text-sm text-muted">
-        {mix === 100 ? "Seul compte le poids pour le monde (reprise, ampleur)" : mix === 0 ? "Seule compte la pertinence pour toi" : `${mix} % poids pour le monde, ${100 - mix} % pertinence pour toi`} {scope}. Le poids est rapporté à la news la plus lourde de la période ; une news pas encore notée reçoit une pertinence imputée de 50, et un « Intéressant » ne compte pas ici.{mix < 100 && !known ? " Aucune news n'est notée : le tri retombe sur le poids habituel." : ""}
+        {mix === 100 ? "Seul compte le poids pour le monde (reprise, ampleur)" : mix === 0 ? "Seule compte la pertinence pour toi" : `${mix} % poids pour le monde, ${100 - mix} % pertinence pour toi`} {scope}. Le poids est rapporté à la news la plus lourde de la période ; une news pas encore notée reçoit une pertinence imputée de 50, et un « Plus comme ça » ne compte pas ici.{mix < 100 && !known ? " Aucune news n'est notée : le tri retombe sur le poids habituel." : ""}
       </p>
       <Ranked list={list} base={base} note={(r) => `poids ${Math.round((r.heft / maxHeft) * 100)} · pert. ${r.relevance ?? "?"}`} />
     </div>

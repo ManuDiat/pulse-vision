@@ -257,7 +257,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
 
         {tiers && tiers.pourToi.length > 0 && (
           <section id="pour-toi" aria-label="Pour toi" className="flex scroll-mt-24 flex-col">
-            <TierTitle note="dans tes goûts, tes « Intéressant » ou tes suivis">Pour toi</TierTitle>
+            <TierTitle note="dans tes goûts, tes « Plus comme ça » ou tes suivis">Pour toi</TierTitle>
             {tiers.pourToi.map((c) => (
               <TierCard key={c.id} c={c} ctx={ctx} m={tiers.mag.get(c.id) ?? "mineure"} suites={tiers.suites.get(c.id)} />
             ))}
