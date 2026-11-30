@@ -1,5 +1,5 @@
 // Étapes annexes de la notation en un seul aller-retour (voir docs/tache-notation.md, « Étapes annexes »).
-// Regroupe les étapes 5 à 10 (xlink, regroup, magnitude, dossiers, analysis, refit, long) : un seul fichier
+// Regroupe les étapes 5 à 10 (xlink, regroup, magnitude, dossiers, analysis, questions, refit, long) : un seul fichier
 // à lire, un seul fichier de résultats à écrire. Chaque étape garde ses règles et sa logique (prepare et apply
 // de son propre script) ; les scripts individuels restent utilisables tels quels.
 // N'utilise PAS la clé secrète : clé publique + jeton de notation (SCORER_TOKEN).
@@ -18,6 +18,7 @@ import * as analysis from "./analysis";
 import * as dossiers from "./dossiers";
 import * as long from "./long";
 import * as magnitude from "./magnitude";
+import * as questions from "./questions";
 import * as refit from "./refit";
 import * as regroup from "./regroup";
 import * as xlink from "./xlink";
@@ -37,6 +38,7 @@ const STEPS: Step[] = [
   { key: "magnitude", log: "magnitude", prepare: (out, token) => magnitude.prepare(out, 300, token), apply: magnitude.apply },
   { key: "dossiers", log: "dossiers", prepare: dossiers.prepare, apply: dossiers.apply },
   { key: "analysis", log: "analyse", prepare: analysis.prepare, apply: analysis.apply },
+  { key: "questions", log: "questions", prepare: questions.prepare, apply: questions.apply },
   { key: "refit", log: "refit", prepare: (out, token) => refit.prepare(out, 200, token), apply: refit.apply },
   { key: "long", log: "long", prepare: long.prepare, apply: long.apply },
 ];
@@ -48,7 +50,7 @@ const STEPS: Step[] = [
  *   alors que fusionnée après, elle passe son dossier à la news gardée. Les envois vers une news fusionnée
  *   ou supprimée entre-temps sont refusés et signalés par la base, jamais écrits sur une autre news.
  */
-const APPLY_ORDER = ["xlink", "analysis", "magnitude", "dossiers", "refit", "long", "regroup"];
+const APPLY_ORDER = ["xlink", "analysis", "questions", "magnitude", "dossiers", "refit", "long", "regroup"];
 /** Étape facultative : peut manquer dans les résultats sans avertissement */
 const OPTIONAL = new Set(["long"]);
 

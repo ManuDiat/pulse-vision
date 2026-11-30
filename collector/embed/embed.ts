@@ -26,6 +26,13 @@ const MAX_PER_RUN = Number(process.env.EMBED_MAX ?? 3000);
  * sont traitées comme le même événement. Mesuré le 29/11 sur les 3 000 premières empreintes : au-dessus de 0,94, presque toujours le même événement ; entre 0,90 et 0,94, souvent un sujet voisin seulement.
  */
 export const LINK_MIN = Number(process.env.EMBED_LINK_MIN ?? 0.94);
+/**
+ * Questions permanentes (idée 14, migration 0051) : présélection des news proches d'une question. Essai du 29/11
+ * sur 6 questions : au-dessus de 0,80 on garde les vraies réponses mais aussi beaucoup de news « IA » génériques,
+ * d'où une présélection bornée (QUESTION_DAILY par question sur 24 h, les plus proches d'abord) que l'IA trie.
+ */
+const QUESTION_MIN = 0.8;
+const QUESTION_DAILY = 20;
 
 // Dossier du modèle téléchargé, mis en cache par GitHub Actions entre deux passages
 if (process.env.EMBED_CACHE) env.cacheDir = process.env.EMBED_CACHE;
@@ -141,10 +148,21 @@ async function run() {
     if (!n) break;
     links += n;
   }
+  // Idée 14 : empreinte des questions nouvelles ou corrigées, puis présélection des news proches
+  const qTodo = must(await db().rpc("questions_to_embed", { p_model: MODEL }), "questions à calculer") as { id: number; txt: string; src_hash: string }[];
+  if (qTodo.length) {
+    const vecs = await embed(qTodo.map((q) => q.txt));
+    const items = qTodo.map((q, k) => ({ id: q.id, embedding: toVector(vecs[k]), src_hash: q.src_hash }));
+    must(await db().rpc("question_embedding_save", { p_model: MODEL, p_items: items }), "enregistrement des questions");
+  }
+  const candidates = must(
+    await db().rpc("question_candidates_refresh", { p_model: MODEL, p_min: QUESTION_MIN, p_daily: QUESTION_DAILY }),
+    "présélection des questions",
+  ) as number;
   const unlinked = must(await db().rpc("semantic_links_purge"), "purge des liens de sens") as number;
   const tracked = must(await db().rpc("source_track_refresh"), "bilan des émetteurs") as number;
   console.log(
-    `${done} empreinte(s) calculée(s), ${saved} enregistrée(s), ${purged} purgée(s) ; ${links} news reliée(s), ${unlinked} lien(s) orphelin(s) retiré(s) ; bilan de ${tracked} émetteur(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`,
+    `${done} empreinte(s) calculée(s), ${saved} enregistrée(s), ${purged} purgée(s) ; ${links} news reliée(s), ${unlinked} lien(s) orphelin(s) retiré(s) ; bilan de ${tracked} émetteur(s) ; ${qTodo.length} question(s) calculée(s), ${candidates} news présélectionnée(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`,
   );
 }
 

@@ -17,6 +17,7 @@ import { parseExtra } from "@/components/ViewsStatut";
 import { viewHref } from "@/lib/viewdata";
 import { WEAK, loadSignals } from "@/lib/signals";
 import { SignalList } from "@/components/Signals";
+import { STATUS_LABEL, loadQuestions } from "@/lib/questions";
 
 export const dynamic = "force-dynamic";
 
@@ -124,7 +125,7 @@ export default async function Accueil() {
     q.gt("source_count", 0).eq("x_only", false).or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
 
   type Row = LightRow & { kind: string | null; scored_at: string | null };
-  const [windowRes, movedRes, lateRes, catsRes, status, topicList, failingRes, extraRes, signalRes] = await Promise.all([
+  const [windowRes, movedRes, lateRes, catsRes, status, topicList, failingRes, extraRes, signalRes, questionRes] = await Promise.all([
     // Nouvelles depuis ta visite (et sur 24 h pour la carte)
     fetchPaged<Row>((from, to) =>
       visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
@@ -175,10 +176,15 @@ export default async function Accueil() {
       .limit(2000),
     // Signaux précoces (idée 18) : 24 h, sans appel IA ; une lecture ratée masque seulement le bloc
     loadSignals(supabase, 24, { limit: SIGNALS_SHOWN, minRate: WEAK }),
+    // Questions suivies (idée 14) : sans historique, une lecture ratée masque seulement le bloc
+    loadQuestions(supabase, { withHits: false }),
   ]);
   const error = windowRes.error ?? movedRes.error ?? lateRes.error ?? extraRes.error;
   // Les émetteurs rarement repris restent dans la vue, pas à l'accueil
   const signals = signalRes.signals;
+  // Questions qui ont avancé depuis ta visite ; sinon le bloc rappelle seulement combien sont suivies
+  const questions = questionRes.questions;
+  const advanced = questions.filter((q) => q.progressAt !== null && q.progressAt > sinceMs);
   const cats = (catsRes.data ?? []) as { slug: string; name: string }[];
   const catName = new Map(cats.map((c) => [c.slug, c.name]));
   const tMap = topicMap(topicList);
@@ -447,6 +453,30 @@ export default async function Accueil() {
                 </li>
               ))}
             </ul>
+          </section>
+        )}
+
+        {questions.length > 0 && (
+          <section aria-labelledby="h-questions" className={railBox}>
+            <h2 id="h-questions" className={railTitle}>Tes questions</h2>
+            {advanced.length ? (
+              <ul className="m-0 flex list-none flex-col gap-3 p-0 text-sm">
+                {advanced.slice(0, 3).map((q) => (
+                  <li key={q.id} className="flex flex-col gap-0.5">
+                    <Link href="/questions" className="font-semibold text-body hover:text-fg">
+                      {q.text}
+                    </Link>
+                    <span className="text-xs text-accent">{STATUS_LABEL[q.status]}</span>
+                    {q.summary && <span className="text-muted">{firstSentence(q.summary, 160)}</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="m-0 text-sm text-muted">Rien de neuf {periodLabel} sur tes {plural(questions.length, "question")}.</p>
+            )}
+            <Link href="/questions" className={`text-sm ${link}`}>
+              {advanced.length > 3 ? `Voir les ${advanced.length} questions qui ont avancé` : "Voir mes questions"}
+            </Link>
           </section>
         )}
 

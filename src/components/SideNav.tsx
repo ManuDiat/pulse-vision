@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ReadLangSwitch } from "./ReadLang";
-import { CategoryIcon, IconAdd, IconArchive, IconFollow, IconBrand, IconInteresting, IconMilestone, IconBriefing, IconFeed, IconSettings, IconViews, IconHome } from "./Icons";
+import { CategoryIcon, IconAdd, IconArchive, IconFollow, IconBrand, IconInteresting, IconMilestone, IconBriefing, IconFeed, IconSettings, IconViews, IconHome, IconQuestion } from "./Icons";
 
 type Category = { slug: string; name: string };
 type Topic = { slug: string; name: string };
@@ -11,6 +11,7 @@ const MAIN = [
   { href: "/accueil", label: "Accueil", Icon: IconHome },
   { href: "/", label: "Briefing", Icon: IconBriefing },
   { href: "/fil", label: "Fil", Icon: IconFeed },
+  { href: "/questions", label: "Mes questions", Icon: IconQuestion },
   { href: "/vues", label: "Vues", Icon: IconViews },
   { href: "/archives", label: "Archives", Icon: IconArchive },
   { href: "/archives?avis=interessant", label: "Mes intéressants", Icon: IconInteresting },
