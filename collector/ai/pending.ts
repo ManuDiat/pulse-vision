@@ -1,9 +1,9 @@
 // Réserve un lot de news à noter pour la tâche planifiée Claude et l'écrit dans un fichier.
 // N'utilise PAS la clé secrète : clé publique + jeton de notation (SCORER_TOKEN).
 // Usage : npm run pending -- [fichier_sortie] [limite]
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
-import { logStep } from "../lib/steplog";
+import { logStep, STEP_LOG } from "../lib/steplog";
 import { makeIdf, nearest, textWords, titleWords, type Doc } from "./similar";
 import { looksCut } from "../lib/cut";
 
@@ -45,6 +45,15 @@ function recentDoc(r: Recent): Doc {
   return { id: r[0], titles: [titleWords(r[1]), titleWords(r[2])], text: textWords(r[1], r[2], r[5]) };
 }
 
+/** Ce passage a-t-il déjà réservé un lot de notation ? (journal des étapes, même session) */
+function hasNotationLot(): boolean {
+  const session = process.env.CLAUDE_CODE_SESSION_ID;
+  if (!session || !existsSync(STEP_LOG)) return false;
+  return readFileSync(STEP_LOG, "utf8")
+    .split("\n")
+    .some((l) => l.includes('"step":"notation"') && l.includes('"dir":"in"') && l.includes(`"session":${JSON.stringify(session)}`));
+}
+
 async function main() {
   const token = process.env.SCORER_TOKEN;
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
@@ -52,6 +61,16 @@ async function main() {
     await publicDb().rpc("scoring_pending", { p_token: token, p_limit: limit }),
     "réservation du lot",
   ) as { batch_id: string; backlog: number; items: Item[] };
+
+  // Garde-fou (30/11) : un passage relancé en retard peut tourner en même temps que le suivant. Au premier lot
+  // d'un passage, rien à réserver alors que des news attendent = un autre passage tient déjà le lot : on s'arrête.
+  if (!data.items.length && data.backlog > 0 && !hasNotationLot()) {
+    console.log(
+      `AUTRE PASSAGE EN COURS : les ${data.backlog} news en attente sont déjà réservées par un autre passage. ` +
+        "Arrête ce passage maintenant : ne fais aucune autre étape, lance seulement npm run usage -- record.",
+    );
+    process.exit(3);
+  }
 
   // Sources en langues étrangères : traduction anglaise demandée, texte lu raccourci
   if (data.items.length) {
