@@ -75,7 +75,7 @@ function measure(label: string) {
   const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
   if (!sessionId) throw new Error("CLAUDE_CODE_SESSION_ID absent : ce script doit tourner dans une session Claude Code.");
   // Le même échange peut apparaître sur plusieurs lignes (une par bloc) : une seule fois par id de message
-  const byId = new Map<string, { model: string; usage: Usage }>();
+  const byId = new Map<string, { model: string; usage: Usage; main: boolean }>();
   let first = "";
   const { files, incomplete } = transcripts(sessionId);
   for (const file of files) {
@@ -87,26 +87,30 @@ function measure(label: string) {
       } catch {
         continue;
       }
-      if (e.timestamp && (!first || e.timestamp < first)) first = e.timestamp;
       const m = e.message;
       if (e.type === "assistant" && m?.id && m.usage) {
+        // Début = première réponse de l'IA : une session peut être créée à l'heure prévue et ne démarrer
+        // que bien plus tard (30/11 : créée à 20:59, partie à 21:54) ; la première ligne fausserait la durée
+        if (e.timestamp && (!first || e.timestamp < first)) first = e.timestamp;
         const prev = byId.get(m.id);
-        byId.set(m.id, { model: m.model || prev?.model || "", usage: prev ? mergeUsage(prev.usage, m.usage) : m.usage });
+        byId.set(m.id, { model: m.model || prev?.model || "", usage: prev ? mergeUsage(prev.usage, m.usage) : m.usage, main: !file.includes(`${sessionId}/`) });
       }
     }
   }
   const t = { input: 0, output: 0, read: 0, write5: 0, write1h: 0 };
   const models = new Map<string, number>();
+  const subModels = new Map<string, number>();
   let cost = 0;
   const unknown = new Set<string>();
-  for (const { model, usage: u } of byId.values()) {
+  for (const { model, usage: u, main: isMain } of byId.values()) {
     const w1h = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
     // Compteur explicite en priorité ; la soustraction seulement si le détail par durée manque
     const w5 = u.cache_creation?.ephemeral_5m_input_tokens || Math.max(0, (u.cache_creation_input_tokens ?? 0) - w1h);
     const row = { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, read: u.cache_read_input_tokens ?? 0, write5: w5, write1h: w1h };
     for (const k of Object.keys(t) as (keyof typeof t)[]) t[k] += row[k];
     const name = model.replace(/\[.*\]$/, "");
-    models.set(name, (models.get(name) ?? 0) + 1);
+    // Modèle du passage = celui de la session principale, pas des sous-agents (plus nombreux mais moins chers)
+    (isMain ? models : subModels).set(name, ((isMain ? models : subModels).get(name) ?? 0) + 1);
     const p = PRICES[name];
     if (!p) {
       unknown.add(name || "?");
@@ -138,7 +142,7 @@ function measure(label: string) {
     }
   }
   if (byId.size === 0) throw new Error(`Aucun journal de session exploitable${incomplete ? " (lecture incomplète)" : ""} : relevé non enregistré.`);
-  const main = [...models.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const main = [...(models.size ? models : subModels).entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   return {
     session: (process.env.CLAUDE_CODE_REMOTE_SDK_URL?.match(/cse_[A-Za-z0-9]+/)?.[0] ?? sessionId).slice(0, 80),
     label,
