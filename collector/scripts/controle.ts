@@ -34,7 +34,7 @@ import {
   type Side,
 } from "../lib/controle";
 import { matchPosts, type NewsRow, type XRow } from "../ai/xlink-match";
-import { loadCandidates } from "../ai/events";
+import { pairSummary } from "../ai/events";
 import { collapseToEvents, topOverlap } from "../lib/events";
 
 const DAY = 86_400_000;
@@ -468,16 +468,19 @@ async function compare(instant: string | undefined, days: number): Promise<Ratio
     den: eventOf.size,
     details: { ...global, evenements: size.size, evenements_a_plusieurs_news: multi.length },
   });
-  const pairs = await loadCandidates(new Date(Date.now() - days * DAY).toISOString());
+  const summary = await pairSummary(days, 0);
   const { count: ambCount, error: ambError } = await c.from("event_candidates").select("a", { count: "exact", head: true }).is("decided", null);
   if (ambError) throw new Error(`paires ambiguës : ${ambError.message}`);
   out.push({
     metric: "evt_paires_ambigues",
     side: "test",
-    num: pairs.filter((p) => p.decision === "ambigu").length,
-    den: pairs.length,
-    details: { ...global, jours: days, fusion: pairs.filter((p) => p.decision === "fusion").length, contradiction: pairs.filter((p) => p.decision === "contradiction").length, en_attente_en_base: ambCount ?? null },
+    num: summary.decisions.ambigu ?? 0,
+    den: summary.paires,
+    details: { ...global, jours: days, decisions: summary.decisions, motifs: summary.motifs, en_attente_en_base: ambCount ?? null },
   });
+  const { count: frozen, error: frozenError } = await c.from("events").select("id", { count: "exact", head: true }).not("frozen_at", "is", null);
+  if (frozenError) throw new Error(`événements gelés : ${frozenError.message}`);
+  out.push({ metric: "evt_evenements_geles", side: "test", num: frozen ?? 0, den: multi.length, details: global });
   out.push({ metric: "evt_profils_en_conflit", side: "test", num: multi.filter(([e]) => events.get(e)?.conflict).length, den: multi.length, details: global });
   return out;
 }

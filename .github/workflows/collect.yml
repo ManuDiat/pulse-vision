@@ -152,12 +152,3 @@ jobs:
           EMBED_CACHE: /home/runner/.cache/pulse-embed
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      # Notation par événement, étape 1 (migration 0060) : rattachement prudent des news à des événements et rang
-      # miroir, sans IA et sans effet sur le site. Après les empreintes (même si elles ont échoué : il travaille sur
-      # celles déjà en base) ; un échec ici ne marque pas la collecte en erreur.
-      - run: npx tsx ai/events.ts
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
