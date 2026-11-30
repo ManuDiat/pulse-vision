@@ -1,0 +1,51 @@
+name: Diagnostic des comptes X
+# Lancement manuel uniquement, lecture seule : rien n'est écrit en base ni sur X.
+# Pour chaque compte X actif sans post collecté depuis N jours : X connaît-il encore ce nom, @pulsevisionX
+# le suit-il, que montre sa page (dernier post original réel, réponses, reposts), le fil Abonnements
+# l'a-t-il montré, et la cause probable. Rapport dans le journal et dans le résumé du passage.
+# Même file d'attente que la collecte : jamais en même temps qu'elle (les deux lisent X avec le même compte,
+# limité à ~50 lectures de page par quart d'heure).
+on:
+  workflow_dispatch:
+    inputs:
+      jours:
+        description: "Comptes sans post collecté depuis ce nombre de jours"
+        default: "6"
+      max:
+        description: "Nombre maximum de comptes examinés (deux lectures X chacun, ~30 s)"
+        default: "70"
+      comptes:
+        description: "Facultatif : noms précis à examiner, séparés par des espaces (sans @)"
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: collect
+  cancel-in-progress: false
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          sparse-checkout: collector
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: collector/package-lock.json
+      - run: npm ci --omit=dev --no-audit --no-fund
+      - run: npx tsx scripts/diagnostic-x.ts $COMPTES
+        env:
+          COMPTES: ${{ inputs.comptes }}
+          JOURS: ${{ inputs.jours }}
+          MAX: ${{ inputs.max }}
+          X_COMPTE_1: ${{ secrets.X_COMPTE_1 }}
+          X_COMPTE_1_NOM: pulsevisionX
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
