@@ -15,22 +15,30 @@ const MONTHS = 12;
  * News par thème et par mois sur 12 mois : compteurs de mémoire longue pour les jours archivés,
  * comptage direct pour les jours récents (theme_months, migration 0055). null si la lecture échoue.
  */
-async function themeMonths(): Promise<{ months: string[]; rows: ThemeMonthRow[] } | null> {
+async function themeMonths(): Promise<{ months: string[]; covered: number[]; rows: ThemeMonthRow[] } | null> {
   const [{ data, error }, { data: categories }] = await Promise.all([db().rpc("theme_months", { p_months: MONTHS }), getCategories()]);
   if (error || !Array.isArray(data)) return null;
   const now = new Date();
   const months = Array.from({ length: MONTHS }, (_, i) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (MONTHS - 1 - i), 1)).toISOString().slice(0, 10));
   const index = new Map(months.map((m, i) => [m, i]));
+  // Jours couverts par mois (ligne sans thème) : 0 = pas de données ce mois-là, affiché comme tel et non comme zéro
+  const covered = Array<number>(MONTHS).fill(0);
   const counts = new Map<string, number[]>();
-  for (const r of data as { month: string; category: string; news: number }[]) {
+  for (const r of data as { month: string; category: string | null; news: number; covered_days: number | null }[]) {
     const i = index.get(String(r.month).slice(0, 10));
-    if (i === undefined || !r.category) continue;
+    if (i === undefined) continue;
+    if (!r.category) {
+      covered[i] += Number(r.covered_days) || 0;
+      continue;
+    }
     const c = counts.get(r.category) ?? Array<number>(MONTHS).fill(0);
     c[i] += Number(r.news) || 0;
     counts.set(r.category, c);
   }
-  const rows = categories.filter((c) => counts.has(c.slug)).map((c) => ({ slug: c.slug, name: c.name, counts: counts.get(c.slug)! }));
-  return rows.length ? { months, rows } : null;
+  const rows = categories
+    .filter((c) => counts.has(c.slug))
+    .map((c) => ({ slug: c.slug, name: c.name, counts: counts.get(c.slug)!.map((n, i) => (covered[i] ? n : null)) }));
+  return rows.length ? { months, covered, rows } : null;
 }
 
 /** Bilans de la semaine écrits par l'IA chaque lundi, gardés pour toujours. */
@@ -129,10 +137,10 @@ export default async function Bilans({ searchParams }: { searchParams: Promise<{
                 Sur douze mois : les thèmes mois par mois
               </h2>
               <p className="m-0 text-sm text-subtle">
-                Nombre de news par thème et par mois, même échelle pour tous ; le mois en cours est en clair. Au-delà de 30 jours, les compteurs viennent de la mémoire longue.
+                Nombre de news par thème et par mois, même échelle pour tous ; le mois en cours est en clair, un mois sans données est marqué d&apos;un trait pointillé. Au-delà de 30 jours, les compteurs viennent de la mémoire longue.
               </p>
             </div>
-            <ThemeMonths months={long.months} rows={long.rows} />
+            <ThemeMonths months={long.months} covered={long.covered} rows={long.rows} />
           </section>
         )}
       </article>
