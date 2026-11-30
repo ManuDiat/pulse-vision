@@ -18,11 +18,8 @@
     "questions": "tsx ai/questions.ts",
     "annexes": "tsx ai/annexes.ts",
     "usage": "tsx ai/usage.ts",
-<<<<<<< HEAD
-    "test": "tsx --test lib/*.test.ts"
-=======
+    "test": "tsx --test lib/*.test.ts",
     "controle": "tsx scripts/controle.ts"
->>>>>>> vague1-mesure
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
