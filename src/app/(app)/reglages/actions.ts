@@ -166,3 +166,15 @@ export async function toggleActor(form: FormData) {
     : await db().from("actor_prefs").delete().eq("slug", actor.slug);
   done("sujets", error ? `Erreur : ${error.message}` : hide ? `« ${actor.name} » est masqué dans les filtres et les vues.` : `« ${actor.name} » est de retour.`);
 }
+
+/** Interrupteur de la note de goût par empreintes (migration 0056) : 'on' la fait compter dans l'ordre du Fil et du Briefing */
+export async function setTasteEmbed(form: FormData) {
+  await requireAuth();
+  const on = form.get("on") === "1";
+  const { error } = await db().from("app_config").upsert({ key: "taste_embed", value: on ? "on" : "off" }, { onConflict: "key" });
+  revalidatePath("/reglages");
+  revalidatePath("/", "layout");
+  const q = new URLSearchParams({ onglet: "apprentissage" });
+  q.set("msg", error ? `Réglage non enregistré : ${error.message}` : on ? "Note de goût activée : elle compte maintenant dans l'ordre." : "Note de goût remise à l'essai : elle ne change plus l'ordre.");
+  redirect(`/reglages?${q}`);
+}

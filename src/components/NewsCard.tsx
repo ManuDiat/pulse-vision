@@ -534,7 +534,7 @@ export function CardFooter({ c, d, details = true }: { c: Cluster; d: Info; deta
       </div>
       {c.ai_hidden && c.verdict !== 1 && (
         <p className="m-0 text-sm text-subtle">
-          Écartée par l&apos;IA : {HIDDEN_LABEL[c.ai_hidden] ?? c.ai_hidden}. Clique « Intéressant » si elle mérite sa place.
+          Écartée par l&apos;IA : {HIDDEN_LABEL[c.ai_hidden] ?? c.ai_hidden}. Clique « Plus comme ça » si elle mérite sa place.
         </p>
       )}
       {details && <SourceDetails c={c} d={d} />}

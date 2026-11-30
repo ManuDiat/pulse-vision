@@ -4,6 +4,7 @@ import { MAGNITUDE_LABEL, type Magnitude } from "@/lib/magnitude";
 import type { ReactNode } from "react";
 import { IconChevron } from "./Icons";
 import { Dismissable } from "./Dismissable";
+import { QuickVote } from "./FeedbackButtons";
 
 const TONE: Record<Magnitude, { text: string; on: number }> = {
   majeure: { text: "text-accent", on: 3 },
@@ -38,7 +39,8 @@ export function TierTitle({ children, note }: { children: React.ReactNode; note?
 
 /**
  * Une ligne d'« En bref » : heure, titre, source principale.
- * Avec children (la carte complète), un clic sur la ligne la déplie : votes, scores, sources.
+ * Avec children (la carte complète), un clic sur la ligne la déplie : scores, sources, raison d'un avis.
+ * « Plus comme ça » et « Moins comme ça » restent visibles au bout de la ligne : un clic suffit.
  */
 /** `anchor` : pose l'ancre #n-<id> (liens de la carte en ronds vers la news) */
 export function BriefRow({ c, children, anchor }: { c: Cluster; children?: ReactNode; anchor?: boolean }) {
@@ -49,7 +51,7 @@ export function BriefRow({ c, children, anchor }: { c: Cluster; children?: React
   const href = d.href;
   const label = (
     <>
-      <span className="w-14 shrink-0 text-xs tabular-nums text-subtle">{ago(c.published_at ?? c.first_seen_at)}</span>
+      <span className="w-11 shrink-0 text-xs tabular-nums text-subtle sm:w-14">{ago(c.published_at ?? c.first_seen_at)}</span>
       <span className="min-w-0 flex-1 text-[15px] text-body group-hover:text-fg group-hover/brief:text-fg"><LangText vo={d.title} fr={d.originalIsFrench ? d.title : c.title_fr} /></span>
       {d.mainSource && (
         <span className="hidden shrink-0 whitespace-nowrap text-xs text-subtle sm:inline">
@@ -59,24 +61,38 @@ export function BriefRow({ c, children, anchor }: { c: Cluster; children?: React
       )}
     </>
   );
+  // Les deux avis restent sur la ligne, hors du résumé cliquable : voter ne déplie pas la ligne
+  const votes = (
+    <div className="absolute right-0 top-[3px]">
+      <QuickVote clusterId={c.id} verdict={c.verdict} reason={c.verdict_reason} title={d.title} />
+    </div>
+  );
   if (children)
     return (
       <Dismissable clusterId={c.id} className="last:border-b-0">
-      <details id={id} data-cid={c.id} className="group/brief scroll-mt-24 border-b border-line last:border-b-0">
-        <summary className="flex cursor-pointer list-none items-baseline gap-3 py-2.5 [&::-webkit-details-marker]:hidden">
-          {label}
-          <IconChevron size={14} className="shrink-0 self-center text-subtle transition group-open/brief:rotate-180" />
-        </summary>
-        <div className="border-t border-line/60 pb-3 [&>article]:border-b-0 [&>article]:pb-3 [&>article]:pt-3">{children}</div>
-      </details>
+      <div id={id} data-cid={c.id} className="relative scroll-mt-24 border-b border-line last:border-b-0">
+        <details className="group/brief">
+          <summary className="flex cursor-pointer list-none items-baseline gap-3 py-2.5 pr-[5.25rem] [&::-webkit-details-marker]:hidden">
+            {label}
+            <IconChevron size={14} className="shrink-0 self-center text-subtle transition group-open/brief:rotate-180" />
+          </summary>
+          <div className="border-t border-line/60 pb-3 [&>article]:border-b-0 [&>article]:pb-3 [&>article]:pt-3">{children}</div>
+        </details>
+        {votes}
+      </div>
       </Dismissable>
     );
-  return href ? (
-    <a id={id} href={href} data-cid={c.id} target="_blank" rel="noopener noreferrer" className="group flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">
-      {label}
-      <span className="sr-only">(nouvel onglet)</span>
-    </a>
-  ) : (
-    <div id={id} data-cid={c.id} className="flex items-baseline gap-3 border-b border-line py-2.5 last:border-b-0">{label}</div>
+  return (
+    <div id={id} data-cid={c.id} className="relative border-b border-line last:border-b-0">
+      {href ? (
+        <a href={href} target="_blank" rel="noopener noreferrer" className="group flex items-baseline gap-3 py-2.5 pr-[5.25rem]">
+          {label}
+          <span className="sr-only">(nouvel onglet)</span>
+        </a>
+      ) : (
+        <div className="flex items-baseline gap-3 py-2.5 pr-[5.25rem]">{label}</div>
+      )}
+      {votes}
+    </div>
   );
 }

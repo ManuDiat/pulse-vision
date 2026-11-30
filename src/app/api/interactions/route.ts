@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIE, verifySession } from "@/lib/auth";
 import { db } from "@/lib/supabase";
 
-const KINDS = new Set(["impression", "open_source", "open_long_fr", "expand", "date_cle", "lang_toggle"]);
+const KINDS = new Set(["impression", "open_source", "open_long_fr", "expand", "date_cle", "lang_toggle", "dwell"]);
 const MAX_BYTES = 100_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -20,7 +20,11 @@ export async function POST(req: NextRequest) {
     sameHost = false;
   }
   if (!sameHost) return new NextResponse(null, { status: 403 });
-  if (!(req.headers.get("content-type") ?? "").startsWith("application/json")) return new NextResponse(null, { status: 415 });
+  // text/plain : envoi immédiat au clic (fetch keepalive ou beacon), type que tous les navigateurs envoient
+  // sans requête préalable quand la page part en arrière-plan. Un autre site ne peut pas s'en servir : il
+  // n'a ni le cookie de session (SameSite=Lax) ni la bonne origine.
+  const type = (req.headers.get("content-type") ?? "").toLowerCase();
+  if (!type.startsWith("application/json") && !type.startsWith("text/plain")) return new NextResponse(null, { status: 415 });
   const declared = Number(req.headers.get("content-length") ?? "0");
   if (declared > MAX_BYTES) return new NextResponse(null, { status: 413 });
   let body: unknown;

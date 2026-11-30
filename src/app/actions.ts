@@ -9,7 +9,7 @@ const toFeedback = (row: { verdict: number | null; verdict_reason: string | null
   reason: isReason(row.verdict_reason) ? row.verdict_reason : null,
 });
 
-/** Enregistre « intéressant » (1) ou « pas pour moi » (-1). Recliquer annule. Renvoie l'état enregistré. */
+/** Enregistre « Plus comme ça » / intéressant (1) ou « Moins comme ça » / pas pour moi (-1). Recliquer annule. Renvoie l'état enregistré. */
 export async function setFeedback(clusterId: number, verdict: 1 | -1): Promise<{ ok: boolean; state?: Feedback; error?: string }> {
   await requireAuth();
   if (!Number.isInteger(clusterId) || (verdict !== 1 && verdict !== -1)) return { ok: false, error: "Paramètres invalides" };
@@ -21,13 +21,13 @@ export async function setFeedback(clusterId: number, verdict: 1 | -1): Promise<{
   return { ok: true, state: toFeedback(row) };
 }
 
-/** Raison facultative d'un « Pas pour moi » ; la même raison une seconde fois l'enlève. */
+/** Raison facultative d'un « Moins comme ça » (« Pas pour moi ») ; la même raison une seconde fois l'enlève. */
 export async function setFeedbackReason(clusterId: number, reason: Reason): Promise<{ ok: boolean; state?: Feedback; error?: string }> {
   await requireAuth();
   if (!Number.isInteger(clusterId) || !isReason(reason)) return { ok: false, error: "Paramètres invalides" };
   const { data, error } = await db().rpc("set_feedback_reason", { p_id: clusterId, p_reason: reason });
   const row = (data as { verdict: number | null; verdict_reason: string | null }[] | null)?.[0];
   if (error) return { ok: false, error: error.message };
-  if (!row) return { ok: false, error: "Clique d'abord sur « Pas pour moi »" };
+  if (!row) return { ok: false, error: "Clique d'abord sur « Moins comme ça »" };
   return { ok: true, state: toFeedback(row) };
 }
