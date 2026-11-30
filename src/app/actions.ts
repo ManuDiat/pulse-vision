@@ -1,5 +1,4 @@
 "use server";
-import { revalidatePath } from "next/cache";
 import { requireAuth } from "@/lib/session";
 import { db } from "@/lib/supabase";
 import { isReason, type Reason } from "@/lib/reasons";
@@ -17,9 +16,8 @@ export async function setFeedback(clusterId: number, verdict: 1 | -1): Promise<{
   const { data, error } = await db().rpc("set_feedback", { p_id: clusterId, p_verdict: verdict });
   const row = (data as { verdict: number | null; verdict_reason: string | null }[] | null)?.[0];
   if (error || !row) return { ok: false, error: error?.message ?? "News introuvable" };
-  // Après « Pas pour moi », la carte reste affichée le temps de choisir une raison :
-  // elle disparaîtra au prochain chargement de la page.
-  if (row.verdict !== -1) revalidatePath("/", "layout");
+  // Pas de revalidatePath : FeedbackButtons garde l'état renvoyé ici, et recharger toute la page à chaque avis
+  // relançait toutes ses lectures. L'ordre et les cartes masquées suivent au prochain chargement de la page.
   return { ok: true, state: toFeedback(row) };
 }
 

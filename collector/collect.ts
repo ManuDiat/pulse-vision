@@ -420,107 +420,137 @@ function dayRow(sourceId: number, r: SourceResult, outcome: FetchOutcome, prevAt
   return row;
 }
 
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 async function main() {
   const started = new Date().toISOString();
   const startedAt = Date.now();
-  const query = supabase.from("sources").select("*").eq("active", true);
-  const sources = must(
-    await (ONLY_X
-      ? query.eq("kind", "x").order("last_fetched_at", { ascending: true, nullsFirst: true }) // les moins récemment lus d'abord
-      : query.neq("kind", "x").order("id")),
-    "lecture des sources",
-  ) as SourceWithCache[];
-  const baselines = ONLY_X && sources.length ? await loadXBaselines(sources.map((s) => s.id)) : new Map<number, number>();
-
-  // Photo du classement (top 50 du Briefing), juste après la notation de la fin d'heure : non bloquant
-  if (!ONLY_X) {
-    try {
-      // Import à la demande : le job X ne récupère pas src/lib, il ne doit pas en dépendre
-      const { snapshotRanks } = await import("./lib/ranks");
-      console.log(`Photo du classement : ${await snapshotRanks(supabase)}`);
-    } catch (e) {
-      console.warn(`Photo du classement non prise : ${e instanceof Error ? e.message : e}`);
-    }
-  }
-  const index = await loadRecentIndex();
   const touched = new Set<number>();
-  /** Compteurs du jour par flux (trous de collecte), envoyés en une fois à la fin */
-  const days: Record<string, number>[] = [];
   const report: Record<string, string> = {};
+  /** Étapes de fin en échec : message par étape ; la collecte continue et finit en « partial » */
+  const stepErrors: Record<string, string> = {};
   let failures = 0;
-
-  // Téléchargement en parallèle (cadence respectée par domaine), enregistrement ensuite
-  // source par source, pour éviter les doublons de clusters entre sources.
-  const fetches = new Map<number, Promise<FetchOutcome>>();
-  const CONCURRENCY = 8;
-  let next = 0;
-  // Comptes X : au-delà de 30 min, on ne lance plus de nouvelle lecture (job coupé à 40 min) pour que la collecte tienne en ~35 min ; les comptes non suivis restants passent en tête au tour suivant ;
-  // les comptes restants passent en tête au tour suivant
-  const skipped = new Set<number>();
-  const startOne = () => {
-    if (next >= sources.length) return;
-    const src = sources[next++];
-    // Compte X en pause (limite de X atteinte, jeton refusé) : on ne lit plus rien pendant ce passage
-    // Au-delà de 30 min, les comptes suivis passent quand même : leurs posts viennent du fil Abonnements déjà lu, sans requête à X
-    const followedNow = ONLY_X ? xFollowedNow() : null;
-    const free = !!followedNow?.has(src.url.toLowerCase());
-    if (ONLY_X && (xReadsPaused() || (Date.now() - startedAt > 30 * 60_000 && !free))) {
-      skipped.add(src.id);
-      fetches.set(src.id, Promise.resolve({ items: [] }));
-      return startOne();
-    }
-    const p = fetchSource(src, { known: knownNorms });
-    fetches.set(src.id, p);
-    p.catch(() => {}).finally(startOne);
-  };
-  for (let i = 0; i < CONCURRENCY; i++) startOne();
-  const outcomeOf = async (id: number) => {
-    while (!fetches.has(id)) await new Promise((r) => setTimeout(r, 50));
-    return fetches.get(id)!;
-  };
-
-  for (const src of sources) {
+  let sourceCount = 0;
+  let pruned: unknown = 0;
+  let texts: Record<string, number> | string = {};
+  let fatal: unknown = null;
+  let hasFatal = false;
+  /** Comptes X non lus faute de temps (reportés au passage suivant) : notés dans le journal */
+  let timeSkipped = 0;
+  /** Une étape de fin : une erreur est notée, sans couper les étapes suivantes */
+  const step = async (name: string, fn: () => Promise<void>) => {
     try {
-      const outcome = await outcomeOf(src.id);
-      if (skipped.has(src.id)) {
-        report[src.name] = xReadsPaused() ? "reporté (compte X en pause)" : "reporté (temps écoulé)";
-        continue;
-      }
-      const prevAt = (src as SourceWithCache & { last_fetched_at: string | null }).last_fetched_at;
-      if (src.kind === "x") {
-        // Score X du post rangé dans points : refresh_clusters s'en sert pour la popularité
-        for (const it of outcome.items) if (it.x) it.points = xScore(it.x, baselines.get(src.id) ?? null);
-      }
-      const r = await processSource(src, outcome, index, touched);
-      if (src.kind === "x") await saveXPosts(src, outcome.items);
-      report[src.name] = r.status === "not_modified" ? "inchangé" : `${r.added} nouveaux / ${r.fetched}`;
-      const day = dayRow(src.id, r, outcome, prevAt);
-      must(
-        await supabase
-          .from("sources")
-          .update({
-            last_fetched_at: new Date().toISOString(),
-            last_status: r.status,
-            last_item_count: r.status === "ok" ? r.fetched : undefined,
-            last_error: null,
-            consecutive_errors: 0,
-          })
-          .eq("id", src.id),
-        "statut de la source",
-      );
-      days.push(day);
+      await fn();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      // Refus de X qui vise le compte connecté, pas ce compte-là : simplement reporté au passage suivant
-      if (src.kind === "x" && xReadsPaused()) {
-        report[src.name] = `reporté (compte X en pause : ${msg.slice(0, 120)})`;
+      const msg = errText(e);
+      stepErrors[name] = msg.slice(0, 500);
+      console.warn(`${name} : ${msg}`);
+    }
+  };
+
+  try {
+    const query = supabase.from("sources").select("*").eq("active", true);
+    const sources = must(
+      await (ONLY_X
+        ? query.eq("kind", "x").order("last_fetched_at", { ascending: true, nullsFirst: true }) // les moins récemment lus d'abord
+        : query.neq("kind", "x").order("id")),
+      "lecture des sources",
+    ) as SourceWithCache[];
+    sourceCount = sources.length;
+    const baselines = ONLY_X && sources.length ? await loadXBaselines(sources.map((s) => s.id)) : new Map<number, number>();
+
+    // Photo du classement (top 50 du Briefing), juste après la notation de la fin d'heure : non bloquant
+    if (!ONLY_X) {
+      try {
+        // Import à la demande : le job X ne récupère pas src/lib, il ne doit pas en dépendre
+        const { snapshotRanks } = await import("./lib/ranks");
+        console.log(`Photo du classement : ${await snapshotRanks(supabase)}`);
+      } catch (e) {
+        console.warn(`Photo du classement non prise : ${errText(e)}`);
+      }
+    }
+    const index = await loadRecentIndex();
+    /** Compteurs du jour par flux (trous de collecte), envoyés en une fois à la fin */
+    const days: Record<string, number>[] = [];
+
+    // Téléchargement en parallèle (cadence respectée par domaine), enregistrement ensuite
+    // source par source, pour éviter les doublons de clusters entre sources.
+    const fetches = new Map<number, Promise<FetchOutcome>>();
+    const CONCURRENCY = 8;
+    let next = 0;
+    // Comptes X : au-delà de 25 min, on ne lance plus de nouvelle lecture, pour que la collecte et ses étapes
+    // de fin tiennent sous la limite de 40 min du job ; les comptes restants passent en tête au tour suivant
+    const X_READ_BUDGET_MS = 25 * 60_000;
+    const skipped = new Set<number>();
+    // Boucle (et non récursion) : une longue série de comptes reportés ne peut pas épuiser la pile
+    const startOne = (): void => {
+      while (next < sources.length) {
+      const src = sources[next++];
+      // Compte X en pause (limite de X atteinte, jeton refusé) : on ne lit plus rien pendant ce passage
+      // Au-delà de 25 min, les comptes suivis passent quand même : leurs posts viennent du fil Abonnements déjà lu, sans requête à X
+      const followedNow = ONLY_X ? xFollowedNow() : null;
+      const free = !!followedNow?.has(src.url.toLowerCase());
+      if (ONLY_X && (xReadsPaused() || (Date.now() - startedAt > X_READ_BUDGET_MS && !free))) {
+        skipped.add(src.id);
+        fetches.set(src.id, Promise.resolve({ items: [] }));
         continue;
       }
-      failures++;
-      report[src.name] = `ERREUR : ${msg}`;
-      days.push({ source_id: src.id, passes: 1, errors: 1 });
-      must(
-        await supabase
+      const p = fetchSource(src, { known: knownNorms });
+      fetches.set(src.id, p);
+      p.catch(() => {}).finally(startOne);
+      return;
+      }
+    };
+    for (let i = 0; i < CONCURRENCY; i++) startOne();
+    const outcomeOf = async (id: number) => {
+      while (!fetches.has(id)) await new Promise((r) => setTimeout(r, 50));
+      return fetches.get(id)!;
+    };
+
+    for (const src of sources) {
+      try {
+        const outcome = await outcomeOf(src.id);
+        if (skipped.has(src.id)) {
+          if (!xReadsPaused()) timeSkipped++;
+          report[src.name] = xReadsPaused() ? "reporté (compte X en pause)" : "reporté (temps écoulé)";
+          continue;
+        }
+        const prevAt = (src as SourceWithCache & { last_fetched_at: string | null }).last_fetched_at;
+        if (src.kind === "x") {
+          // Score X du post rangé dans points : refresh_clusters s'en sert pour la popularité
+          for (const it of outcome.items) if (it.x) it.points = xScore(it.x, baselines.get(src.id) ?? null);
+        }
+        const r = await processSource(src, outcome, index, touched);
+        if (src.kind === "x") await saveXPosts(src, outcome.items);
+        report[src.name] = r.status === "not_modified" ? "inchangé" : `${r.added} nouveaux / ${r.fetched}`;
+        const day = dayRow(src.id, r, outcome, prevAt);
+        must(
+          await supabase
+            .from("sources")
+            .update({
+              last_fetched_at: new Date().toISOString(),
+              last_status: r.status,
+              last_item_count: r.status === "ok" ? r.fetched : undefined,
+              last_error: null,
+              consecutive_errors: 0,
+            })
+            .eq("id", src.id),
+          "statut de la source",
+        );
+        days.push(day);
+      } catch (e) {
+        const msg = errText(e);
+        // Refus de X qui vise le compte connecté, pas ce compte-là : simplement reporté au passage suivant
+        if (src.kind === "x" && xReadsPaused()) {
+          report[src.name] = `reporté (compte X en pause : ${msg.slice(0, 120)})`;
+          continue;
+        }
+        failures++;
+        report[src.name] = `ERREUR : ${msg}`;
+        days.push({ source_id: src.id, passes: 1, errors: 1 });
+        // Un échec de cet enregistrement (base indisponible, réponse ou exception) ne coupe pas les sources suivantes
+        try {
+        const { error } = await supabase
           .from("sources")
           .update({
             last_fetched_at: new Date().toISOString(),
@@ -528,83 +558,112 @@ async function main() {
             last_error: msg.slice(0, 500),
             consecutive_errors: (src as SourceWithCache & { consecutive_errors: number }).consecutive_errors + 1,
           })
-          .eq("id", src.id),
-        "statut de la source en erreur",
-      );
+          .eq("id", src.id);
+        if (error) console.warn(`Statut en erreur non enregistré (${src.name}) : ${error.message}`);
+        } catch (e2) {
+          console.warn(`Statut en erreur non enregistré (${src.name}) : ${errText(e2)}`);
+        }
+      }
     }
-  }
 
-  // Compteurs du jour par flux (non bloquant)
-  for (let i = 0; i < days.length; i += 300) {
-    const { error } = await supabase.rpc("record_source_days", { p_rows: days.slice(i, i + 300), p_at: started });
-    if (error) {
-      console.warn(`Compteurs des flux non enregistrés : ${error.message}`);
-      break;
+    // Étapes de fin : chacune isolée (step), une erreur n'empêche pas les suivantes
+    // Compteurs du jour par flux
+    await step("compteurs des flux", async () => {
+      for (let i = 0; i < days.length; i += 300) {
+        must(await supabase.rpc("record_source_days", { p_rows: days.slice(i, i + 300), p_at: started }), "compteurs des flux");
+      }
+    });
+    if (ONLY_X) {
+      await step("suites de fil X", () => saveXThreadParts(new Map(sources.map((s) => [s.url.toLowerCase(), s.id]))));
+      // Posts X publiés avant la news qu'ils citent : rattachés maintenant
+      await step("rattachement des posts X", async () => {
+        for (const id of await reattachXPosts()) touched.add(id);
+      });
     }
-  }
-  if (ONLY_X) {
-    try {
-      await saveXThreadParts(new Map(sources.map((s) => [s.url.toLowerCase(), s.id])));
-    } catch (e) {
-      console.warn(`Suites de fil X : ${e instanceof Error ? e.message : e}`);
+    const ids = [...touched];
+    // Recalcul des clusters par paquets de 500 : un paquet en échec n'empêche pas les suivants
+    for (let i = 0; i < ids.length; i += 500) {
+      await step(`recalcul des clusters ${i + 1}-${Math.min(i + 500, ids.length)}`, async () => {
+        must(await supabase.rpc("refresh_clusters", { p_ids: ids.slice(i, i + 500) }), "recalcul des clusters");
+      });
     }
-  }
-  // Posts X publiés avant la news qu'ils citent : rattachés maintenant (non bloquant)
-  if (ONLY_X) {
-    try {
-      for (const id of await reattachXPosts()) touched.add(id);
-    } catch (e) {
-      console.warn(`Rattachement des posts X : ${e instanceof Error ? e.message : e}`);
+    // Résumé X des news (posts, vues, pépites), fusions de l'IA comprises
+    if (ONLY_X) {
+      await step("résumé X des news", async () => {
+        must(await supabase.rpc("refresh_x_stats", { p_days: 4 }), "résumé X des news");
+      });
     }
-  }
-  const ids = [...touched];
-  for (let i = 0; i < ids.length; i += 500) {
-    must(await supabase.rpc("refresh_clusters", { p_ids: ids.slice(i, i + 500) }), "recalcul des clusters");
-  }
-  // Résumé X des news (posts, vues, pépites), fusions de l'IA comprises (non bloquant)
-  if (ONLY_X) {
-    const { error } = await supabase.rpc("refresh_x_stats", { p_days: 4 });
-    if (error) console.warn(`Résumé X des news non recalculé : ${error.message}`);
-  }
-  // Sujets suivis : rattache les news touchées aux sujets d'Emmanuel (non bloquant)
-  for (let i = 0; i < ids.length; i += 500) {
-    const { error } = await supabase.rpc("refresh_topic_matches", { p_topic: null, p_ids: ids.slice(i, i + 500), p_days: 14 });
-    if (error) console.warn(`Sujets suivis non recalculés : ${error.message}`);
-  }
-  // Texte complet des nouveaux articles (non bloquant : une erreur n'arrête pas la collecte)
-  let texts: Record<string, number> | string = {};
-  if (!ONLY_X) try {
-    texts = await fillTexts(startedAt);
-    console.log(`Texte complet : ${JSON.stringify(texts)}`);
+    // Sujets suivis : rattache les news touchées aux sujets d'Emmanuel
+    for (let i = 0; i < ids.length; i += 500) {
+      await step(`sujets suivis ${i + 1}-${Math.min(i + 500, ids.length)}`, async () => {
+        must(await supabase.rpc("refresh_topic_matches", { p_topic: null, p_ids: ids.slice(i, i + 500), p_days: 14 }), "sujets suivis");
+      });
+    }
+    if (!ONLY_X) {
+      // Texte complet des nouveaux articles
+      await step("texte complet", async () => {
+        try {
+          texts = await fillTexts(startedAt);
+          console.log(`Texte complet : ${JSON.stringify(texts)}`);
+        } catch (e) {
+          texts = errText(e);
+          throw e;
+        }
+      });
+      // Tendances : compte des news par semaine terminée
+      await step("tendances", async () => {
+        must(await supabase.rpc("refresh_weekly_counts", { p_recent: 2 }), "tendances");
+      });
+      await step("nettoyage", async () => {
+        pruned = must(await supabase.rpc("prune", { p_days: RETENTION_DAYS }), "nettoyage");
+      });
+    }
   } catch (e) {
-    texts = e instanceof Error ? e.message : String(e);
-    console.warn(`Texte complet non récupéré : ${texts}`);
-  }
-  // Tendances : compte des news par semaine terminée (non bloquant)
-  if (!ONLY_X) {
-    const { error } = await supabase.rpc("refresh_weekly_counts", { p_recent: 2 });
-    if (error) console.warn(`Tendances non recalculées : ${error.message}`);
-  }
-  const pruned = ONLY_X ? 0 : must(await supabase.rpc("prune", { p_days: RETENTION_DAYS }), "nettoyage");
-
-  const xPaused = ONLY_X && xReadsPaused();
-  const status = xPaused ? "partial" : failures === 0 ? "ok" : failures === sources.length ? "error" : "partial";
-  must(
-    await supabase.from("runs").insert({
+    // Erreur avant les étapes de fin (lecture des sources, index récent) : passage en erreur
+    fatal = e;
+    hasFatal = true;
+  } finally {
+    // Le journal est toujours écrit, même après une erreur : le site s'en sert pour ses témoins
+    const xPaused = ONLY_X && xReadsPaused();
+    const stepFailed = Object.keys(stepErrors).length > 0;
+    const status = hasFatal
+      ? "error"
+      : xPaused
+        ? "partial"
+        : failures === sourceCount && sourceCount > 0
+          ? "error"
+          : stepFailed || failures > sourceCount * 0.1
+            ? "partial"
+            : "ok"; // quelques sources en panne (10 % au plus) : passage normal, elles sont signalées dans Réglages
+    const { error } = await supabase.from("runs").insert({
       kind: ONLY_X ? "collect_x" : "collect",
       status,
       started_at: started,
       finished_at: new Date().toISOString(),
-      summary: { clusters_touched: touched.size, failures, pruned, texts, sources: report, ...(ONLY_X ? { comptes_x: xAccountsReport() } : {}) },
-    }),
-    "journal de collecte",
-  );
-  console.table(report);
-  console.log(`Statut : ${status}, ${failures} source(s) en erreur sur ${sources.length}.`);
-  if (status === "error") process.exit(1);
-  // Le compte X connecté a été freiné ou refusé : les comptes restants sont reportés au passage suivant,
-  // le job reste en succès, avec une alerte visible dans GitHub et le statut « partial » dans le journal
-  if (xPaused) console.log(`::warning title=Compte X en pause::${JSON.stringify(xAccountsReport())} ; comptes restants reportés au passage suivant`);
+      summary: {
+        clusters_touched: touched.size,
+        failures,
+        pruned,
+        texts,
+        sources: report,
+        ...(stepFailed ? { step_errors: stepErrors } : {}),
+        ...(hasFatal ? { error: errText(fatal).slice(0, 500) } : {}),
+        ...(ONLY_X ? { comptes_x: xAccountsReport(), reportes_temps: timeSkipped } : {}),
+      },
+    });
+    if (error) {
+      console.error(`Journal de collecte non écrit : ${error.message}`);
+      process.exitCode = 1;
+    }
+    console.table(report);
+    console.log(`Statut : ${status}, ${failures} source(s) en erreur sur ${sourceCount}.`);
+    if (stepFailed) console.log(`::warning title=Étapes de fin en échec::${Object.keys(stepErrors).join(", ")}`);
+    // Le compte X connecté a été freiné ou refusé : les comptes restants sont reportés au passage suivant,
+    // le job reste en succès, avec une alerte visible dans GitHub et le statut « partial » dans le journal
+    if (xPaused) console.log(`::warning title=Compte X en pause::${JSON.stringify(xAccountsReport())} ; comptes restants reportés au passage suivant`);
+    if (status === "error") process.exitCode = 1;
+  }
+  if (hasFatal) throw fatal;
 }
 
 main().catch((e) => {

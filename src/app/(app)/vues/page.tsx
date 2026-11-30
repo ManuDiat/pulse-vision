@@ -4,9 +4,10 @@ import { db } from "@/lib/supabase";
 import { colorOf } from "@/components/BubbleMap";
 import { IconClose, IconError, IconFollow } from "@/components/Icons";
 import { FAMILIES, VIEWS, familyOf, viewBySlug, type ViewDef } from "@/lib/views";
-import { VIEW_PERIODS, loadViewData, viewHref, type ViewPeriod } from "@/lib/viewdata";
+import { VIEW_PERIODS, loadViewData, viewHref, type ViewData, type ViewPeriod } from "@/lib/viewdata";
+import { getCategories } from "@/lib/shared-reads";
 import { getTopics } from "@/lib/topics";
-import { NOT_TOPIC_FILTERABLE, NO_PERIOD, NO_THEME, TOPIC_PERIOD } from "@/lib/topicviews";
+import { NOT_TOPIC_FILTERABLE, NO_PERIOD, NO_THEME, TOPIC_PERIOD, needsViewRows } from "@/lib/topicviews";
 import { applyHiddenActors, visibleActors } from "@/lib/actors";
 import { getHiddenActors } from "@/lib/actors-server";
 import { FilterPanel, InfoButton, MoreMenu, PeriodMenu, type FilterGroup } from "./Toolbar";
@@ -389,7 +390,7 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(20),
-    supabase.from("categories").select("slug, name").eq("active", true).order("position"),
+    getCategories(),
     getTopics(),
     getHiddenActors(),
   ]);
@@ -412,14 +413,17 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const followed = followedList[0] ?? null;
   const lostTopic = topicFilterable && many(one(p.suivi)).length > followedList.length;
   const readLang = await getReadLang();
-  const { rows, dossiers, error } = await loadViewData(
-    supabase,
-    hours,
-    themes.map((c) => c.slug),
-    followedList.map((t) => t.id),
-    readLang,
-    actorList.map((a) => a.test),
-  );
+  // Les vues qui font leurs propres lectures (sans `rows` ni `dossiers`) ne chargent pas les news de la période
+  const { rows, dossiers, error }: ViewData = needsViewRows(view.slug)
+    ? await loadViewData(
+        supabase,
+        hours,
+        themes.map((c) => c.slug),
+        followedList.map((t) => t.id),
+        readLang,
+        actorList.map((a) => a.test),
+      )
+    : { rows: [], dossiers: new Map(), error: null };
   // Seuls des paramètres validés arrivent aux vues : identifiants entiers, choix dans une liste fermée
   const id = (v: string | undefined) => (v && /^\d{1,12}$/.test(v) ? v : undefined);
   const short = (v: string | undefined, re: RegExp) => (v && re.test(v) ? v : undefined);

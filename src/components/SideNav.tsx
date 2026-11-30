@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ReadLangSwitch } from "./ReadLang";
 import { PaletteButton } from "./CommandPalette";
-import { CategoryIcon, IconAdd, IconArchive, IconFollow, IconBrand, IconInteresting, IconMilestone, IconBriefing, IconFeed, IconSettings, IconViews, IconHome, IconQuestion } from "./Icons";
+import { CategoryIcon, IconAdd, IconArchive, IconFollow, IconBrand, IconInteresting, IconMilestone, IconBriefing, IconFeed, IconSettings, IconViews, IconHome, IconQuestion, IconReport } from "./Icons";
 
 type Category = { slug: string; name: string };
 type Topic = { slug: string; name: string };
@@ -17,6 +17,7 @@ const MAIN = [
   { href: "/archives", label: "Archives", Icon: IconArchive },
   { href: "/archives?avis=interessant", label: "Mes intéressants", Icon: IconInteresting },
   { href: "/frise", label: "Dates clés", Icon: IconMilestone },
+  { href: "/bilans", label: "Bilans", Icon: IconReport },
   { href: "/reglages", label: "Réglages", Icon: IconSettings },
 ];
 

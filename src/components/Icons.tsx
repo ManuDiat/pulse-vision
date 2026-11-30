@@ -50,6 +50,7 @@ import {
   ArrowUp,
   ArrowDown,
   LayoutGrid,
+  ClipboardList,
 } from "lucide-react";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
@@ -137,6 +138,8 @@ export const IconFollow = lucide(Radar);
 export const IconDelete = lucide(Trash2);
 export const IconMilestone = lucide(Milestone);
 export const IconViews = lucide(LayoutGrid);
+/** Bilan du lundi (menu) */
+export const IconReport = lucide(ClipboardList);
 export const IconKeyDate = lucide(CalendarPlus);
 export const IconEdit = lucide(Pencil);
 export const IconTrendUp = lucide(TrendingUp);

@@ -181,10 +181,19 @@ async function ConsoTab() {
   const since = new Date(Date.now() - 7 * 86400_000).toISOString();
   const cols = "session, label, started_at, finished_at, model, turns, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, cost_usd, cost_complete, steps";
   // Production et tests à part : les totaux portent sur toute la période, seules les listes sont limitées
-  const [prodRes, testRes] = await Promise.all([
+  const [prodRes, testRes, abandonedRes] = await Promise.all([
     db().from("scoring_runs").select(cols).eq("label", "notation").gte("started_at", since).order("started_at", { ascending: false }).limit(2000),
     db().from("scoring_runs").select(cols).neq("label", "notation").gte("started_at", since).order("started_at", { ascending: false }).limit(50),
+    // News sorties de la file de notation sans note (3 tentatives) ; celles d'une source retirée y sont mises
+    // d'office (migration 0025) et ne comptent pas
+    db()
+      .from("clusters")
+      .select("id", { count: "exact", head: true })
+      .is("scored_at", null)
+      .gte("score_attempts", 3)
+      .or("ai_hidden.is.null,ai_hidden.neq.source_retiree"),
   ]);
+  const abandoned = abandonedRes.error ? null : (abandonedRes.count ?? 0);
   const error = prodRes.error ?? testRes.error;
   if (error) return <LoadError what="la consommation" message={error.message} />;
   const norm = (rows: unknown) => ((rows ?? []) as Run[]).map((r) => ({ ...r, cost_usd: Number(r.cost_usd) }));
@@ -224,6 +233,11 @@ async function ConsoTab() {
           l&apos;abonnement, ce chiffre sert à comparer les passages entre eux. Heures de Dubaï, 7 derniers jours.
         </p>
       </div>
+      <p className="m-0 max-w-prose text-sm text-muted">
+        News abandonnées par la notation (jamais notées après 3 tentatives) :{" "}
+        <span className={`font-semibold tabular-nums ${abandoned ? "text-rose-200" : "text-fg"}`}>{abandoned === null ? "non lu" : nf.format(abandoned)}</span>
+        {abandoned ? ". Elles ne sont plus proposées à la tâche de notation." : "."}
+      </p>
       {prod.length === 0 && <p className="m-0 text-sm text-muted">Aucun passage relevé pour l&apos;instant. Le premier relevé arrive à la fin du prochain passage.</p>}
       {days.size > 0 && (
         <div className="max-w-3xl overflow-x-auto" tabIndex={0} role="region" aria-label="Consommation par jour">

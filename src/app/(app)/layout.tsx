@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { db } from "@/lib/supabase";
+import { countFailingSources, getCategories } from "@/lib/shared-reads";
 import { requireAuth } from "@/lib/session";
 import { SideNav } from "@/components/SideNav";
 import { getTopics } from "@/lib/topics";
@@ -27,9 +27,9 @@ const PAGES: [string, string][] = [
 export default async function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   await requireAuth();
   const [{ data: categories }, topics, { count: failing }, readLang] = await Promise.all([
-    db().from("categories").select("slug, name").eq("active", true).order("position"),
+    getCategories(),
     getTopics(),
-    db().from("sources").select("id", { count: "exact", head: true }).eq("active", true).eq("last_status", "error"),
+    countFailingSources(),
     getReadLang(),
   ]);
 
