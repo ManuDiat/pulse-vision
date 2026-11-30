@@ -51,6 +51,8 @@ import {
   ArrowDown,
   LayoutGrid,
   ClipboardList,
+  Undo2,
+  CircleHelp,
 } from "lucide-react";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
@@ -176,6 +178,10 @@ export const IconCommunity = lucide(Users);
 export const IconLink = lucide(LinkIcon);
 export const IconRetry = lucide(RefreshCw);
 export const IconClose = lucide(XMark);
+/** Annuler la dernière réponse (Réglages > Contrôle) */
+export const IconUndo = lucide(Undo2);
+/** « Je ne sais pas » (Réglages > Contrôle) */
+export const IconUnsure = lucide(CircleHelp);
 export const IconIdea = lucide(Lightbulb);
 export const IconUp = lucide(ArrowUp);
 export const IconDown = lucide(ArrowDown);
