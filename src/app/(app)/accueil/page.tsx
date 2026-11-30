@@ -5,9 +5,10 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
 import { NewsCard, describe, type Cluster } from "@/components/NewsCard";
+import { countFailingSources, getCategories } from "@/lib/shared-reads";
 import { getTopics, topicMap, type TopicMap } from "@/lib/topics";
 import { IconChevron, IconEmpty, IconError } from "@/components/Icons";
-import { CollectAlerts, formatTime, getCollectStatus } from "@/components/CollectStatus";
+import { CollectAlerts, PipelineStatus, getCollectStatus, getPipelineStatus } from "@/components/CollectStatus";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { BubbleMap, colorOf } from "@/components/BubbleMap";
 import { toBubbles } from "@/lib/bubbles";
@@ -125,7 +126,7 @@ export default async function Accueil() {
     q.gt("source_count", 0).eq("x_only", false).or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
 
   type Row = LightRow & { kind: string | null; scored_at: string | null };
-  const [windowRes, movedRes, lateRes, catsRes, status, topicList, failingRes, extraRes, signalRes, questionRes] = await Promise.all([
+  const [windowRes, movedRes, lateRes, catsRes, status, topicList, failingRes, extraRes, signalRes, questionRes, pipeline] = await Promise.all([
     // Nouvelles depuis ta visite (et sur 24 h pour la carte)
     fetchPaged<Row>((from, to) =>
       visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
@@ -159,10 +160,10 @@ export default async function Accueil() {
           .range(from, to),
       1000,
     ),
-    supabase.from("categories").select("slug, name").eq("active", true).order("position"),
+    getCategories(),
     getCollectStatus(),
     getTopics(),
-    supabase.from("sources").select("id", { count: "exact", head: true }).eq("active", true).eq("last_status", "error"),
+    countFailingSources(),
     // Échéances : news des 30 derniers jours, assez pertinentes, qui annoncent une date ; les plus pertinentes d'abord
     supabase
       .from("clusters")
@@ -178,6 +179,8 @@ export default async function Accueil() {
     loadSignals(supabase, 24, { limit: SIGNALS_SHOWN, minRate: WEAK }),
     // Questions suivies (idée 14) : sans historique, une lecture ratée masque seulement le bloc
     loadQuestions(supabase, { withHits: false }),
+    // Témoins des étapes : collecte, comptes X, empreintes, notation
+    getPipelineStatus(),
   ]);
   const error = windowRes.error ?? movedRes.error ?? lateRes.error ?? extraRes.error;
   // Les émetteurs rarement repris restent dans la vue, pas à l'accueil
@@ -213,7 +216,23 @@ export default async function Accueil() {
     .sort(byPriority)
     .slice(0, 40);
 
-  const { byId, error: fullError } = await loadFull(supabase, [...nouveauRanked, ...movedCandidates].map((r) => r.id));
+  // Carte du jour : les affaires des dernières 24 h ; les noms de leurs dossiers sont lus en même temps que les news complètes
+  const dayRows = rankedWindow.rows.filter((r) => Date.parse(r.first_at) >= dayAgoMs);
+  const dossierIds = [...new Set(dayRows.map((r) => r.dossier_id).filter((d): d is number => d != null))];
+  const loadDossierNames = async () => {
+    const out = new Map<number, string>();
+    await Promise.all(
+      chunks(dossierIds).map(async (part) => {
+        const { data: ds } = await supabase.from("dossiers").select("id, title_fr").in("id", part);
+        for (const d of (ds ?? []) as { id: number; title_fr: string }[]) out.set(d.id, d.title_fr);
+      }),
+    );
+    return out;
+  };
+  const [{ byId, error: fullError }, names] = await Promise.all([
+    loadFull(supabase, [...nouveauRanked, ...movedCandidates].map((r) => r.id)),
+    loadDossierNames(),
+  ]);
 
   const nouveau: Item[] = nouveauRanked
     .map((r) => byId.get(r.id))
@@ -230,8 +249,8 @@ export default async function Accueil() {
     const added = newSources(c, sinceMs);
     const min = r.m === "majeure" || r.followed ? 1 : MOVED_MIN_SOURCES;
     if (added.length < min) continue;
-    const names = added.slice(0, 3).join(", ") + (added.length > 3 ? ` et ${added.length - 3} autres` : "");
-    bouge.push({ c, kind: "bouge", note: `Ce qui a changé : reprise par ${added.length} nouvelle${added.length > 1 ? "s" : ""} source${added.length > 1 ? "s" : ""} ${periodLabel} (${names})` });
+    const who = added.slice(0, 3).join(", ") + (added.length > 3 ? ` et ${added.length - 3} autres` : "");
+    bouge.push({ c, kind: "bouge", note: `Ce qui a changé : reprise par ${added.length} nouvelle${added.length > 1 ? "s" : ""} source${added.length > 1 ? "s" : ""} ${periodLabel} (${who})` });
     if (bouge.length >= FIRST_MAX.bouge) break;
   }
   const first = [...nouveau, ...bouge];
@@ -249,14 +268,7 @@ export default async function Accueil() {
   }
   const themes = [...byTheme.entries()].sort((a, b) => b[1].mine - a[1].mine || b[1].total - a[1].total);
 
-  // Carte du jour : les affaires des dernières 24 h
-  const dayRows = rankedWindow.rows.filter((r) => Date.parse(r.first_at) >= dayAgoMs);
-  const dossierIds = [...new Set(dayRows.map((r) => r.dossier_id).filter((d): d is number => d != null))];
-  const names = new Map<number, string>();
-  for (const part of chunks(dossierIds)) {
-    const { data: ds } = await supabase.from("dossiers").select("id, title_fr").in("id", part);
-    for (const d of (ds ?? []) as { id: number; title_fr: string }[]) names.set(d.id, d.title_fr);
-  }
+  // Carte du jour (dayRows et names lus plus haut)
   await withShown(dayRows as (Ranked & TitleFields)[]);
   const bubbles = toBubbles(dayRows, names, null, 7, (id) => viewHref({ periode: "24h" }, "loupe", { news: id }));
 
@@ -282,13 +294,9 @@ export default async function Accueil() {
     return new Date(`${iso}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
   };
 
-  // Tes suivis : news nouvelles par sujet
+  // Tes suivis : news nouvelles par sujet (sujets de chaque news déjà lus par rankRows)
   const perTopic = new Map<number, number>();
-  const followedFresh = rankedFresh.rows.filter((r) => r.followed).map((r) => r.id);
-  for (const part of chunks(followedFresh)) {
-    const { data } = await supabase.from("cluster_topics").select("cluster_id, topic_id").in("cluster_id", part);
-    for (const t of (data ?? []) as { topic_id: number }[]) perTopic.set(t.topic_id, (perTopic.get(t.topic_id) ?? 0) + 1);
-  }
+  for (const r of rankedFresh.rows) for (const t of r.topicIds) perTopic.set(t, (perTopic.get(t) ?? 0) + 1);
   const topicRows = topicList.map((t) => ({ t, n: perTopic.get(t.id) ?? 0 })).sort((a, b) => b.n - a.n);
 
   // Le fil n'a que des périodes fixes : on prend la plus courte qui couvre la visite
@@ -423,8 +431,9 @@ export default async function Accueil() {
 
         <section aria-labelledby="h-etat" className={railBox}>
           <h2 id="h-etat" className={railTitle}>État de la veille</h2>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm text-body">
-            <li>{status.lastAt ? `Collecte de ${formatTime(status.lastAt)}${status.stale ? ", en retard" : ""}` : "Aucune collecte réussie"}</li>
+          {/* Dernier passage réussi de chaque étape ; plus de 2 h sans passage : couleur d'alerte et horloge */}
+          <PipelineStatus stages={pipeline} />
+          <ul className="m-0 flex list-none flex-col gap-1.5 border-t border-line p-0 pt-3 text-sm text-body">
             <li>{pending > 0 ? `${pending} news en attente du prochain tri` : "Tri à jour"}</li>
             <li>
               {failing === null ? (
