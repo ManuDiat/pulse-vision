@@ -3,6 +3,7 @@ import Parser from "rss-parser";
 import { UA, getJson, safeFetch } from "./http";
 import { normalizeUrl, stripHtml } from "./text";
 import { fetchXPosts, type XPost } from "./x";
+import { resolveLinks } from "./shortlinks";
 
 export type Source = {
   id: number;
@@ -386,6 +387,13 @@ async function fetchHfPapers(): Promise<RawItem[]> {
  */
 async function fetchX(src: SourceWithCache): Promise<FetchOutcome> {
   const { posts, userId } = await fetchXPosts(src.url, src.etag);
+  // Liens courts (ft.trib.al, spr.ly, thein.fo, t.co…) suivis jusqu'à l'article ; les autres liens sans aucun appel
+  // (posts de moins de 72 h seulement : les plus vieux sont écartés juste après)
+  for (const p of posts) {
+    if (!recentEnough(p.posted_at)) continue;
+    p.links = await resolveLinks(p.links);
+    p.quoted_links = await resolveLinks(p.quoted_links);
+  }
   const items = posts.map((p) => {
     const flat = p.text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
     return {

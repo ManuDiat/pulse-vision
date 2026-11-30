@@ -17,8 +17,10 @@ export type XPost = {
   quotes: number;
   replies: number;
   bookmarks: number;
-  /** Liens externes cités dans le post (articles, dépôts…) */
+  /** Liens externes cités dans le post (articles, dépôts…) ; liens courts résolus ensuite (lib/shortlinks) */
   links: string[];
+  /** Liens externes du post cité (provenance « quoted »), gardés à part */
+  quoted_links: string[];
   method: "compte";
   /** Fil auquel appartient le post (son propre identifiant s'il le commence) */
   conversation_id?: string | null;
@@ -35,8 +37,11 @@ const BROWSER_UA =
 
 const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : Number(v) > 0 ? Math.floor(Number(v)) : 0);
 
-/** Garde les liens vers l'extérieur de X (pas les médias, profils ou raccourcis t.co) */
-function externalLinks(urls: (string | null | undefined)[]): string[] {
+/**
+ * Garde les liens vers l'extérieur de X (pas les médias ni les profils). Les t.co restés tels quels
+ * sont gardés : la résolution des liens courts (lib/shortlinks) les suit, puis retire ceux qui mènent à X.
+ */
+export function externalLinks(urls: (string | null | undefined)[]): string[] {
   const out = new Set<string>();
   for (const u of urls) {
     if (!u || !/^https?:\/\//i.test(u)) continue;
@@ -46,7 +51,7 @@ function externalLinks(urls: (string | null | undefined)[]): string[] {
     } catch {
       continue;
     }
-    if (/(^|\.)(x\.com|twitter\.com|t\.co|pic\.x\.com|twimg\.com)$/i.test(host)) continue;
+    if (/(^|\.)(x\.com|twitter\.com|twimg\.com)$/i.test(host)) continue;
     out.add(u);
   }
   return [...out];
@@ -172,13 +177,14 @@ async function gql<T>(name: string, variables: Record<string, unknown>, acc: Acc
   });
 }
 
-type GqlTweet = {
+export type GqlTweet = {
   __typename?: string;
   rest_id?: string;
   tweet?: GqlTweet;
   views?: { count?: string };
   core?: { user_results?: { result?: { legacy?: { screen_name?: string }; core?: { screen_name?: string } } } };
-  note_tweet?: { note_tweet_results?: { result?: { text?: string } } };
+  note_tweet?: { note_tweet_results?: { result?: { text?: string; entity_set?: { urls?: { expanded_url?: string }[] } } } };
+  quoted_status_result?: { result?: GqlTweet };
   legacy?: {
     full_text?: string;
     created_at?: string;
@@ -226,8 +232,18 @@ async function userId(handle: string, acc: Account): Promise<string | "absent"> 
   return res.rest_id;
 }
 
-/** Post original (ni repost ni réponse) tiré d'une réponse de X, ou null */
-function toPost(tw: GqlTweet): XPost | null {
+/** Liens d'un post : ceux du texte court et ceux d'un post long (note_tweet), absents de legacy */
+const tweetUrls = (tw: GqlTweet | undefined) =>
+  [...(tw?.legacy?.entities?.urls ?? []), ...(tw?.note_tweet?.note_tweet_results?.result?.entity_set?.urls ?? [])].map((x) => x.expanded_url);
+
+/** Post cité, déballé (X l'enveloppe parfois dans TweetWithVisibilityResults) */
+const quotedOf = (tw: GqlTweet): GqlTweet | undefined => {
+  const q = tw.quoted_status_result?.result;
+  return q?.__typename === "TweetWithVisibilityResults" && q.tweet ? q.tweet : q;
+};
+
+/** Post original (ni repost ni réponse) tiré d'une réponse de X, ou null. Exporté pour les tests. */
+export function toPost(tw: GqlTweet): XPost | null {
   const l = tw.legacy;
   const author = tw.core?.user_results?.result?.legacy?.screen_name ?? tw.core?.user_results?.result?.core?.screen_name ?? "";
   if (!tw.rest_id || !l?.created_at || !author) return null;
@@ -265,7 +281,8 @@ function toPost(tw: GqlTweet): XPost | null {
     quotes: n(l.quote_count),
     replies: n(l.reply_count),
     bookmarks: n(l.bookmark_count),
-    links: externalLinks((l.entities?.urls ?? []).map((x) => x.expanded_url)),
+    links: externalLinks(tweetUrls(tw)),
+    quoted_links: externalLinks(tweetUrls(quotedOf(tw))),
     method: "compte",
     conversation_id: idOk(l.conversation_id_str),
   };
@@ -345,6 +362,26 @@ const HOME_WINDOW_MS = 24 * 3600_000;
 const HOME_MAX_PAGES = 25;
 
 type Home = { followed: Set<string>; posts: Map<string, XPost[]> };
+/** Lecture du fil Abonnements à ce passage, pour le journal : pages lues, raison de l'arrêt, post le plus ancien atteint */
+const homeStats: { pages: number; arret: string | null; plus_ancien: string | null; suivis: number; posts: number; comptes_vus: number } = {
+  pages: 0, arret: null, plus_ancien: null, suivis: 0, posts: 0, comptes_vus: 0,
+};
+export const xHomeReport = () => (homeStats.pages ? { ...homeStats } : null);
+
+/** Diagnostic : tout ce que le fil Abonnements a montré de chaque compte (originaux, réponses, reposts), sans requête de plus */
+type Seen = { originaux: number; reponses: number; reposts: number; dernier: string | null };
+const homeAuthors = new Map<string, Seen>();
+export const xHomeAuthors = (): ReadonlyMap<string, Seen> => homeAuthors;
+function noteHomeAuthor(tw: GqlTweet, ts: number) {
+  const author = (tw.core?.user_results?.result?.legacy?.screen_name ?? tw.core?.user_results?.result?.core?.screen_name ?? "").toLowerCase();
+  if (!author) return;
+  const s = homeAuthors.get(author) ?? { originaux: 0, reponses: 0, reposts: 0, dernier: null };
+  if (tw.legacy?.retweeted_status_result) s.reposts++;
+  else if (tw.legacy?.in_reply_to_status_id_str) s.reponses++;
+  else s.originaux++;
+  if (Number.isFinite(ts) && (!s.dernier || ts > Date.parse(s.dernier))) s.dernier = new Date(ts).toISOString();
+  homeAuthors.set(author, s);
+}
 let home: Promise<Home | null> | null = null;
 let homeLoaded: Home | null = null;
 
@@ -393,6 +430,7 @@ async function loadHome(acc: Account): Promise<Home | null> {
     for (const tw of tweets) {
       const ts = tw.legacy?.created_at ? new Date(tw.legacy.created_at).getTime() : NaN;
       if (Number.isFinite(ts)) oldest = Math.min(oldest, ts);
+      noteHomeAuthor(tw, ts);
       const p = toPost(tw);
       if (!p || seen.has(p.id)) continue;
       seen.add(p.id);
@@ -401,9 +439,13 @@ async function loadHome(acc: Account): Promise<Home | null> {
       posts.set(k, [...(posts.get(k) ?? []), p]);
     }
     cursor = bottomCursor(t);
+    homeStats.pages = page + 1;
+    if (Number.isFinite(oldest)) homeStats.plus_ancien = new Date(Math.min(oldest, Date.parse(homeStats.plus_ancien ?? "9999-01-01"))).toISOString();
+    homeStats.arret = !cursor ? "plus de suite" : !tweets.length ? "page vide" : oldest < since ? "24 h atteintes" : "limite de pages";
     if (!cursor || !tweets.length || oldest < since) break;
   }
-  console.log(`X : fil Abonnements lu, ${followed.size} comptes suivis, ${seen.size} posts originaux sur 24 h`);
+  Object.assign(homeStats, { suivis: followed.size, posts: seen.size, comptes_vus: posts.size });
+  console.log(`X : fil Abonnements lu, ${followed.size} comptes suivis, ${seen.size} posts originaux sur 24 h (${JSON.stringify(homeStats)})`);
   homeLoaded = { followed, posts };
   return homeLoaded;
 }
@@ -452,6 +494,77 @@ export async function xProfilePosts(handle: string): Promise<XPost[]> {
 }
 export async function xFollowed(): Promise<Set<string> | null> {
   return (await home)?.followed ?? null;
+}
+
+/** Diagnostic : lit la liste d'abonnements et le fil Abonnements (comme un passage de collecte), sans rien écrire */
+export async function xLoadHome(): Promise<Set<string> | null> {
+  const acc = accounts.find((a) => !a.paused);
+  if (!acc) throw new Error("aucun compte X disponible (secret X_COMPTE_1 absent)");
+  home ??= loadHome(acc);
+  return (await home)?.followed ?? null;
+}
+
+export type XActivity = {
+  /** absent : X ne connaît plus ce nom (renommé, suspendu, supprimé) */
+  etat: "ok" | "absent" | "protege" | "erreur";
+  id: string | null;
+  /** Nom actuel donné par X (casse comprise) */
+  nom: string | null;
+  suivi: boolean | null;
+  /** Page du compte : posts originaux, réponses, reposts vus (les 40 derniers environ) */
+  originaux: { id: string; at: string }[];
+  reponses: string[];
+  reposts: string[];
+  erreur?: string;
+};
+
+/**
+ * Diagnostic, lecture seule : ce que X dit d'un compte (existe-t-il, le compte connecté le suit-il)
+ * et ce que montre sa page (dates des derniers originaux, réponses et reposts). Deux requêtes.
+ */
+export async function xProfileActivity(handle: string): Promise<XActivity> {
+  const acc = accounts.find((a) => !a.paused);
+  if (!acc) throw new Error("aucun compte X disponible");
+  const out: XActivity = { etat: "ok", id: null, nom: null, suivi: null, originaux: [], reponses: [], reposts: [] };
+  try {
+    const u = await gql<{
+      data?: { user?: { result?: { __typename?: string; rest_id?: string; legacy?: { screen_name?: string; following?: boolean; protected?: boolean }; core?: { screen_name?: string }; privacy?: { protected?: boolean }; relationship_perspectives?: { following?: boolean } } } };
+      errors?: { code?: number; message?: string }[];
+    }>("UserByScreenName", { screen_name: handle }, acc);
+    xErr(u);
+    const r = u.data?.user?.result;
+    if (!r || r.__typename === "UserUnavailable" || !r.rest_id) return { ...out, etat: "absent" };
+    out.id = r.rest_id;
+    out.nom = r.core?.screen_name ?? r.legacy?.screen_name ?? null;
+    out.suivi = r.relationship_perspectives?.following ?? r.legacy?.following ?? null;
+    if (r.privacy?.protected ?? r.legacy?.protected) out.etat = "protege";
+    const t = await gql<{ errors?: { code?: number; message?: string }[]; data?: unknown }>("UserTweets", {
+      userId: r.rest_id,
+      count: 40,
+      includePromotedContent: false,
+      withQuickPromoteEligibilityTweetFields: false,
+      withVoice: true,
+    }, acc);
+    xErr(t);
+    const tweets: GqlTweet[] = [];
+    collectTweets(t, tweets);
+    const me = handle.toLowerCase();
+    for (const tw of tweets) {
+      const author = (tw.core?.user_results?.result?.legacy?.screen_name ?? tw.core?.user_results?.result?.core?.screen_name ?? "").toLowerCase();
+      const at = tw.legacy?.created_at ? new Date(tw.legacy.created_at).toISOString() : null;
+      if (!at || !tw.rest_id) continue;
+      // Un repost porte le nom du compte qui reposte ; un post d'un autre compte (fil, citation) est ignoré
+      if (tw.legacy?.retweeted_status_result) out.reposts.push(at);
+      else if (author !== me) continue;
+      else if (tw.legacy?.in_reply_to_status_id_str) out.reponses.push(at);
+      else out.originaux.push({ id: tw.rest_id, at });
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/HTTP (401|403|429)|^X :/.test(msg)) acc.paused = msg.slice(0, 200);
+    return { ...out, etat: "erreur", erreur: msg.slice(0, 200) };
+  }
+  return out;
 }
 
 /** Diagnostic : ce que le compte n°i voit d'un compte (suivi ou non, protégé, etc.) */

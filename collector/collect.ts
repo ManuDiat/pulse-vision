@@ -5,7 +5,8 @@ import { db, must } from "./lib/db";
 import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
 import { articleText, htmlToText, linkHosts } from "./lib/fulltext";
-import { interactions, xAccountsReport, xFollowedNow, xReadsPaused, xScore, xThreadParts } from "./lib/x";
+import { interactions, xAccountsReport, xFollowedNow, xHomeReport, xReadsPaused, xScore, xThreadParts } from "./lib/x";
+import { isShortener, matchableLinks, resolveLinks, shortLinkStats } from "./lib/shortlinks";
 
 const supabase = db();
 /** COLLECT_KIND=x : seulement les comptes X (job à part, plus lent à cause des délais entre requêtes) */
@@ -170,6 +171,19 @@ async function loadXBaselines(sourceIds: number[]): Promise<Map<number, number>>
   return out;
 }
 
+/** Colonne quoted_links (migration 0058) absente : la collecte continue sans elle plutôt que d'échouer */
+let quotedColumn = true;
+async function upsertXPosts(rows: Record<string, unknown>[]) {
+  const send = (rs: Record<string, unknown>[]) => supabase.from("x_posts").upsert(rs, { onConflict: "tweet_id" });
+  if (quotedColumn) {
+    const res = await send(rows);
+    if (!res.error || !/quoted_links/.test(res.error.message)) return void must(res, "compteurs des posts X");
+    quotedColumn = false;
+    console.warn("x_posts.quoted_links absente (migration 0058 pas encore passée) : liens des posts cités non gardés");
+  }
+  must(await send(rows.map(({ quoted_links: _q, ...r }) => r)), "compteurs des posts X");
+}
+
 /** Après l'enregistrement : compteurs dans x_posts, texte du post comme texte complet de l'article */
 async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
   const byId = new Map<string, RawItem>();
@@ -200,6 +214,7 @@ async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
       replies: p.replies,
       bookmarks: p.bookmarks,
       links: p.links.slice(0, 10),
+      quoted_links: p.quoted_links.slice(0, 10),
       text: p.text ? p.text.slice(0, 4000) : null,
       conversation_id: p.conversation_id ?? null,
       score: it.points ?? 0,
@@ -211,8 +226,8 @@ async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
   // Lecture sans compteur de vues : on n'écrase pas le dernier chiffre connu
   const withViews = rows.filter((r) => r.views != null);
   const noViews = rows.filter((r) => r.views == null).map(({ views: _v, ...r }) => r);
-  if (withViews.length) must(await supabase.from("x_posts").upsert(withViews, { onConflict: "tweet_id" }), "compteurs des posts X");
-  if (noViews.length) must(await supabase.from("x_posts").upsert(noViews, { onConflict: "tweet_id" }), "compteurs des posts X");
+  if (withViews.length) await upsertXPosts(withViews);
+  if (noViews.length) await upsertXPosts(noViews);
   try {
     await saveXSnapshots(withViews);
   } catch (e) {
@@ -278,22 +293,39 @@ async function saveXThreadParts(sourceByHandle: Map<string, number>) {
  */
 async function reattachXPosts(): Promise<number[]> {
   const since = new Date(Date.now() - 72 * 3600_000).toISOString();
-  const posts = must(
-    await supabase
+  type Row = { tweet_id: string; links: string[]; quoted_links?: string[]; article_id: number; articles: { id: number; cluster_id: number } };
+  // Posts X seuls des 72 dernières heures (une centaine) ; ceux sans lien sont écartés juste après
+  const query = (cols: string) =>
+    supabase
       .from("x_posts")
-      .select("tweet_id, links, article_id, articles!inner(id, cluster_id, clusters!inner(x_only))")
+      .select(`tweet_id, ${cols}, article_id, articles!inner(id, cluster_id, clusters!inner(x_only))`)
       .gt("posted_at", since)
       .not("article_id", "is", null)
-      .neq("links", "{}")
       .eq("articles.clusters.x_only", true)
-      .limit(2000),
-    "posts X à rattacher",
-  ) as unknown as { tweet_id: string; links: string[]; article_id: number; articles: { id: number; cluster_id: number } }[];
+      .limit(3000);
+  // Liens du post et du post cité (colonne quoted_links de la migration 0058 ; sans elle, liens du post seuls)
+  let res = await query("links, quoted_links");
+  if (res.error && /quoted_links/.test(res.error.message)) res = await query("links");
+  const posts = (must(res, "posts X à rattacher") as unknown as Row[]).filter((p) => p.links?.length || p.quoted_links?.length);
   if (!posts.length) return [];
-  const target = await clustersOfLinks(posts.flatMap((p) => p.links));
+  // Liens courts gardés tels quels à la collecte (résolution échouée, ou posts d'avant la résolution) :
+  // résolus maintenant (cache du passage) et réécrits dans x_posts pour ne plus les redemander
+  for (const p of posts) {
+    for (const key of ["links", "quoted_links"] as const) {
+      const before = p[key];
+      if (!before?.length || !before.some(isShortener)) continue;
+      const after = await resolveLinks(before);
+      if (after.join("\n") === before.join("\n")) continue;
+      p[key] = after;
+      const { error } = await supabase.from("x_posts").update({ [key]: after }).eq("tweet_id", p.tweet_id);
+      if (error) console.warn(`Liens résolus du post X ${p.tweet_id} non gardés : ${error.message}`);
+    }
+  }
+  const linksOf = (p: Row) => matchableLinks([...p.links, ...(p.quoted_links ?? [])]);
+  const target = await clustersOfLinks(posts.flatMap(linksOf));
   const touched = new Set<number>();
   for (const p of posts) {
-    const dest = p.links.map((l) => target.get(normalizeUrl(l))).find((c) => c != null && c !== p.articles.cluster_id);
+    const dest = linksOf(p).map((l) => target.get(normalizeUrl(l))).find((c) => c != null && c !== p.articles.cluster_id);
     if (dest == null) continue;
     const { error } = await supabase.from("articles").update({ cluster_id: dest }).eq("id", p.article_id).eq("cluster_id", p.articles.cluster_id);
     if (error) {
@@ -327,7 +359,9 @@ async function processSource(
   const known = await knownNorms([...byNorm.keys()]);
   for (const [norm, it] of byNorm) if (it.content_html) feedHtml.set(norm, it.content_html);
   // Posts X : rattachés à la news dont ils partagent le lien, si elle est déjà connue
-  const linkCluster = await clustersOfLinks([...byNorm.values()].flatMap((it) => it.x?.links ?? []));
+  // (liens du post d'abord, puis ceux du post cité ; jamais une page d'accueil ni un lien court non résolu)
+  const xLinks = (it: RawItem) => matchableLinks([...(it.x?.links ?? []), ...(it.x?.quoted_links ?? [])]);
+  const linkCluster = await clustersOfLinks([...byNorm.values()].flatMap(xLinks));
 
   // On propose un cluster existant aux nouveaux articles dont le titre est très proche.
   // Si un titre ressemble à un article du même lot pas encore enregistré, on enregistre
@@ -380,7 +414,7 @@ async function processSource(
         authors: it.authors?.length ? it.authors : null,
         cluster_id: known.has(urlNorm)
           ? null
-          : (it.x?.links.map((l) => linkCluster.get(normalizeUrl(l))).find((c) => c != null) ?? (isNew ? findCluster(index, tokens) : null)),
+          : (xLinks(it).map((l) => linkCluster.get(normalizeUrl(l))).find((c) => c != null) ?? (isNew ? findCluster(index, tokens) : null)),
       },
       tokens,
       fuzzy,
@@ -648,7 +682,7 @@ async function main() {
         sources: report,
         ...(stepFailed ? { step_errors: stepErrors } : {}),
         ...(hasFatal ? { error: errText(fatal).slice(0, 500) } : {}),
-        ...(ONLY_X ? { comptes_x: xAccountsReport(), reportes_temps: timeSkipped } : {}),
+        ...(ONLY_X ? { comptes_x: xAccountsReport(), fil_abonnements: xHomeReport(), ...shortLinkStats(), reportes_temps: timeSkipped } : {}),
       },
     });
     if (error) {
