@@ -618,13 +618,11 @@ async function main() {
       ? "error"
       : xPaused
         ? "partial"
-        : failures === 0
-          ? stepFailed
+        : failures === sourceCount && sourceCount > 0
+          ? "error"
+          : stepFailed || failures > sourceCount * 0.1
             ? "partial"
-            : "ok"
-          : failures === sourceCount
-            ? "error"
-            : "partial";
+            : "ok"; // quelques sources en panne (10 % au plus) : passage normal, elles sont signalées dans Réglages
     const { error } = await supabase.from("runs").insert({
       kind: ONLY_X ? "collect_x" : "collect",
       status,
