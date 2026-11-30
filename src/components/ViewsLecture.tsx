@@ -3,8 +3,7 @@
  * (reprise au paragraphe, requêtes en veille, à lire plus tard, écran mural, édition pliée, angles morts, chemins
  * de lecture). Composants serveur, aucune donnée nouvelle ; ce que tu mets de côté reste sur cet appareil.
  */
-import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
-import { withShown } from "@/lib/readlang-server";
+import { fillShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge } from "@/components/Magnitude";
@@ -177,13 +176,13 @@ const PRODUCTS: [string, string, RegExp][] = [
 const FEATURE = word(
   "lance|lancent|lancement|ajoute|ajoutent|ajout|intègre|intègrent|intégration|déploie|déploient|déploiement|arrive|arrivent|débarque|disponible|nouvelle fonction|nouvelles fonctions|nouveau mode|nouvelle version|mise à jour|permet|propose|dévoile|présente|sort|étend|teste|bêta",
 );
-type Lite = { id: number; title_fr: string | null; category: string | null; first_at: string; scope: number | null; consequence: number | null; source_count: number } & TitleFields & { shown?: string | null };
+type Lite = { id: number; title_fr: string | null; category: string | null; first_at: string; scope: number | null; consequence: number | null; source_count: number; shown?: string | null };
 async function monthLite(supabase: ViewProps["supabase"], theme?: string | null) {
   const since = new Date(Date.now() - 30 * D).toISOString();
   const res = await fetchPaged<Lite>((from, to) => {
     let q = supabase
       .from("clusters")
-      .select(`id, title_fr, category, first_at, scope, consequence, source_count, ${TITLE_EXTRA}`)
+      .select("id, title_fr, category, first_at, scope, consequence, source_count")
       .gte("first_at", since)
       .lte("first_at", new Date().toISOString())
       .gt("source_count", 0)
@@ -193,7 +192,6 @@ async function monthLite(supabase: ViewProps["supabase"], theme?: string | null)
     if (theme) q = q.eq("category", theme);
     return q.order("first_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
   }, 20000);
-  await withShown(res.data);
   return res;
 }
 export async function LigneVieProduitView({ supabase, params, base }: ViewProps) {
@@ -204,6 +202,8 @@ export async function LigneVieProduitView({ supabase, params, base }: ViewProps)
   if (!withNews.length) return <Empty>Aucune nouveauté de produit repérée dans les titres des 30 derniers jours.</Empty>;
   const cur = withNews.find((p) => p.slug === params.a) ?? withNews[0];
   const list = [...cur.list].sort((a, b) => Date.parse(a.first_at) - Date.parse(b.first_at));
+  // Titres dans la langue de lecture, lus pour les seules news affichées
+  await fillShown(supabase, list);
   const first = Date.now() - 30 * D;
   const W = 640;
   const xOf = (iso: string) => 12 + ((Date.parse(iso) - first) / (30 * D)) * (W - 24);
@@ -375,7 +375,7 @@ export async function SagaView({ supabase, rows, dossiers, params, base }: ViewP
     (from, to) =>
       supabase
         .from("clusters")
-        .select(`id, title_fr, category, first_at, scope, consequence, source_count, ${TITLE_EXTRA}`)
+        .select("id, title_fr, category, first_at, scope, consequence, source_count")
         .eq("dossier_id", dId)
         .gt("source_count", 0)
         .eq("x_only", false)
@@ -387,7 +387,7 @@ export async function SagaView({ supabase, rows, dossiers, params, base }: ViewP
     2000,
   );
   if (error) return <Failed />;
-  await withShown(data);
+  await fillShown(supabase, data);
   if (!data.length) return <Empty>Ce dossier n&apos;a pas d&apos;épisode visible.</Empty>;
   const chapters: Lite[][] = [];
   for (const e of [...data].sort((x, y) => Date.parse(x.first_at) - Date.parse(y.first_at) || x.id - y.id)) {

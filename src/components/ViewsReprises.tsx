@@ -3,8 +3,7 @@
  * heures de publication par rédaction (articles, mentions), langue et type des sources, dates des news.
  * On ne sait pas qui a repris qui : l'ordre affiché est l'ordre d'arrivée.
  */
-import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
-import { withShown } from "@/lib/readlang-server";
+import { fillShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge } from "@/components/Magnitude";
@@ -628,7 +627,7 @@ export async function SemaineSemaineView({ supabase, cats }: ViewProps) {
 }
 
 // G4 38. Le mois en une page : les 10 affaires du mois, leur taille et leur durée
-type MonthRow = TitleFields & { shown?: string | null; id: number; dossier_id: number | null; first_at: string; source_count: number; category: string | null; title_fr: string | null };
+type MonthRow = { shown?: string | null; id: number; dossier_id: number | null; first_at: string; source_count: number; category: string | null; title_fr: string | null };
 export async function MoisPageView({ supabase, base }: ViewProps) {
   const nowDubai = new Date(Date.now() + 4 * H);
   const monthStart = Date.UTC(nowDubai.getUTCFullYear(), nowDubai.getUTCMonth(), 1) - 4 * H;
@@ -637,7 +636,7 @@ export async function MoisPageView({ supabase, base }: ViewProps) {
     (from, to) =>
       supabase
         .from("clusters")
-        .select(`id, dossier_id, first_at, source_count, category, title_fr, ${TITLE_EXTRA}`)
+        .select("id, dossier_id, first_at, source_count, category, title_fr")
         .gte("first_at", new Date(monthStart).toISOString())
         .gt("source_count", 0)
         .eq("x_only", false)
@@ -648,7 +647,6 @@ export async function MoisPageView({ supabase, base }: ViewProps) {
     20000,
   );
   if (error) return <Failed />;
-  await withShown(data);
   const g = new Map<number, MonthRow[]>();
   for (const r of data) g.set(r.dossier_id!, [...(g.get(r.dossier_id!) ?? []), r]);
   const top = [...g]
@@ -660,6 +658,8 @@ export async function MoisPageView({ supabase, base }: ViewProps) {
   const { data: ds, error: e2 } = await supabase.from("dossiers").select("id, title_fr").in("id", top.map((x) => x.id));
   if (e2) return <Failed />;
   for (const x of ds ?? []) names.set(x.id, x.title_fr);
+  // Titre de repli (dossier sans nom) dans la langue de lecture, lu pour les seules news principales
+  await fillShown(supabase, top.map((x) => [...x.list].sort((a, b) => b.source_count - a.source_count)[0]));
   const partial = COLLECT_START > monthStart;
   return (
     <div className="flex flex-col gap-5">

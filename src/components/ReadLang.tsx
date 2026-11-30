@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useId, useTransition } from "react";
+import { createContext, useContext, useEffect, useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { READ_LANG_COOKIE, type ReadLang } from "@/lib/readlang";
 import { IconLanguage } from "./Icons";
@@ -15,12 +15,16 @@ export const useReadLang = () => useContext(Ctx);
 
 /** Réglage « Langue de lecture » du menu : Originale | Français, mémorisé un an, pour tout le site */
 export function ReadLangSwitch({ compact = false }: { compact?: boolean }) {
-  const mode = useReadLang();
+  const server = useReadLang();
   const router = useRouter();
   const [pending, start] = useTransition();
+  // Choix affiché tout de suite, avant la réponse du serveur ; un second clic remplace le premier
+  const [mode, setMode] = useState<ReadLang>(server);
+  useEffect(() => setMode(server), [server]);
   const name = useId();
   const set = (v: ReadLang) => {
     if (v === mode) return;
+    setMode(v);
     document.cookie = `${READ_LANG_COOKIE}=${v}; path=/; max-age=31536000; samesite=lax`;
     start(() => router.refresh());
   };
@@ -60,5 +64,6 @@ export function ReadLangSwitch({ compact = false }: { compact?: boolean }) {
 export function LangText({ vo, fr }: { vo: string | null | undefined; fr: string | null | undefined }) {
   const mode = useReadLang();
   const text = mode === "fr" ? fr || vo : vo || fr;
-  return <span lang={mode === "fr" && fr ? "fr" : undefined}>{text ?? ""}</span>;
+  // La langue suit le texte réellement affiché (un repli anglais en mode FR n'est pas marqué français)
+  return <span lang={text && text === fr && text !== vo ? "fr" : undefined}>{text ?? ""}</span>;
 }

@@ -3,6 +3,7 @@
  * et charge en entier celles qu'elle affiche.
  */
 import { LangText } from "./ReadLang";
+import { shownNewsTitle } from "@/lib/readlang";
 import type { ReadLang } from "@/lib/readlang";
 import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -101,7 +102,7 @@ export function QuartiersView({ rows, dossiers, cats, scope, base }: ViewProps) 
 }
 
 // 3. La loupe : un dossier (ou une news seule) et ses épisodes de la période, dans l'ordre
-export async function LoupeView({ supabase, rows, dossiers, params, base, scope }: ViewProps) {
+export async function LoupeView({ supabase, rows, dossiers, params, base, scope, readLang }: ViewProps) {
   // On ne montre que des news de la période déjà chargée : un identifiant hors période ne déclenche aucune lecture
   const byId = new Map(rows.map((r) => [r.id, r]));
   const groups = new Map<number, ViewRow[]>();
@@ -144,7 +145,7 @@ export async function LoupeView({ supabase, rows, dossiers, params, base, scope 
     if (c) ordered.push({ id: c.id } as ViewRow);
   }
   const episodes = ordered.map((r) => full.get(r.id)).filter((c): c is Cluster => !!c);
-  const title = members && dossierId != null ? nameOf(dossierId, members) : (episodes[0] ? (rows.find((r) => r.id === episodes[0].id)?.shown ?? episodes[0].title_fr) : "") ?? "";
+  const title = members && dossierId != null ? nameOf(dossierId, members) : (episodes[0] ? shownNewsTitle(episodes[0], readLang) : "") ?? "";
   const mag = new Map(rows.map((r) => [r.id, r.m]));
 
   // Dossier choisi dans la liste : il se déplie à sa place, sans remonter en haut de la page
@@ -168,7 +169,7 @@ export async function LoupeView({ supabase, rows, dossiers, params, base, scope 
                   </span>
                 </div>
                 <NewsLink c={c} className="mt-1 block font-serif text-lg/7 font-semibold text-fg" />
-                {c.summary_fr && <p className="m-0 mt-1 text-[15px]/6 text-body"><LangText vo={describe(c).excerpt} fr={c.summary_fr} /></p>}
+                {(c.summary_fr || describe(c).excerpt) && <p className="m-0 mt-1 text-[15px]/6 text-body"><LangText vo={describe(c).excerpt} fr={c.summary_fr} /></p>}
               </li>
             ))}
           </ol>
@@ -328,7 +329,7 @@ export async function MurView({ supabase, rows, scope }: ViewProps) {
           <h2 className="m-0 mt-2 font-serif text-3xl/9 font-black md:text-5xl/[56px]">
             <NewsLink c={L} />
           </h2>
-          {L.summary_fr && <p className="m-0 mt-3 max-w-3xl font-serif text-lg/8 text-body"><LangText vo={describe(L).excerpt} fr={L.summary_fr} /></p>}
+          {(L.summary_fr || describe(L).excerpt) && <p className="m-0 mt-3 max-w-3xl font-serif text-lg/8 text-body"><LangText vo={describe(L).excerpt} fr={L.summary_fr} /></p>}
         </section>
       )}
       <div className="grid gap-6 md:grid-cols-3 md:divide-x md:divide-line">
@@ -343,7 +344,7 @@ export async function MurView({ supabase, rows, scope }: ViewProps) {
               <h3 className="m-0 font-serif text-xl/7 font-bold">
                 <NewsLink c={c} />
               </h3>
-              {c.summary_fr && <p className="m-0 text-[15px]/6 text-muted"><LangText vo={describe(c).excerpt?.split(/(?<=[.!?])\s/)[0]} fr={c.summary_fr.split(/(?<=[.!?])\s/)[0]} /></p>}
+              {(c.summary_fr || describe(c).excerpt) && <p className="m-0 text-[15px]/6 text-muted"><LangText vo={describe(c).excerpt?.split(/(?<=[.!?])\s/)[0]} fr={c.summary_fr?.split(/(?<=[.!?])\s/)[0]} /></p>}
             </section>
           );
         })}

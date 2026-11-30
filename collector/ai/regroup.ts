@@ -13,9 +13,9 @@ import { logStep } from "../lib/steplog";
 import { pairsToCheck, type RegroupRow } from "./regroup-match";
 
 export async function prepare(out: string, token: string) {
-  const data = must(await publicDb().rpc("regroup_recent", { p_token: token }), "lecture des news notées") as { as_of: string; news: RegroupRow[]; sem?: Record<string, number[]> };
+  const data = must(await publicDb().rpc("regroup_recent", { p_token: token }), "lecture des news notées") as { as_of: string; news: RegroupRow[]; sem?: Record<string, number[]>; sem_skipped?: number[] };
   // sem : voisines par le sens (empreintes gratuites), en plus des mots partagés
-  const { items, deferred } = pairsToCheck(data.news, data.sem ?? {});
+  const { items, deferred } = pairsToCheck(data.news, data.sem ?? {}, data.sem_skipped ?? []);
   const cands: Record<string, number[]> = {};
   // Les news jamais examinées sans doublon possible sont marquées examinées tout de suite
   for (const n of data.news) if (!n[5] && !deferred.has(n[0])) cands[String(n[0])] = [];

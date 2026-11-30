@@ -2,8 +2,7 @@
  * Vues du lot 14 : naviguer, chercher et lire autrement (galerie 4). Composants serveur, aucune donnée nouvelle.
  * La recherche porte sur les titres français des news de la période ; heures et jours de Dubaï.
  */
-import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
-import { withShown } from "@/lib/readlang-server";
+import { fillShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
@@ -212,11 +211,11 @@ export async function ParDateView({ supabase, params, base }: ViewProps) {
     relevance: number | null;
     popularity: number;
     shown?: string | null;
-  } & TitleFields>(
+  }>(
     (from, to) =>
       supabase
         .from("clusters")
-        .select(`id, first_at, title_fr, category, relevance, popularity, ${TITLE_EXTRA}`)
+        .select("id, first_at, title_fr, category, relevance, popularity")
         .gte("first_at", since)
         .eq("x_only", false)
         .gt("source_count", 0)
@@ -226,7 +225,6 @@ export async function ParDateView({ supabase, params, base }: ViewProps) {
     CAP,
   );
   if (error) return <Failed />;
-  await withShown(data);
   const capped = data.length >= CAP;
   const byDay = new Map<string, typeof data>();
   for (const c of data) {
@@ -256,6 +254,8 @@ export async function ParDateView({ supabase, params, base }: ViewProps) {
   const month = (d: string) =>
     new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { month: "short" });
   const SHOWN = 20;
+  // Titres dans la langue de lecture, lus pour les seules news affichées du jour choisi
+  await fillShown(supabase, items.slice(0, SHOWN));
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-muted">

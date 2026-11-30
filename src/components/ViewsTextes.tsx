@@ -3,8 +3,7 @@
  * résumés et textes complets déjà collectés, titres de chaque rédaction, compteurs X, avis de l'IA sur chaque news
  * (promo, spam, vide), date d'ajout des sources, et montants repérés dans les titres. Heures de Dubaï.
  */
-import { TITLE_EXTRA, type TitleFields } from "@/lib/readlang";
-import { withShown } from "@/lib/readlang-server";
+import { fillShown } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge } from "@/components/Magnitude";
@@ -696,13 +695,13 @@ export async function EffetRecrutementView({ supabase, scope, base }: ViewProps)
 // ---------- Argent ----------
 
 /** Les titres des 30 derniers jours (mêmes news visibles que les vues), pour les vues « du mois » */
-type Lite = { id: number; title_fr: string | null; category: string | null; first_at: string } & TitleFields & { shown?: string | null };
+type Lite = { id: number; title_fr: string | null; category: string | null; first_at: string; shown?: string | null };
 async function monthRows(supabase: ViewProps["supabase"], theme?: string | null) {
   const since = new Date(Date.now() - 30 * D).toISOString();
   const res = await fetchPaged<Lite>((from, to) => {
     let q = supabase
       .from("clusters")
-      .select(`id, title_fr, category, first_at, ${TITLE_EXTRA}`)
+      .select("id, title_fr, category, first_at")
       .gte("first_at", since)
       .gt("source_count", 0)
       .eq("x_only", false)
@@ -711,7 +710,6 @@ async function monthRows(supabase: ViewProps["supabase"], theme?: string | null)
     if (theme) q = q.eq("category", theme);
     return q.order("first_at", { ascending: false }).order("id", { ascending: false }).range(from, to);
   }, 20000);
-  await withShown(res.data);
   return res;
 }
 const isRaise = (s: string) => {
@@ -818,6 +816,8 @@ export async function ArgentParThemeView({ supabase, cats, base }: ViewProps) {
   if (error) return <Failed />;
   const raises = data.filter((r) => isRaise(r.title_fr ?? "")).map((r) => ({ r, a: raisedOf(r.title_fr ?? "") }));
   if (!raises.length) return <Empty>Aucune levée de fonds repérée dans les titres des 30 derniers jours.</Empty>;
+  // Titres affichés dans la langue de lecture, lus pour les seules levées
+  await fillShown(supabase, raises.map((x) => x.r));
   const known = new Set(cats.map((c) => c.slug));
   const groups = [...cats.map((c) => ({ key: c.slug, name: c.name, slug: c.slug as string | null })), { key: "_", name: "Sans thème identifié", slug: null }]
     .map((g) => {
@@ -894,6 +894,7 @@ export async function CompteurMilliardsView({ supabase, cats, base }: ViewProps)
     .filter((x) => x.a && x.a.value >= 1e8)
     .sort((x, y) => Date.parse(x.r.first_at) - Date.parse(y.r.first_at));
   if (!list.length) return <Empty>Aucun investissement chiffré dans le calcul repéré dans les titres des 30 derniers jours.</Empty>;
+  await fillShown(supabase, list.map((x) => x.r));
   const total = (cur: string) => list.filter((x) => x.a!.cur === cur).reduce((s, x) => s + x.a!.value, 0);
   const usd = total("$");
   const eur = total("€");
@@ -959,6 +960,7 @@ export async function InvestisseursView({ supabase, cats, base }: ViewProps) {
   }
   const list = [...deals.values()].sort((a, b) => b.list.length - a.list.length || a.name.localeCompare(b.name, "fr"));
   if (!list.length) return <Empty>Aucun investisseur nommé dans les titres de levées des 30 derniers jours.</Empty>;
+  await fillShown(supabase, list.slice(0, 40).flatMap((d) => d.list.map((x) => x.r)));
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">

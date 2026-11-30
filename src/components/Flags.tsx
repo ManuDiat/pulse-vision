@@ -22,6 +22,7 @@ export const LANG_NAME: Record<string, string> = {
   "en-US": "anglais",
   "en-GB": "anglais",
   "en-IN": "anglais",
+  en: "anglais",
 };
 
 /** Article lu dans sa langue (français ou anglais) : le drapeau dit le pays du média, pas une traduction */
@@ -30,11 +31,14 @@ const NATIVE: Record<string, string> = {
   "en-US": "Article en anglais, média américain ou international",
   "en-GB": "Article en anglais, média britannique",
   "en-IN": "Article en anglais, média indien",
+  en: "Article en anglais",
 };
 
 // Médias anglophones d'un autre pays que les États-Unis, repérés par leur domaine (sans IA)
 const GB_HOSTS = /(^|\.)(bbc\.com|theguardian\.com|ft\.com|economist\.com|reuters\.com|sky\.com|newscientist\.com|theregister\.com|independent\.co\.uk|telegraph\.co\.uk|thetimes\.com|cityam\.com|sifted\.eu|uktech\.news|techradar\.com|computerweekly\.com|standard\.co\.uk|dailymail\.com|deepmind\.google|deepmind\.com|techuk\.org|thestack\.technology|itpro\.com)$|\.uk$/;
 const IN_HOSTS = /(^|\.)(analyticsindiamag\.com|aimresearch\.co|economictimes\.com|indiatimes\.com|yourstory\.com|medianama\.com|inc42\.com|livemint\.com|thehindu\.com|hindustantimes\.com|moneycontrol\.com|ndtv\.com|business-standard\.com|entrackr\.com)$|\.in$/;
+
+const OTHER_EN_HOSTS = /\.(au|ca|ie|nz|sg|za|hk|ph|ng|ke)$|(^|\.)(abc\.net\.au|theglobeandmail\.com|scmp\.com|straitstimes\.com|irishtimes\.com|thestar\.com|cbc\.ca|smh\.com\.au|afr\.com|itnews\.com\.au|betakit\.com|technode\.com|kr-asia\.com|restofworld\.org|koreaherald\.com|koreatimes\.co\.kr|japantimes\.co\.jp|taipeitimes\.com|focustaiwan\.tw|digitimes\.com|nikkei\.com|asia\.nikkei\.com|thenationalnews\.com|gulfnews\.com|khaleejtimes\.com)$/;
 
 /**
  * Drapeau d'une news lue dans sa langue : français, ou anglais avec le pays du média (domaine de l'article).
@@ -53,6 +57,8 @@ export function nativeFlag(isFrench: boolean, url: string | null | undefined, ho
   h = h.replace(/^www\./, "");
   if (GB_HOSTS.test(h)) return "en-GB";
   if (IN_HOSTS.test(h)) return "en-IN";
+  // Autres pays anglophones repérables (Australie, Canada, Irlande, Singapour…) : pas de drapeau américain trompeur
+  if (OTHER_EN_HOSTS.test(h)) return "en";
   return "en-US";
 }
 

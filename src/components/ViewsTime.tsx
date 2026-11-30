@@ -47,7 +47,7 @@ export function dossiersOf(rows: ViewRow[], names: Map<number, string>) {
     const cats = new Map<string, number>();
     for (const i of items) if (i.category) cats.set(i.category, (cats.get(i.category) ?? 0) + 1);
     const category = [...cats.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-    return { id, name: names.get(id) ?? items.map(title).find((t) => t !== "Sans titre") ?? "Sans titre", items, category, first: t(items[0]), last: t(items[items.length - 1]) };
+    return { id, name: names.get(id) ?? items.map((i) => i.shown ?? i.title_fr).find((t) => !!t?.trim()) ?? "Sans titre", items, category, first: t(items[0]), last: t(items[items.length - 1]) };
   });
 }
 

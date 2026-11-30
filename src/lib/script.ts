@@ -7,6 +7,7 @@ export const NON_LATIN = /[\u0370-\u03FF\u0400-\u04FF\u0590-\u06FF\u0E00-\u0E7F\
 export const mostlyNonLatin = (text: string) => {
   // Lettres seulement, des deux côtés du rapport : les chiffres d'une écriture non latine ne comptent pas
   const letters = text.match(/\p{L}/gu) ?? [];
-  return letters.length > 0 && letters.filter((l) => NON_LATIN.test(l)).length / letters.length >= 0.3;
+  // Toute lettre hors de l'alphabet latin compte (devanagari, thaï, kana…), pas seulement les plages de NON_LATIN
+  return letters.length > 0 && letters.filter((l) => !/\p{Script=Latin}/u.test(l)).length / letters.length >= 0.3;
 };
 
