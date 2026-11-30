@@ -1,3 +1,5 @@
+import { shownSummary } from "@/lib/readlang";
+import { getReadLang } from "@/lib/readlang-server";
 /**
  * Vues du lot 15 : montrer et relier (galerie 4). Composants serveur (le kiosque et la copie de carte ont un petit
  * composant client). Aucune donnée nouvelle ; repérages dans les titres français. Heures de Dubaï.
@@ -25,11 +27,16 @@ const Dot = ({ slug }: { slug: string | null }) => <span className="inline-block
 const MAG = { majeure: "Majeure", notable: "Notable", mineure: "Mineure" } as const;
 const themeName = (cats: ViewProps["cats"], slug: string | null) => cats.find((c) => c.slug === slug)?.name ?? "Non classé";
 async function summaries(supabase: ViewProps["supabase"], ids: number[]) {
+  // Résumé dans la langue de lecture du menu
+  const mode = await getReadLang();
   const out = new Map<number, string>();
   for (const part of chunks(ids, 100)) {
-    const { data, error } = await supabase.from("clusters").select("id, summary_fr").in("id", part);
+    const { data, error } = await supabase.from("clusters").select("id, summary_fr, summary_en").in("id", part);
     if (error) return null;
-    for (const c of data ?? []) if (c.summary_fr) out.set(c.id, c.summary_fr);
+    for (const c of data ?? []) {
+      const s = shownSummary(c, mode);
+      if (s) out.set(c.id, s);
+    }
   }
   return out;
 }

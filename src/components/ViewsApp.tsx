@@ -1,3 +1,5 @@
+import { shownSummary } from "@/lib/readlang";
+import { getReadLang } from "@/lib/readlang-server";
 /**
  * Vues du lot 19 (galerie 4) : fonctions de l'appli. Deux panneaux, signets, palette de commandes,
  * thèmes hésitants (lecture seule), tri à l'aveugle, première page bis.
@@ -37,7 +39,8 @@ export async function DeuxPanneauxView({ supabase, rows, cats, scope, params, ba
   const cur = inPeriod ?? top[0];
   // La news demandée hors des 40 premières reste dans la liste, en tête, pour garder un lien marqué
   const list = inPeriod && !top.some((r) => r.id === inPeriod.id) ? [inPeriod, ...top] : top;
-  const { data, error } = await supabase.from("clusters").select("summary_fr, long_fr").eq("id", cur.id).maybeSingle();
+  const { data, error } = await supabase.from("clusters").select("summary_fr, summary_en, long_fr").eq("id", cur.id).maybeSingle();
+  const summary = data ? shownSummary(data, await getReadLang()) : null;
   const catName = new Map(cats.map((c) => [c.slug, c.name]));
   const paras = (data?.long_fr ?? "").split(/\n\s*\n/).map((p: string) => p.trim()).filter(Boolean);
   return (
@@ -83,8 +86,8 @@ export async function DeuxPanneauxView({ supabase, rows, cats, scope, params, ba
             <p className="m-0 text-sm text-muted">Le résumé n&apos;a pas pu être lu. Réessaie dans un instant.</p>
           ) : !data ? (
             <p className="m-0 text-sm text-muted">Cette news n&apos;est plus disponible.</p>
-          ) : data.summary_fr ? (
-            <p className="m-0 text-body">{data.summary_fr}</p>
+          ) : summary ? (
+            <p className="m-0 text-body">{summary}</p>
           ) : (
             <p className="m-0 text-sm text-muted">Pas encore de résumé.</p>
           )}

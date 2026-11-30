@@ -1,9 +1,10 @@
+import { shownSummary } from "@/lib/readlang";
 /**
  * Vues du lot 23 (galeries 2, 3 et 4) : modèles, produits, villes, sagas de dossiers, et fonctions de lecture
  * (reprise au paragraphe, requêtes en veille, à lire plus tard, écran mural, édition pliée, angles morts, chemins
  * de lecture). Composants serveur, aucune donnée nouvelle ; ce que tu mets de côté reste sur cet appareil.
  */
-import { fillShown } from "@/lib/readlang-server";
+import { fillShown, getReadLang } from "@/lib/readlang-server";
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge } from "@/components/Magnitude";
@@ -67,11 +68,13 @@ function NewsPicker({ list, current, slug, base, label }: { list: ViewRow[]; cur
 }
 /** Résumés et versions longues des news demandées */
 async function textsOf(supabase: ViewProps["supabase"], ids: number[]) {
+  // Résumé dans la langue de lecture du menu ; la version longue n'existe qu'en français
+  const mode = await getReadLang();
   const out = new Map<number, { summary: string | null; long: string | null }>();
   for (const part of chunks(ids)) {
-    const { data, error } = await supabase.from("clusters").select("id, summary_fr, long_fr").in("id", part);
+    const { data, error } = await supabase.from("clusters").select("id, summary_fr, summary_en, long_fr").in("id", part);
     if (error) return null;
-    for (const c of (data ?? []) as { id: number; summary_fr: string | null; long_fr: string | null }[]) out.set(c.id, { summary: c.summary_fr?.trim() || null, long: c.long_fr?.trim() || null });
+    for (const c of (data ?? []) as { id: number; summary_fr: string | null; summary_en: string | null; long_fr: string | null }[]) out.set(c.id, { summary: shownSummary(c, mode), long: c.long_fr?.trim() || null });
   }
   return out;
 }
