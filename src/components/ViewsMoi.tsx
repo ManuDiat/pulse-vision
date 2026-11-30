@@ -16,7 +16,7 @@ import { RANK } from "@/lib/bubbles";
 import { magnitudeOf } from "@/lib/magnitude";
 import { freshness, halfLifeFor, meScore, weightOf, worldScore } from "@/lib/priority";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
-import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow, themesOf } from "@/lib/viewdata";
 
 const H = 3600_000;
 const D = 24 * H;
@@ -65,7 +65,7 @@ async function judgedSince(supabase: ViewProps["supabase"], since: number | null
       const iso = new Date(since).toISOString();
       q = q.or(`verdict_at.gte.${iso},and(verdict_at.is.null,first_at.gte.${iso})`);
     }
-    if (opts.theme) q = q.eq("category", opts.theme);
+    if (opts.theme) q = q.in("category", opts.theme.split(","));
     return q.order("verdict_at", { ascending: false, nullsFirst: false }).order("id", { ascending: false }).range(from, to);
   }, JUDGED_MAX);
   await withShown(data);
@@ -289,7 +289,7 @@ export async function LecturesMondeView({ supabase, rows, cats, scope, base }: V
     if (e2) return <Failed />;
     for (const c of (cs ?? []) as { id: number; category: string | null }[]) catOf.set(c.id, c.category);
   }
-  const opened = ids.filter((id) => catOf.has(id) && (!base.theme || catOf.get(id) === base.theme));
+  const opened = ids.filter((id) => catOf.has(id) && (!base.theme || themesOf(base).includes(catOf.get(id) ?? "")));
   const majors = rows.filter((r) => (r.m === "majeure" || r.m === "notable") && t(r) >= since);
   if (!opened.length) return <Empty>Tu n&apos;as ouvert aucune news {scope}.{trackNote(asked)}</Empty>;
   const known = new Set(cats.map((c) => c.slug));

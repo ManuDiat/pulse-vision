@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAuth } from "@/lib/session";
 import { db } from "@/lib/supabase";
+import { actorBySlug } from "@/lib/actors";
 
 type Tab = "sujets";
 
@@ -140,4 +141,28 @@ export async function purgeTopic(form: FormData) {
   const id = int(form.get("id"), 1, 2 ** 31 - 1, 0);
   const { error } = await db().from("topics").delete().eq("id", id).not("archived_at", "is", null);
   done("sujets", error ? `Erreur : ${error.message}` : "Sujet et dates clés supprimés définitivement.");
+}
+
+/** Acteur repéré → un de tes sujets suivis, avec ses mots repères comme variantes sûres. */
+export async function followActor(form: FormData) {
+  await requireAuth();
+  const actor = actorBySlug.get(text(form.get("slug"), 40));
+  if (!actor) done("sujets", "Acteur introuvable.");
+  const f = new FormData();
+  f.set("name", actor.name);
+  f.set("terms", actor.words.join(", "));
+  f.set("ai_key_dates", "on");
+  await addTopic(f);
+}
+
+/** Masque (ou réaffiche) un acteur repéré dans les filtres et toutes les vues. */
+export async function toggleActor(form: FormData) {
+  await requireAuth();
+  const actor = actorBySlug.get(text(form.get("slug"), 40));
+  if (!actor) done("sujets", "Acteur introuvable.");
+  const hide = form.get("hide") === "1";
+  const { error } = hide
+    ? await db().from("actor_prefs").upsert({ slug: actor.slug, hidden_at: new Date().toISOString() })
+    : await db().from("actor_prefs").delete().eq("slug", actor.slug);
+  done("sujets", error ? `Erreur : ${error.message}` : hide ? `« ${actor.name} » est masqué dans les filtres et les vues.` : `« ${actor.name} » est de retour.`);
 }

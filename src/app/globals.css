@@ -34,3 +34,16 @@ body {
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* Mouvements de l'interface (30/11, version « Ligne claire ») : courts, coupés si l'appareil demande moins d'animation */
+@keyframes pv-pop { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes pv-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pv-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes pv-side { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Arrivée d'une page : le contenu glisse en place au lieu d'apparaître d'un coup */
+@keyframes pv-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+/* Sans « forwards » : une fois l'animation finie, plus de transform, donc les volets fixed restent collés à l'écran */
+.pv-enter { animation: pv-enter .22s cubic-bezier(.2,.8,.2,1) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .pv-enter { animation: none !important; }
+}

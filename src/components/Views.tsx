@@ -445,12 +445,12 @@ export async function FlashView({ supabase, rows, dossiers, scope, base }: ViewP
   if (!picks.some((r) => byId.has(r.id))) return <Empty>Impossible de charger les news {scope}. Recharge la page dans un instant.</Empty>;
   return (
     <div className="flex flex-col gap-3">
-      <ol className="-mx-4 m-0 flex list-none snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 md:mx-0 md:px-0">
+      <ol className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
         {picks.map((r, i) => {
           const c = byId.get(r.id);
           if (!c) return null;
           return (
-            <li key={r.id} className="flex w-[85%] shrink-0 snap-start flex-col gap-3 rounded-2xl border border-line bg-card p-5 md:w-[46%]">
+            <li key={r.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
               <div className="flex items-center justify-between gap-2 text-xs text-subtle">
                 <span className="font-serif text-xl font-bold text-accent tabular-nums">{i + 1}</span>
                 <MagnitudeBadge m={r.m} />

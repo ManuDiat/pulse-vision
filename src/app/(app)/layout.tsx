@@ -6,6 +6,23 @@ import { getTopics } from "@/lib/topics";
 import { Tracker } from "@/components/Tracker";
 import { ReadLangProvider } from "@/components/ReadLang";
 import { getReadLang } from "@/lib/readlang-server";
+import { CommandPalette, type PaletteItem } from "@/components/CommandPalette";
+import { VIEWS } from "@/lib/views";
+
+const PAGES: [string, string][] = [
+  ["Accueil", "/accueil"],
+  ["Briefing", "/"],
+  ["Fil", "/fil"],
+  ["Mes questions", "/questions"],
+  ["Toutes les vues", "/vues"],
+  ["Archives", "/archives"],
+  ["Mes intéressants", "/archives?avis=interessant"],
+  ["Dates clés", "/frise"],
+  ["Bilans du lundi", "/bilans"],
+  ["Réglages", "/reglages"],
+  ["Mes sujets (Réglages)", "/reglages?onglet=sujets"],
+  ["Acteurs repérés (Réglages)", "/reglages?onglet=sujets#acteurs"],
+];
 
 export default async function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   await requireAuth();
@@ -16,8 +33,16 @@ export default async function AppLayout({ children }: Readonly<{ children: React
     getReadLang(),
   ]);
 
+  const palette: PaletteItem[] = [
+    ...PAGES.map(([label, href]) => ({ kind: "Page" as const, label, href })),
+    ...topics.map((t) => ({ kind: "Sujet" as const, label: t.name, hint: "Ton sujet suivi", href: `/fil?sujet=${encodeURIComponent(t.slug)}` })),
+    ...(categories ?? []).map((c) => ({ kind: "Thème" as const, label: c.name, hint: "Le fil de ce thème", href: `/fil?cat=${encodeURIComponent(c.slug)}` })),
+    ...VIEWS.filter((v) => v.ready).map((v) => ({ kind: "Vue" as const, label: v.name, hint: v.question, href: `/vues?v=${v.slug}` })),
+  ];
+
   return (
     <ReadLangProvider value={readLang}>
+    <CommandPalette items={palette} />
     <div className="mx-auto flex max-w-7xl flex-col md:flex-row">
       <Suspense>
         <SideNav categories={categories ?? []} topics={topics} failing={failing ?? 0} />

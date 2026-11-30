@@ -10,7 +10,9 @@ import { ACTORS, at, dayLabel, dayOf, dossiersOf, dur, t, title } from "@/compon
 import type { ViewProps } from "@/components/Views";
 import { RANK, toBubbles } from "@/lib/bubbles";
 import { byPriority, chunks } from "@/lib/tiers";
-import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { VIEW_PERIODS, acteursOf, topicLinks, viewHref, type ViewBase, type ViewRow, suivisOf } from "@/lib/viewdata";
+import { WIDE_ACTORS, nameKey } from "@/lib/actors";
+import { AffairIcons, FullTitle } from "@/components/AffairIcons";
 
 const H = 3600_000;
 const frame = "overflow-hidden rounded-xl border border-line bg-[radial-gradient(ellipse_at_50%_45%,#161a21_0%,#0c0e12_70%)]";
@@ -101,7 +103,8 @@ export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) 
           <ul className="m-0 flex list-none flex-col gap-3 p-0">
             {ds.map((d) => (
               <li key={d.id} className="grid gap-1 md:grid-cols-[34%_1fr] md:items-center">
-                <Link href={viewHref(base, "loupe", { dossier: d.id })} className="truncate pr-3 text-sm text-body hover:text-fg">
+                <FullTitle text={d.name}>
+                <Link href={viewHref(base, "loupe", { dossier: d.id })} className="block truncate pr-3 text-sm text-body hover:text-fg">
                   {d.name}
                   <span className="sr-only">
                     {" "}
@@ -109,6 +112,7 @@ export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) 
                     {d.items.some((i) => i.m === "majeure") ? `, dont ${plural(d.items.filter((i) => i.m === "majeure").length, "majeure")}` : ""}
                   </span>
                 </Link>
+                </FullTitle>
                 <span className="relative h-5" aria-hidden="true">
                   <span className="absolute top-1/2 h-px bg-line-strong" style={{ left: x(d.first), width: `calc(${x(d.last)} - ${x(d.first)})` }} />
                   {d.items.map((i) => (
@@ -131,21 +135,29 @@ export function SemaineView({ rows, dossiers, scope, params, base }: ViewProps) 
 
 // 2. Carte d'un sujet suivi : tes sujets (Réglages) ou une grande entreprise
 export async function SujetView({ supabase, rows, dossiers, cats, scope, params, base }: ViewProps) {
-  const { data: topics, error: topicsError } = await supabase.from("topics").select("id, slug, name").order("name");
+  const { data: topics, error: topicsError } = await supabase.from("topics").select("id, slug, name").is("archived_at", null).order("name");
   if (topicsError) return <Empty>Tes sujets suivis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
   const mine = ((topics ?? []) as { id: number; slug: string; name: string }[]).map((tp) => ({ key: `s${tp.id}`, slug: tp.slug as string | null, name: tp.name, topic: tp.id }));
-  const actors = ACTORS.map(([name]) => ({ key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), slug: null as string | null, name, topic: null as number | null }));
+  // Acteurs repérés (sans ceux masqués, ni ceux qui portent déjà le nom d'un de tes sujets)
+  const mineNames = new Set(mine.map((m) => nameKey(m.name)));
+  const actors = ACTORS.filter(([name]) => !mineNames.has(nameKey(name))).map(([name]) => ({ key: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), slug: null as string | null, name, topic: null as number | null }));
   const choices = [...mine, ...actors];
   // Avec le filtre « Sujet suivi », la carte s'ouvre sur ce sujet
-  const pick = (base.suivi ? choices.find((c) => c.slug === base.suivi) : undefined) ?? choices.find((c) => c.key === params.sujet) ?? choices[0];
+  const pick = (base.suivi ? choices.find((c) => c.slug === suivisOf(base)[0]) : undefined) ?? choices.find((c) => c.key === params.sujet) ?? choices[0];
+  if (!pick)
+    return (
+      <Empty>
+        Aucun sujet à montrer : tu ne suis encore aucun sujet et tous les acteurs repérés sont masqués.{" "}
+        <Link href="/reglages?onglet=sujets" className="text-accent underline underline-offset-4">
+          Gérer mes sujets
+        </Link>
+      </Empty>
+    );
   let list: ViewRow[];
   if (pick.topic != null) {
-    const ids = new Set<number>();
-    for (const part of chunks(rows.map((r) => r.id))) {
-      const { data, error } = await supabase.from("cluster_topics").select("cluster_id").eq("topic_id", pick.topic).in("cluster_id", part);
-      if (error) return <Empty>Les news de ce sujet n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
-      for (const r of (data ?? []) as { cluster_id: number }[]) ids.add(r.cluster_id);
-    }
+    const { links, error } = await topicLinks(supabase, rows.map((r) => r.id), [pick.topic]);
+    if (error) return <Empty>Les news de ce sujet n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
+    const ids = new Set(links.map((l) => l.cluster_id));
     list = rows.filter((r) => ids.has(r.id));
   } else {
     const test = ACTORS.find(([n]) => n === pick.name)![1];
@@ -155,13 +167,27 @@ export async function SujetView({ supabase, rows, dossiers, cats, scope, params,
   const top = [...list].sort(byImportance).slice(0, 12);
   return (
     <div className="flex flex-col gap-5">
-      <nav aria-label="Sujet" className="flex flex-wrap gap-1.5">
-        {choices.map((c) => (
-          <Link key={c.key} href={viewHref({ ...base, suivi: undefined }, "sujet", { sujet: c === choices[0] ? undefined : c.key })} aria-current={c === pick ? "true" : undefined} className={chip(c === pick)}>
-            {c.name}
-          </Link>
+      {[
+        { label: "Tes sujets", list: mine },
+        { label: "Acteurs repérés automatiquement", list: actors },
+      ]
+        .filter((g) => g.list.length)
+        .map((g) => (
+          <nav key={g.label} aria-label={g.label} className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs text-subtle">{g.label}</span>
+            {g.list.map((c) => (
+              <Link key={c.key} href={viewHref({ ...base, suivi: undefined, acteur: undefined }, "sujet", { sujet: c === choices[0] ? undefined : c.key })} aria-current={c === pick ? "true" : undefined} className={chip(c === pick)}>
+                {c.name}
+              </Link>
+            ))}
+          </nav>
         ))}
-      </nav>
+      <p className="m-0 -mt-2 text-xs text-subtle">
+        Les acteurs ne sont pas créés par l&apos;IA : le site les reconnaît à des mots repères dans les titres.{" "}
+        <Link href="/reglages?onglet=sujets#acteurs" className="underline decoration-line-strong underline-offset-4 hover:text-fg">
+          Les voir, les suivre ou les masquer
+        </Link>
+      </p>
       {!mine.length && (
         <p className="m-0 text-sm text-muted">
           Tu ne suis encore aucun sujet : en attendant, voici les grandes entreprises. <Link href="/reglages" className="text-accent underline decoration-accent/40 underline-offset-4">Suivre un sujet dans Réglages</Link>
@@ -477,42 +503,112 @@ export function RiviereView({ rows, cats, scope, base }: ViewProps) {
   );
 }
 
-// 7. Mosaïque : la place de chaque thème, et dedans celle de chaque affaire
-export function MosaiqueView({ rows, dossiers, cats, scope, base }: ViewProps) {
-  const themes = catsIn(rows, cats)
+// 7. Mosaïque : la place de chaque thème (ou de chacun de tes sujets), et dedans celle de chaque affaire.
+// Au survol, le titre entier de la case et la chronologie (demande d'Emmanuel du 30/11).
+export async function MosaiqueView({ supabase, rows, dossiers, cats, scope, params, base }: ViewProps) {
+  const bySubject = params.tri === "sujet";
+  type Col = { key: string; name: string; color: string; zr: ViewRow[] };
+  let cols: Col[];
+  if (!bySubject) {
+    cols = catsIn(rows, cats).map((c) => ({ key: c.slug, name: c.name, color: colorOf(c.slug), zr: rows.filter((r) => r.category === c.slug) }));
+  } else {
+    // Les sujets cochés dans Filtres, sinon tous tes sujets suivis ; les acteurs cochés s'ajoutent
+    const wanted = suivisOf(base);
+    const { data: tps, error: tpsError } = await supabase.from("topics").select("id, slug, name").is("archived_at", null).order("position").order("name");
+    if (tpsError) return <Empty>Tes sujets suivis n&apos;ont pas pu être lus. Réessaie dans un instant.</Empty>;
+    const topics = ((tps ?? []) as { id: number; slug: string; name: string }[]).filter((tp) => !wanted.length || wanted.includes(tp.slug));
+    const member = new Map<number, Set<number>>();
+    const { links, error } = await topicLinks(supabase, rows.map((r) => r.id), topics.map((tp) => tp.id));
+    if (error) return <Empty>Les news de tes sujets n&apos;ont pas pu être lues. Réessaie dans un instant.</Empty>;
+    for (const l of links) {
+      const set = member.get(l.topic_id) ?? new Set<number>();
+      set.add(l.cluster_id);
+      member.set(l.topic_id, set);
+    }
+    const actors = acteursOf(base).map((slug) => WIDE_ACTORS.find((a) => a.slug === slug)).filter((a) => !!a);
+    cols = [
+      ...topics.map((tp) => ({ key: `s${tp.id}`, name: tp.name, color: "var(--color-accent-fg)", zr: rows.filter((r) => member.get(tp.id)?.has(r.id)) })),
+      ...actors.map((a) => ({ key: `a-${a.slug}`, name: a.name, color: "var(--color-body)", zr: rows.filter((r) => a.test(r.title_fr ?? "")) })),
+    ];
+  }
+  const themes = cols
     .map((c) => {
-      const zr = rows.filter((r) => r.category === c.slug);
-      const groups = toBubbles(zr, dossiers, null, 7, (id) => loupe(base, id));
-      const total = zr.reduce((s, r) => s + r.weight, 0);
+      const groups = toBubbles(c.zr, dossiers, null, 7, (id) => loupe(base, id));
+      const total = c.zr.reduce((s, r) => s + r.weight, 0);
       const shown = groups.reduce((s, g) => s + g.weight * Math.max(1, g.items.length ** 0.5), 0);
-      return { c, zr, groups, total, shown };
+      return { ...c, groups, total, shown };
     })
+    .filter((x) => x.zr.length)
     .sort((a, b) => b.total - a.total);
-  if (!themes.length) return <Empty>Aucune news {scope}.</Empty>;
+  const modes = (
+    <div role="group" aria-label="Découper par" className="inline-flex rounded-xl border border-line-strong bg-card p-0.5">
+      {([["theme", "Par thème"], ["sujet", "Par sujet"]] as const).map(([k, label]) => (
+        <Link
+          key={k}
+          href={viewHref(base, "mosaique", { ...params, tri: k === "sujet" ? "sujet" : undefined })}
+          aria-current={(k === "sujet") === bySubject ? "true" : undefined}
+          className={`inline-flex min-h-9 items-center rounded-lg px-3 text-sm ${(k === "sujet") === bySubject ? "bg-accent-soft font-semibold text-accent-fg" : "text-muted hover:text-fg"}`}
+        >
+          {label}
+        </Link>
+      ))}
+    </div>
+  );
+  if (!themes.length)
+    return (
+      <div className="flex flex-col gap-4">
+        {modes}
+        <Empty>{bySubject ? `Aucune news de tes sujets ${scope}.` : `Aucune news ${scope}.`}</Empty>
+      </div>
+    );
   const sum = themes.reduce((s, x) => s + x.total, 0);
   return (
     <div className="flex flex-col gap-4">
-      <p className="m-0 text-sm text-muted">La surface de chaque thème suit le poids de ses news {scope} ; dedans, ses 7 plus grosses affaires. Toucher une case ouvre la loupe.</p>
+      <div className="flex flex-wrap items-center gap-3">
+        {modes}
+        <p className="m-0 text-sm text-muted">
+          {bySubject
+            ? `Une colonne par sujet ${scope} (choisis les sujets et le thème dans Filtres). Une news peut compter pour plusieurs sujets.`
+            : `La surface de chaque thème suit le poids de ses news ${scope}.`}{" "}
+          Survole une case pour lire le titre entier.
+        </p>
+      </div>
       <div className={`${frame} flex flex-col gap-2 p-1 md:h-[520px] md:flex-row md:gap-1`}>
-        {themes.map(({ c, groups, total, shown }) => (
-          <section key={c.slug} className="flex min-h-0 min-w-0 flex-col gap-1 md:[flex:var(--f)]" style={{ "--f": `${Math.max(total / sum, 0.07)} 1 0` } as React.CSSProperties} aria-label={`${c.name}, ${Math.round((total / sum) * 100)} %`}>
-            <h2 className="m-0 truncate px-1 text-xs font-semibold" style={{ color: colorOf(c.slug) }}>
-              {c.name} <span className="font-normal text-subtle">{Math.round((total / sum) * 100)} %</span>
+        {themes.map(({ key, name, color, groups, total, shown }, ci) => (
+          <section key={key} className="flex min-h-0 min-w-0 flex-col gap-1 md:[flex:var(--f)]" style={{ "--f": `${Math.max(total / sum, 0.07)} 1 0` } as React.CSSProperties} aria-label={`${name}, ${Math.round((total / sum) * 100)} %`}>
+            <h2 className="m-0 truncate px-1 text-xs font-semibold" style={{ color }} title={name}>
+              {name} <span className="font-normal text-subtle">{Math.round((total / sum) * 100)} %</span>
             </h2>
             <ul className="m-0 flex min-h-0 flex-1 list-none flex-wrap gap-1 p-0 md:flex-col md:flex-nowrap">
               {groups.map((g) => (
                 <li
                   key={g.key}
-                  className="min-h-14 min-w-0 grow basis-[var(--b)] md:min-h-0 md:[flex:var(--f)]"
+                  className="group/tile relative min-h-14 min-w-0 grow basis-[var(--b)] md:min-h-0 md:[flex:var(--f)]"
                   style={{ "--b": `${Math.max(30, ((g.weight * Math.max(1, g.items.length ** 0.5)) / (shown || 1)) * 100)}%`, "--f": `${(g.weight * Math.max(1, g.items.length ** 0.5)) / (shown || 1)} 1 0` } as React.CSSProperties}
                 >
                   <Link
                     href={g.href}
+                    aria-label={g.name}
                     className="flex h-full overflow-hidden rounded-md p-2 text-xs/4 text-fg hover:brightness-125"
-                    style={{ background: `color-mix(in srgb, ${colorOf(c.slug)} ${g.magnitude === "majeure" ? 70 : g.magnitude === "notable" ? 45 : 25}%, #101216)` }}
+                    style={{ background: `color-mix(in srgb, ${colorOf(g.category)} ${g.magnitude === "majeure" ? 70 : g.magnitude === "notable" ? 45 : 25}%, #101216)` }}
                   >
                     <span className="line-clamp-4 break-words">{g.name}</span>
                   </Link>
+                  <div
+                    role="tooltip"
+                    className={`pointer-events-none absolute top-1 z-30 hidden w-72 flex-col gap-1.5 rounded-xl border border-line-strong bg-card p-3 opacity-0 shadow-[0_16px_36px_rgba(0,0,0,.5)] transition-opacity duration-150 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 motion-reduce:transition-none md:flex ${
+                      ci >= themes.length - 2 && themes.length > 2 ? "right-1" : "left-1"
+                    }`}
+                  >
+                    <span className="font-serif text-[15px]/5 font-semibold text-fg">{g.name}</span>
+                    <span className="flex items-center justify-between gap-2 text-xs text-subtle">
+                      {g.items.length > 1 ? `${g.items.length} épisodes` : "1 news"}
+                      {/* Seules les icônes captent le clic : le reste de la bulle laisse passer le clic vers la case */}
+                      <span className="group-hover/tile:pointer-events-auto group-focus-within/tile:pointer-events-auto">
+                        <AffairIcons loupe={g.href} title={g.name} side="bottom" />
+                      </span>
+                    </span>
+                  </div>
                 </li>
               ))}
             </ul>

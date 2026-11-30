@@ -43,11 +43,26 @@ export const TOPIC_VIEWS_SHOWN = 8;
  * Liste tirée du code des vues (celles qui n'utilisent pas `rows`), à compléter pour toute nouvelle vue de ce genre.
  */
 export const NOT_TOPIC_FILTERABLE = new Set([
-  "accord", "jours-semaine", "couvertures", "plancher", "persistants", "cohortes", "trous", "stabilite", "age-egal", "fil-x", "auteurs",
+  "accord", "couvertures", "plancher", "persistants", "cohortes", "trous", "stabilite", "age-egal", "fil-x", "auteurs",
   "voix-officielles", "rattaches", "masques", "journal", "par-date", "hugging-face", "semaine-semaine", "mois", "erreurs-pronostic", "regrets",
   "mon-journal", "historique", "budget-defilement", "effet-recrutement", "argent-theme", "compteur-milliards", "investisseurs", "ligne-vie-produit",
   // Elles comparent tes sujets entre eux, ou en essaient un nouveau : un seul sujet les viderait de leur sens
   "feux", "source-sujet", "passerelles", "couverture", "essai-sujet",
   // Vues sur l'historique (29/11) : elles lisent toute la base, la courbe de 90 jours choisit son sujet elle-même
   "ampleur-recurrente", "il-y-a-un-mois", "mots-qui-montent", "sujets-jumeaux", "habitude",
+]);
+
+/**
+ * Vues qui ne lisent pas la période choisie (elles ont leur propre fenêtre : 4 semaines, 90 jours, tout l'historique…) :
+ * le menu Période n'y est pas montré (demande d'Emmanuel du 30/11, ex. « Jours de la semaine »).
+ */
+export const NO_PERIOD = new Set([
+  "accord", "mon-journal", "par-date", "trous", "stabilite", "plancher", "persistants", "cohortes", "ampleur-recurrente", "il-y-a-un-mois",
+  "courbe-90-jours", "mots-qui-montent", "sujets-jumeaux", "argent-theme", "compteur-milliards", "investisseurs", "jours-semaine", "couvertures",
+  "semaine-semaine", "mois",
+]);
+/** Vues qui ne lisent pas non plus le thème : le volet de filtres n'y est pas montré quand elles ne lisent pas non plus les sujets */
+export const NO_THEME = new Set([
+  "accord", "mon-journal", "par-date", "trous", "stabilite", "persistants", "cohortes", "ampleur-recurrente", "il-y-a-un-mois", "courbe-90-jours",
+  "mots-qui-montent", "sujets-jumeaux", "couvertures", "semaine-semaine", "mois",
 ]);

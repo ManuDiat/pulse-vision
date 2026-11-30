@@ -4,6 +4,7 @@
  * Composants serveur ; aucune donnée nouvelle (les signets restent sur cet appareil).
  */
 import Link from "next/link";
+import { IconChevron, IconLongRead } from "@/components/Icons";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge } from "@/components/Magnitude";
 import { BlindSort, Bookmarks, Palette, type PaletteItem } from "@/components/AppClient";
@@ -88,8 +89,13 @@ export async function DeuxPanneauxView({ supabase, rows, cats, scope, params, ba
             <p className="m-0 text-sm text-muted">Pas encore de résumé.</p>
           )}
           {paras.length > 0 && (
-            <details className="rounded-lg border border-line px-3 py-2">
-              <summary className="min-h-9 cursor-pointer py-1 text-sm text-muted">Version longue</summary>
+            <details className="group rounded-xl border border-accent/30 bg-accent-soft/30 px-3 py-2">
+              <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 py-1 text-sm font-semibold text-accent-fg [&::-webkit-details-marker]:hidden">
+                <IconLongRead size={18} />
+                Lire la version longue
+                <span className="font-normal text-subtle">· {paras.length} paragraphe{paras.length > 1 ? "s" : ""}</span>
+                <IconChevron size={14} className="ml-auto transition-transform group-open:rotate-180" />
+              </summary>
               <div className="flex flex-col gap-3 pt-2 text-body">
                 {paras.map((p: string, i: number) => (
                   <p key={i} className="m-0">

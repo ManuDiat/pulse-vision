@@ -1,4 +1,5 @@
 "use client";
+import { AffairIcons } from "@/components/AffairIcons";
 /**
  * Composants client du lot 23 : reprise au paragraphe, requêtes en veille, à lire plus tard, édition pliée,
  * écran mural. Tout reste sur cet appareil (stockage du navigateur) ; si le navigateur refuse, l'état ne vaut que
@@ -418,11 +419,9 @@ export function FoldedEdition({ items, day }: { items: FoldItem[]; day: string }
                 {x.title}
               </label>
               {x.summary && <p className="m-0 text-sm leading-relaxed text-muted">{x.summary}</p>}
-              <span className="text-xs text-subtle">
-                {x.minutes} min ·{" "}
-                <Link href={x.href} aria-label={`Ouvrir l'affaire : ${x.title}`} className={`text-accent-fg underline decoration-accent/40 underline-offset-4 ${focusRing}`}>
-                  Ouvrir l&apos;affaire
-                </Link>
+              <span className="flex items-center gap-2 text-xs text-subtle">
+                {x.minutes} min
+                <AffairIcons loupe={x.href} title={x.title} />
               </span>
             </div>
           </li>

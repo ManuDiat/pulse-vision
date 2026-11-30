@@ -15,7 +15,7 @@ import { RANK } from "@/lib/bubbles";
 import { magnitudeOf } from "@/lib/magnitude";
 import { LIGHT_SELECT, byPriority, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 import { TITLE_EXTRA, shownNewsTitle, type TitleFields } from "@/lib/readlang";
-import { VIEW_PERIODS, viewHref, type ViewBase, type ViewPeriod, type ViewRow } from "@/lib/viewdata";
+import { VIEW_PERIODS, viewHref, type ViewBase, type ViewPeriod, type ViewRow, suivisOf } from "@/lib/viewdata";
 
 const H = 3600_000;
 const D = 24 * H;
@@ -340,7 +340,7 @@ export async function Courbe90View({ supabase, params, base }: ViewProps) {
   // Un thème et un sujet peuvent porter le même nom court : le lien d'un thème est préfixé
   const choices = [...topics.map((t) => ({ ...t, dim: "topic" as const, param: t.slug })), ...themes.map((t) => ({ ...t, dim: "category" as const, param: `theme-${t.slug}` }))];
   if (!choices.length) return <Empty>Aucun sujet suivi ni thème à suivre.</Empty>;
-  const asked = params.sujet ?? base.suivi;
+  const asked = params.sujet ?? suivisOf(base)[0];
   const sel = choices.find((c) => c.param === asked) ?? choices[0];
   const days = lastDays(90);
   const val = new Map(rows.filter((r) => r.dimension === sel.dim && r.key === sel.slug).map((r) => [r.day, r.n]));

@@ -11,7 +11,7 @@ import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { isForeign } from "@/lib/foreign";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
-import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
+import { VIEW_PERIODS, viewHref, type ViewBase, type ViewRow, themesOf } from "@/lib/viewdata";
 
 const H = 3600_000;
 const chip = (on: boolean) =>
@@ -312,7 +312,7 @@ export async function LexiqueView({ supabase, rows, scope, base }: ViewProps) {
   const start = end - hours * H;
   const { data, error } = await fetchPaged<{ id: number; title_fr: string | null }>((from, to) => {
     let q = supabase.from("clusters").select("id, title_fr").gte("first_at", new Date(start).toISOString()).lt("first_at", new Date(end).toISOString()).eq("x_only", false);
-    if (base.theme) q = q.eq("category", base.theme);
+    if (base.theme) q = q.in("category", themesOf(base));
     return q.order("id").range(from, to);
   });
   if (error) return <Empty>La période précédente n&apos;a pas pu être lue. Réessaie dans un instant.</Empty>;

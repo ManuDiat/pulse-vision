@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { IconClose } from "@/components/Icons";
+import { IconClose, IconTimeline } from "@/components/Icons";
+import { Tip } from "@/components/AffairIcons";
 import { NewsCard } from "@/components/NewsCard";
 import { peekCard, type PeekResult } from "./peek";
 
@@ -38,7 +39,7 @@ export function CardPeek() {
         id = Number(a.dataset.peek);
         const u = new URL("/vues", here);
         u.searchParams.set("v", "loupe");
-        for (const k of ["periode", "theme", "suivi"]) {
+        for (const k of ["periode", "theme", "suivi", "acteur"]) {
           const val = here.searchParams.get(k);
           if (val) u.searchParams.set(k, val);
         }
@@ -79,9 +80,11 @@ export function CardPeek() {
     >
       <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-line bg-bg px-4 py-2 sm:px-6">
         {state ? (
-          <a href={state.loupe} className="text-sm text-accent-fg underline decoration-accent/40 underline-offset-4 hover:text-accent">
-            Voir toute l&apos;affaire dans la loupe
-          </a>
+          <Tip text="Chronologie dans la loupe" side="bottom">
+            <a href={state.loupe} aria-label="Chronologie de l'affaire dans la loupe" className="inline-flex size-10 items-center justify-center rounded-lg text-muted hover:bg-raised hover:text-accent-fg">
+              <IconTimeline size={18} />
+            </a>
+          </Tip>
         ) : (
           <span />
         )}

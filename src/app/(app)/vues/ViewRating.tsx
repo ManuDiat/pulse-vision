@@ -16,7 +16,8 @@ const TONE: Record<Rating, string> = {
 };
 const fmt = (iso: string) => new Date(iso).toLocaleString("fr-FR", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function ViewRating({ slug, initial, loadError }: { slug: string; initial: RatingEntry[]; loadError?: boolean }) {
+/** `bare` : sans cadre, quand l'avis est rangé dans le menu « ⋯ » de la vue */
+export function ViewRating({ slug, initial, loadError, bare = false }: { slug: string; initial: RatingEntry[]; loadError?: boolean; bare?: boolean }) {
   const [history, setHistory] = useState(initial);
   const current = history[0] ?? null;
   const [note, setNote] = useState(current?.note ?? "");
@@ -47,7 +48,7 @@ export function ViewRating({ slug, initial, loadError }: { slug: string; initial
   const noteChanged = note.replace(/\s+/g, " ").trim() !== (current?.note ?? "");
 
   return (
-    <section aria-label="Ton avis sur cette vue" className="flex flex-col gap-2 rounded-xl border border-line bg-card px-4 py-3">
+    <section aria-label="Ton avis sur cette vue" className={`flex flex-col gap-2 ${bare ? "p-1" : "rounded-xl border border-line bg-card px-4 py-3"}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-1 text-sm text-muted">Cette vue :</span>
         {(Object.keys(RATING_LABEL) as Rating[]).map((r) => {

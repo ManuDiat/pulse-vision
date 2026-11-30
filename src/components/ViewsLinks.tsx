@@ -3,9 +3,10 @@
  * Les acteurs sont reconnus en mot entier dans le titre français ; les réglages passent par l'URL (listes fermées).
  */
 import Link from "next/link";
+import { WIDE_ACTORS } from "@/lib/actors";
 import { colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
-import { ACTORS, at, dayLabel, dayOf, dossiersOf, dur, t, title, word } from "@/components/ViewsTime";
+import { at, dayLabel, dayOf, dossiersOf, dur, t, title } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
@@ -29,37 +30,8 @@ const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).tri
 const themeName = (cats: ViewProps["cats"], slug: string | null) => cats.find((c) => c.slug === slug)?.name ?? "Non classé";
 const Dot = ({ slug }: { slug: string | null }) => <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: slug ? colorOf(slug) : "var(--color-line-strong)" }} aria-hidden="true" />;
 
-/** Acteurs suivis : les grandes entreprises de « Jours de silence », plus d'autres acteurs fréquents de l'IA et de la robotique */
-type Actor = { slug: string; name: string; sym: string; test: (title: string) => boolean };
-const slugOf = (name: string) =>
-  name
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-const SYM: Record<string, string> = { OpenAI: "Oa", Anthropic: "An", Google: "Go", Meta: "Me", Microsoft: "Ms", Nvidia: "Nv", Apple: "Ap", xAI: "Xa", Mistral: "Mi", Amazon: "Am", DeepSeek: "Ds", "Chine (labos)": "Cn" };
-const EXTRA: [string, string, string][] = [
-  ["Perplexity", "Pe", "Perplexity"],
-  ["Hugging Face", "Hf", "Hugging Face"],
-  ["Samsung", "Sa", "Samsung"],
-  ["Tesla", "Te", "Tesla"],
-  ["Figure AI", "Fi", "Figure AI"],
-  ["Boston Dynamics", "Bd", "Boston Dynamics"],
-  ["AMD", "Ad", "AMD"],
-  ["Intel", "In", "Intel"],
-  ["TSMC", "Ts", "TSMC"],
-  ["SoftBank", "Sb", "SoftBank"],
-  ["Union européenne", "Ue", "UE|Union européenne|Commission européenne"],
-  ["Gouvernement américain", "Us", "Maison-Blanche|Maison Blanche|administration Trump|gouvernement américain|Congrès américain|Pentagone"],
-];
-export const WIDE_ACTORS: Actor[] = [
-  ...ACTORS.map(([name, test]) => ({ slug: slugOf(name), name, sym: SYM[name] ?? name.slice(0, 2), test })),
-  ...EXTRA.map(([name, sym, alts]) => {
-    const re = word(alts);
-    return { slug: slugOf(name), name, sym, test: (x: string) => re.test(x) };
-  }),
-];
+/** Acteurs repérés : liste commune (src/lib/actors.ts), sans ceux masqués dans Réglages */
+export { WIDE_ACTORS };
 const actorsOf = (r: ViewRow) => WIDE_ACTORS.filter((a) => a.test(r.title_fr ?? ""));
 /** Acteurs présents dans la période, du plus cité au moins cité, avec leurs news */
 export function presentActors(rows: ViewRow[]) {
