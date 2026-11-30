@@ -83,7 +83,19 @@ async function main() {
   // Regroupement par sens : on propose à l'IA les news proches, et la base les retient pour
   // n'accepter une fusion que vers l'une d'elles
   if (data.items.length) {
-    const rows = must(await publicDb().rpc("scoring_recent", { p_token: token }), "lecture des news récentes") as Recent[];
+    // La lecture peut dépasser le délai de la base quand une collecte écrit en même temps (30/11 19:00 UTC) :
+    // on réessaie, puis on note sans candidates plutôt que de perdre le lot déjà réservé pour 50 minutes.
+    let rows: Recent[] = [];
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const res = await publicDb().rpc("scoring_recent", { p_token: token });
+      if (!res.error) {
+        rows = res.data as Recent[];
+        break;
+      }
+      console.warn(`Lecture des news récentes impossible (essai ${attempt}/3) : ${res.error.message}`);
+      if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 10_000));
+      else console.warn("On note ce lot sans candidates de regroupement : la passe de rattrapage (regroup) s'en chargera.");
+    }
     const recent = rows.map((r) => ({ r, doc: recentDoc(r) }));
     const batch = data.items.map((item) => ({ item, doc: itemDoc(item) }));
     const pool = [...recent.map((x) => x.doc), ...batch.map((x) => x.doc)];
