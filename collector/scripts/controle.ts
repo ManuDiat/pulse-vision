@@ -1,10 +1,13 @@
 // Jeu de contrôle daté (vague 1) : mesurer la notation et le rattachement X avant et après chaque changement.
 // Clé secrète requise (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY), lecture seule sauf --enregistrer.
 // Usage :
-//   npm run controle -- mesurer [controle/jeu-v1.json] [--cote test|reglage|tous] [--methode nom] [--enregistrer]
-//       calcule les mesures sur le côté test (par défaut) ; n'écrit dans control_results qu'avec --enregistrer
-//   npm run controle -- mesurer [jeu.json] --instantane fichier.json
-//       même calcul sur un instantané de la base (sans clé) ; un instantané partiel ne donne pas le plafond de pré-tri
+//   npm run controle -- mesurer [--cote test|reglage|tous] [--methode nom] [--version jeu-v1] [--enregistrer]
+//       calcule les mesures sur le côté test (par défaut) ; n'écrit dans control_results qu'avec --enregistrer.
+//       Exemples et étiquettes lus dans control_items (annotations de Réglages > Contrôle comprises ; un
+//       « Je ne sais pas » reste sans étiquette, donc hors mesures)
+//   npm run controle -- mesurer --fichier controle/jeu-v1.json [--instantane fichier.json]
+//       repli hors ligne : le jeu lu dans le fichier (sans les annotations du site) ; avec --instantane, le calcul
+//       se fait sur un instantané de la base (sans clé) ; un instantané partiel ne donne pas le plafond de pré-tri
 //   npm run controle -- proposer [controle/candidats.json] [--paires 40] [--news 20] [--jours 4]
 //       propose des paires post X / news et des news à faire étiqueter par Emmanuel (rien n'est écrit en base)
 // Règles de construction du jeu (côtés, groupes d'événement) : champ « regles » de controle/jeu-v1.json.
@@ -213,6 +216,21 @@ export function measure(jeu: Jeu, d: Data, sides: Side[]): Ratio[] {
   return out;
 }
 
+/** Le jeu tel qu'en base (control_items, migration 0059) : exemples et étiquettes à jour, annotations du site comprises */
+export async function loadJeuFromDb(version: string): Promise<Jeu> {
+  type Row = Omit<JeuItem, "titre" | "post" | "post_cluster_id">;
+  const items = await pages<Row>("lecture du jeu de contrôle", (f, t) =>
+    db()
+      .from("control_items")
+      .select("kind, cluster_id, article_id, tweet_id, expected, side, event_group, label_source, label_at, item_at, note")
+      .eq("jeu_version", version)
+      .order("id")
+      .range(f, t),
+  );
+  if (!items.length) throw new Error(`Aucun exemple « ${version} » dans control_items : migration 0059 appliquée ? (repli : --fichier controle/jeu-v1.json)`);
+  return { version, construit_le: "", regles: {}, items };
+}
+
 async function record(results: Ratio[], method: string, jeuVersion: string) {
   const runId = randomUUID();
   const rows = results.map((r) => ({
@@ -400,12 +418,20 @@ async function main() {
     const snapshot = flag("--instantane");
     const coteArg = flag("--cote") ?? "test";
     const method = flag("--methode") ?? `etat-${new Date().toISOString().slice(0, 10)}`;
+    const version = flag("--version") ?? "jeu-v1";
     const save = has("--enregistrer");
-    const jeu = JSON.parse(readFileSync(args[0] ?? "controle/jeu-v1.json", "utf8")) as Jeu;
+    // Ancien usage (fichier en premier argument) accepté comme --fichier
+    const fichier = flag("--fichier") ?? args[0];
+    const withKey = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+    if (!fichier && !withKey) throw new Error("Sans SUPABASE_URL ni SUPABASE_SERVICE_ROLE_KEY, donner le jeu hors ligne : --fichier controle/jeu-v1.json");
+    const jeu = fichier ? (JSON.parse(readFileSync(fichier, "utf8")) as Jeu) : await loadJeuFromDb(version);
+    const labelled = jeu.items.filter((i) => i.expected !== null).length;
     const sides: Side[] = coteArg === "tous" ? ["reglage", "test"] : coteArg === "reglage" ? ["reglage"] : ["test"];
     const d = snapshot ? loadSnapshot(snapshot) : await loadLive(jeu);
     const results = measure(jeu, d, sides);
-    console.log(`Jeu ${jeu.version} (${jeu.items.length} exemples), méthode « ${method} »${snapshot ? `, instantané ${snapshot}` : ""}`);
+    console.log(
+      `Jeu ${jeu.version} (${jeu.items.length} exemples dont ${labelled} étiquetés, lu ${fichier ? `dans ${fichier}, sans les annotations du site` : "en base"}), méthode « ${method} »${snapshot ? `, instantané ${snapshot}` : ""}`,
+    );
     for (const r of results) console.log(show(r) + (r.details ? `  ${JSON.stringify(r.details)}` : ""));
     if (d.partial) console.log("Instantané partiel : plafond de pré-tri non calculé.");
     if (save) {
