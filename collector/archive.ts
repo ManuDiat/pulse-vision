@@ -1,13 +1,15 @@
 // Archive froide (décision d'Emmanuel du 30/11 : « 30 jours complets + mémoire longue + archive froide »).
 // Principe : aucune perte de données possible. Rien n'est jamais supprimé ici, ni en base ni dans le dépôt.
 //
-// Chaque jour J (UTC, par clusters.first_at) de plus de 30 jours, pas encore vérifié ou marqué « à réarchiver »
-// par prune (archive_days_todo), est exporté par archive_export_page (migration 0055 : données et empreintes
-// lues ensemble) en JSON gzip, téléversé comme asset d'une Release du dépôt privé ManuDiat/pulse-vision-archives
-// (une release par mois, tag mois-YYYY-MM ; asset jour-YYYY-MM-DD.json.gz, puis .g2, .g3… pour les
-// générations suivantes), retéléchargé et vérifié : SHA-256 identique à celui produit, format, effectifs par
-// table, md5 de chaque texte. Seulement alors archive_commit_day enregistre le jour, le manifeste par news,
-// les fiches de mémoire longue et les compteurs, tous calculés à partir du fichier relu.
+// Chaque jour J (UTC, par clusters.first_at) de plus de 30 jours, pas encore vérifié ou dont la révision a avancé
+// (prune l'augmente quand une news diverge de l'archive), est exporté par archive_export_page (migration 0055) :
+// pour chaque news, sa représentation canonique en texte (archive_doc), son md5 (l'empreinte que prune
+// recalcule) et les textes complets de ses articles. Une génération suivante reprend telles quelles, depuis le
+// fichier précédent vérifié, les news déjà effacées de la base. Le fichier (JSON gzip, format 2) est téléversé
+// comme asset d'une Release du dépôt privé ManuDiat/pulse-vision-archives (release mois-YYYY-MM ; asset
+// jour-YYYY-MM-DD.json.gz, puis .g2, .g3…), retéléchargé et vérifié (SHA-256 octet pour octet, format, md5 de
+// chaque représentation et de chaque texte, empreintes de sens, effectifs). Seulement alors archive_commit_day
+// enregistre le jour, le manifeste, les fiches de mémoire longue et les compteurs, calculés à partir du fichier relu.
 //
 // Usage : npx tsx archive.ts               (lancé chaque jour par .github/workflows/archive.yml)
 //         npx tsx archive.ts --dry-run [--day YYYY-MM-DD] [--out fichier.json.gz]
@@ -15,8 +17,9 @@
 //           et affiche sa taille brute et compressée.
 // Environnement : SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, ARCHIVE_TOKEN (jeton fin, Contents read/write sur le dépôt).
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { writeFileSync } from "node:fs";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { createGzip, gunzipSync } from "node:zlib";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { db, must } from "./lib/db";
 import { isMain } from "./lib/cli";
@@ -27,39 +30,50 @@ const API = "https://api.github.com";
 const UPLOADS = "https://uploads.github.com";
 /** Jours traités au plus par passage (rattrapage progressif après une panne) */
 const MAX_DAYS_PER_RUN = 10;
-/** News par page d'export */
+/** News par page d'export (une page = un instantané) */
 const PAGE = 200;
 /** Limite d'un asset GitHub : 2 Gio ; on s'arrête bien avant */
 const MAX_ASSET_BYTES = 1.5 * 1024 ** 3;
-/** Générations essayées au plus pour un jour (un asset illisible n'est jamais écrasé : on passe à la suivante) */
+/** Générations examinées au plus pour un jour (un asset invalide n'est jamais écrasé : on passe au suivant) */
 const MAX_GENERATIONS = 50;
+/** Dimension des empreintes de sens (multilingual-e5-small) */
+const EMBED_DIMS = 384;
 const FORMAT = "pulse-vision-archive";
-const FORMAT_VERSION = 1;
+const FORMAT_VERSION = 2;
 
 type Row = Record<string, unknown>;
-type Source = { id: number; name: string; kind: string; url: string | null; reliability: number; lang: string | null } | null;
-type Mention = Row & { id: number; source: Source };
-type Article = Row & { id: number; content?: string | null; content_md5: string | null; mentions: Mention[]; x_posts: Row[] };
-type Counts = { clusters: number; articles: number; mentions: number; x_posts: number; topics: number; embeddings: number };
-export type ArchivedCluster = Row & {
+type SourceInfo = { name: string; kind: string; url: string | null; reliability: number; lang: string | null };
+/** Une news dans le fichier : sa représentation canonique telle quelle (texte), son md5 et ses textes complets */
+export type FileCluster = {
   id: number;
-  articles: Article[];
-  topics: Row[];
-  embedding: { model: string | null; dims: number; f16_base64: string } | null;
-  archive: { fingerprint: string; notable: boolean; dossier_title: string | null };
+  fingerprint: string;
+  notable: boolean;
+  dossier_title: string | null;
+  doc: string;
+  contents: Record<string, string | null>;
 };
+type Counts = { clusters: number; articles: number; mentions: number; x_posts: number; topics: number; embeddings: number; texts: number; from_previous: number };
 export type ArchiveFile = {
   format: typeof FORMAT;
   version: number;
   day: string;
   generation: number;
+  revision: number;
   exported_at: string;
   counts: Counts;
-  clusters: ArchivedCluster[];
+  /** Sources citées (données de référence, hors empreinte) */
+  sources: Record<string, SourceInfo>;
+  clusters: FileCluster[];
+};
+type Doc = {
+  cluster: Row & { id: number; first_at?: string };
+  articles: (Row & { id: number; mentions: (Row & { source_id?: number })[]; x_posts: Row[] })[];
+  topics: (Row & { topic_id: number })[];
+  embedding?: Row & { vector?: string };
 };
 
 // ---------------------------------------------------------------------------------------------------------
-// Dates et noms
+// Outils
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (day: string, n: number) => isoDay(new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400_000));
@@ -67,152 +81,247 @@ export const releaseTag = (day: string) => `mois-${day.slice(0, 7)}`;
 export const assetName = (day: string, generation: number) => (generation === 1 ? `jour-${day}.json.gz` : `jour-${day}.g${generation}.json.gz`);
 const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const md5 = (s: string) => createHash("md5").update(s, "utf8").digest("hex");
-
-// ---------------------------------------------------------------------------------------------------------
-// Empreintes de sens : halfvec lu en texte « [0.1,-0.2,...] », rangé en float16 petit-boutiste, base64
-
-function toHalf(v: number): number {
-  const f32 = new Float32Array([v]);
-  const x = new Uint32Array(f32.buffer)[0];
-  const sign = (x >>> 16) & 0x8000;
-  const exp = (x >>> 23) & 0xff;
-  let mant = x & 0x7fffff;
-  if (exp === 0xff) return sign | 0x7c00 | (mant ? 0x200 : 0); // infini, NaN
-  const e = exp - 127 + 15;
-  if (e >= 0x1f) return sign | 0x7c00; // trop grand : infini
-  if (e <= 0) {
-    if (e < -10) return sign; // trop petit : zéro
-    mant |= 0x800000;
-    const shift = 14 - e;
-    let half = mant >> shift;
-    if ((mant >> (shift - 1)) & 1) half += 1; // arrondi
-    return sign | half;
-  }
-  let half = sign | (e << 10) | (mant >> 13);
-  if (mant & 0x1000) half += 1; // arrondi au plus proche (le report passe à l'exposant si besoin)
-  return half;
-}
-
-function halfvecBase64(text: unknown): { dims: number; b64: string } | null {
-  if (typeof text !== "string" || !/^\[.*\]$/.test(text.trim())) return null;
-  const nums = text.trim().slice(1, -1).split(",").map(Number);
-  if (!nums.length || nums.some((n) => !Number.isFinite(n))) return null;
-  const buf = Buffer.alloc(nums.length * 2);
-  nums.forEach((n, i) => buf.writeUInt16LE(toHalf(n), i * 2));
-  return { dims: nums.length, b64: buf.toString("base64") };
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// Export (une seule fonction SQL : données et empreintes du même instantané, page par page)
-
-type ExportRow = {
-  cluster: Row & { id: number };
-  articles: Article[];
-  topics: Row[];
-  embedding: { model: string | null; text: string } | null;
-  notable: boolean;
-  dossier_title: string | null;
-  fingerprint: string;
+const chunks = <T,>(xs: T[], n = 200): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const safeId = (x: unknown, what: string): number => {
+  const n = typeof x === "string" && /^\d+$/.test(x) ? Number(x) : x;
+  if (typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0) throw new Error(`${what} : identifiant invalide ou trop grand (${String(x)})`);
+  return n;
 };
 
-export async function exportDay(supabase: SupabaseClient, day: string, generation: number): Promise<ArchiveFile> {
-  const exportedAt = new Date().toISOString();
-  const clusters: ArchivedCluster[] = [];
+/** Empreinte de sens présente : elle doit être un vecteur complet de nombres finis, jamais ignorée en silence */
+function checkVector(text: unknown, where: string) {
+  if (typeof text !== "string" || !/^\[[^\]]+\]$/.test(text.trim())) throw new Error(`${where} : empreinte de sens illisible`);
+  const parts = text.trim().slice(1, -1).split(",");
+  if (parts.length !== EMBED_DIMS || parts.some((p) => p.trim() === "" || !Number.isFinite(Number(p))))
+    throw new Error(`${where} : empreinte de sens de ${parts.length} valeurs (${EMBED_DIMS} attendues) ou mal formée`);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Validation d'un fichier (mêmes règles à l'export, à la relecture et à la reprise d'un asset existant)
+
+export class InvalidArchive extends Error {}
+
+/** Vérifie tout le fichier et renvoie ses représentations lues. Lève InvalidArchive au moindre écart. */
+export function validateFile(f: ArchiveFile, day: string, generation: number): Map<number, Doc> {
+  const bad = (m: string) => new InvalidArchive(`${day} g${generation} : ${m}`);
+  if (f?.format !== FORMAT || f.version !== FORMAT_VERSION) throw bad(`format inconnu (${f?.format} v${f?.version})`);
+  if (f.day !== day || f.generation !== generation) throw bad(`fichier du ${f.day} g${f.generation}`);
+  if (typeof f.exported_at !== "string" || Number.isNaN(Date.parse(f.exported_at)) || !Array.isArray(f.clusters) || !Number.isInteger(f.revision))
+    throw bad("fichier mal formé");
+  const docs = new Map<number, Doc>();
+  const n: Counts = { clusters: 0, articles: 0, mentions: 0, x_posts: 0, topics: 0, embeddings: 0, texts: 0, from_previous: f.counts?.from_previous ?? 0 };
+  for (const fc of f.clusters) {
+    const id = safeId(fc.id, "news");
+    if (docs.has(id)) throw bad(`news ${id} en double`);
+    if (typeof fc.doc !== "string" || md5(fc.doc) !== fc.fingerprint) throw bad(`news ${id} : représentation différente de son empreinte`);
+    let doc: Doc;
+    try {
+      doc = JSON.parse(fc.doc) as Doc;
+    } catch {
+      throw bad(`news ${id} : représentation illisible`);
+    }
+    if (doc?.cluster?.id !== id || typeof doc.cluster.first_at !== "string" || doc.cluster.first_at.slice(0, 10) !== day)
+      throw bad(`news ${id} : identifiant ou jour incohérent`);
+    const articleIds = (doc.articles ?? []).map((a) => String(safeId(a.id, `article de ${id}`)));
+    const keys = Object.keys(fc.contents ?? {});
+    if (keys.length !== articleIds.length || articleIds.some((a) => !Object.hasOwn(fc.contents, a))) throw bad(`news ${id} : textes et articles ne correspondent pas`);
+    for (const a of doc.articles) {
+      const t = fc.contents[String(a.id)];
+      if (t !== null && typeof t !== "string") throw bad(`article ${a.id} : texte mal formé`);
+      if (t) n.texts++;
+      n.mentions += (a.mentions ?? []).length;
+      n.x_posts += (a.x_posts ?? []).length;
+    }
+    if (doc.embedding) {
+      try {
+        checkVector(doc.embedding.vector, `news ${id}`);
+      } catch (e) {
+        throw bad((e as Error).message);
+      }
+      n.embeddings++;
+    }
+    n.clusters++;
+    n.articles += articleIds.length;
+    n.topics += (doc.topics ?? []).length;
+    docs.set(id, doc);
+  }
+  for (const k of Object.keys(n) as (keyof Counts)[]) {
+    if (n[k] !== f.counts?.[k]) throw bad(`effectif ${k} : ${n[k]} dans le fichier, ${f.counts?.[k]} déclaré`);
+  }
+  return docs;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Export
+
+type ExportRow = { id: number | string; doc: string; fingerprint: string; contents: Record<string, string | null>; notable: boolean; dossier_title: string | null };
+
+async function exportClusters(supabase: SupabaseClient, day: string): Promise<FileCluster[]> {
+  const out: FileCluster[] = [];
   for (let after = 0; ; ) {
     const rows = must(await supabase.rpc("archive_export_page", { p_day: day, p_after: after, p_limit: PAGE }), `export du ${day}`) as ExportRow[];
     for (const r of rows) {
-      const h = r.embedding ? halfvecBase64(r.embedding.text) : null;
-      clusters.push({
-        ...r.cluster,
-        id: Number(r.cluster.id),
-        articles: r.articles,
-        topics: r.topics,
-        embedding: r.embedding && h ? { model: r.embedding.model ?? null, dims: h.dims, f16_base64: h.b64 } : null,
-        archive: { fingerprint: r.fingerprint, notable: r.notable, dossier_title: r.dossier_title ?? null },
-      });
+      out.push({ id: safeId(r.id, "news"), fingerprint: r.fingerprint, notable: !!r.notable, dossier_title: r.dossier_title ?? null, doc: r.doc, contents: r.contents ?? {} });
     }
-    if (rows.length < PAGE) break;
-    after = Number(rows[rows.length - 1].cluster.id);
+    if (rows.length < PAGE) return out;
+    after = out[out.length - 1].id;
   }
-  const file: ArchiveFile = { format: FORMAT, version: FORMAT_VERSION, day, generation, exported_at: exportedAt, counts: recount(clusters), clusters };
-  checkFile(file, day, generation);
-  return file;
 }
 
-function recount(clusters: ArchivedCluster[]): Counts {
-  const c: Counts = { clusters: clusters.length, articles: 0, mentions: 0, x_posts: 0, topics: 0, embeddings: 0 };
-  for (const x of clusters) {
-    c.articles += x.articles.length;
-    c.topics += x.topics.length;
-    if (x.embedding) c.embeddings++;
-    for (const a of x.articles) {
-      c.mentions += a.mentions.length;
-      c.x_posts += a.x_posts.length;
-    }
-  }
-  return c;
-}
-
-/** Contrôles internes d'un fichier : format, jour, génération, effectifs par table, empreintes et md5 des textes */
-export function checkFile(f: ArchiveFile, day: string, generation: number) {
-  if (f?.format !== FORMAT || f.version !== FORMAT_VERSION) throw new Error(`format d'archive inconnu (${f?.format} v${f?.version})`);
-  if (f.day !== day || f.generation !== generation) throw new Error(`fichier du ${f.day} g${f.generation}, attendu ${day} g${generation}`);
-  if (typeof f.exported_at !== "string" || !Array.isArray(f.clusters)) throw new Error("fichier d'archive mal formé");
-  const n = recount(f.clusters);
-  for (const k of Object.keys(n) as (keyof Counts)[]) {
-    if (n[k] !== f.counts?.[k]) throw new Error(`effectif ${k} : ${n[k]} dans le fichier, ${f.counts?.[k]} déclaré`);
-  }
+async function sourcesOf(supabase: SupabaseClient, clusters: FileCluster[], known: Record<string, SourceInfo> = {}): Promise<Record<string, SourceInfo>> {
   const ids = new Set<number>();
-  for (const c of f.clusters) {
-    if (ids.has(c.id)) throw new Error(`news ${c.id} en double`);
-    ids.add(c.id);
-    if (!/^[0-9a-f]{32}$/.test(c.archive?.fingerprint ?? "")) throw new Error(`news ${c.id} sans empreinte`);
-    for (const a of c.articles) {
-      const want = a.content == null ? null : md5(a.content);
-      if (want !== (a.content_md5 ?? null)) throw new Error(`article ${a.id} : md5 du texte incohérent`);
+  for (const fc of clusters) {
+    const doc = JSON.parse(fc.doc) as Doc;
+    for (const a of doc.articles ?? []) for (const m of [...(a.mentions ?? []), ...(a.x_posts ?? [])]) if (Number.isInteger(m.source_id)) ids.add(Number(m.source_id));
+  }
+  const out: Record<string, SourceInfo> = {};
+  for (const part of chunks([...ids].filter((i) => !known[String(i)]))) {
+    const rows = must(await supabase.from("sources").select("id, name, kind, url, reliability, lang").in("id", part), "sources") as (SourceInfo & { id: number })[];
+    for (const { id, ...s } of rows) out[String(id)] = s;
+  }
+  for (const i of ids) if (!out[String(i)] && known[String(i)]) out[String(i)] = known[String(i)];
+  return out;
+}
+
+/**
+ * Fichier d'un jour : export courant, plus (génération suivante) les news du fichier précédent qui ne sont plus
+ * en base, reprises telles quelles. Un texte vidé en base depuis (prune ne vide qu'un texte archivé) est repris
+ * du fichier précédent.
+ */
+async function buildFile(supabase: SupabaseClient, day: string, generation: number, revision: number, previous: ArchiveFile | null): Promise<ArchiveFile> {
+  const exportedAt = new Date().toISOString();
+  const fresh = await exportClusters(supabase, day);
+  const byId = new Map(fresh.map((c) => [c.id, c]));
+  let fromPrevious = 0;
+  if (previous) {
+    for (const old of previous.clusters) {
+      const cur = byId.get(old.id);
+      if (!cur) {
+        byId.set(old.id, old);
+        fromPrevious++;
+        continue;
+      }
+      for (const [aid, text] of Object.entries(cur.contents)) {
+        const was = old.contents[aid];
+        if (text == null && typeof was === "string") cur.contents[aid] = was;
+      }
     }
   }
+  const clusters = [...byId.values()].sort((a, b) => a.id - b.id);
+  const sources = await sourcesOf(supabase, clusters, previous?.sources);
+  const f: ArchiveFile = {
+    format: FORMAT,
+    version: FORMAT_VERSION,
+    day,
+    generation,
+    revision,
+    exported_at: exportedAt,
+    counts: { clusters: 0, articles: 0, mentions: 0, x_posts: 0, topics: 0, embeddings: 0, texts: 0, from_previous: fromPrevious },
+    sources,
+    clusters,
+  };
+  f.counts = countOf(f);
+  validateFile(f, day, generation);
+  return f;
+}
+
+function countOf(f: ArchiveFile): Counts {
+  const n: Counts = { clusters: 0, articles: 0, mentions: 0, x_posts: 0, topics: 0, embeddings: 0, texts: 0, from_previous: f.counts.from_previous };
+  for (const fc of f.clusters) {
+    const doc = JSON.parse(fc.doc) as Doc;
+    n.clusters++;
+    n.articles += doc.articles.length;
+    n.topics += doc.topics.length;
+    if (doc.embedding) n.embeddings++;
+    for (const a of doc.articles) {
+      n.mentions += a.mentions.length;
+      n.x_posts += a.x_posts.length;
+      if (fc.contents[String(a.id)]) n.texts++;
+    }
+  }
+  return n;
+}
+
+/** gzip en flux : taille contrôlée au fil de l'eau, SHA-256 calculé en même temps */
+async function gzipFile(f: ArchiveFile): Promise<{ gz: Buffer; sha: string; raw: number }> {
+  const gzip = createGzip({ level: 9 });
+  const hash = createHash("sha256");
+  const parts: Buffer[] = [];
+  let size = 0;
+  let raw = 0;
+  gzip.on("data", (c: Buffer) => {
+    size += c.length;
+    if (size > MAX_ASSET_BYTES) gzip.destroy(new Error(`${f.day} : archive au-delà de 1,5 Gio`));
+    hash.update(c);
+    parts.push(c);
+  });
+  const ended = new Promise<void>((resolve, reject) => {
+    gzip.on("end", resolve);
+    gzip.on("error", reject);
+  });
+  const write = async (s: string) => {
+    raw += Buffer.byteLength(s);
+    if (!gzip.write(s)) await Promise.race([once(gzip, "drain"), ended]);
+  };
+  const { clusters, ...head } = f;
+  await write(JSON.stringify(head).slice(0, -1) + ',"clusters":[');
+  for (let i = 0; i < clusters.length; i++) await write((i ? "," : "") + JSON.stringify(clusters[i]));
+  await write("]}");
+  gzip.end();
+  await ended;
+  return { gz: Buffer.concat(parts), sha: hash.digest("hex"), raw };
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Manifeste, fiches et compteurs : tout vient du fichier relu
+// Manifeste, fiches et compteurs : tout vient du fichier relu (news déjà effacées comprises)
 
-const outlet = (a: Article, s: NonNullable<Source>) => (s.kind === "rss" && a.origin_host ? String(a.origin_name || s.name) : s.name);
-
-export function manifestOf(f: ArchiveFile) {
+export function derive(f: ArchiveFile, docs: Map<number, Doc>) {
   const manifest: Row[] = [];
   const memory: Row[] = [];
-  for (const c of f.clusters) {
+  const daily = new Map<string, { dimension: string; key: string; news: number; notable: number }>();
+  const add = (dimension: string, key: string, notable: boolean) => {
+    const k = `${dimension}\u0000${key}`;
+    const r = daily.get(k) ?? { dimension, key, news: 0, notable: 0 };
+    r.news++;
+    if (notable) r.notable++;
+    daily.set(k, r);
+  };
+  for (const fc of f.clusters) {
+    const doc = docs.get(fc.id)!;
+    const c = doc.cluster;
     const outlets = new Set<string>();
-    let main: { a: Article; s: NonNullable<Source>; rank: number[] } | null = null;
-    for (const a of c.articles) {
+    let main: { url: string | null; name: string; rank: [number, number, number] } | null = null;
+    for (const a of doc.articles) {
       for (const m of a.mentions) {
-        if (!m.source) continue;
-        if (m.source.kind !== "x") outlets.add(outlet(a, m.source));
+        const s = f.sources[String(m.source_id)];
+        if (!s) continue;
+        const name = s.kind === "rss" && a.origin_host ? String(a.origin_name || s.name) : s.name;
+        if (s.kind !== "x") outlets.add(name);
         // Article principal : comme la carte du site, la rédaction la plus fiable (pas un post X sauf news X seule)
-        const rank = [m.source.kind === "x" && !c.x_only ? 1 : 0, -m.source.reliability, a.id];
-        if (!main || rank[0] < main.rank[0] || (rank[0] === main.rank[0] && (rank[1] < main.rank[1] || (rank[1] === main.rank[1] && rank[2] < main.rank[2]))))
-          main = { a, s: m.source, rank };
+        const rank: [number, number, number] = [s.kind === "x" && !c.x_only ? 1 : 0, -s.reliability, a.id];
+        const better = !main || rank[0] < main.rank[0] || (rank[0] === main.rank[0] && (rank[1] < main.rank[1] || (rank[1] === main.rank[1] && rank[2] < main.rank[2])));
+        if (better) main = { url: typeof a.url === "string" ? a.url : null, name, rank };
       }
     }
     const visible = Number(c.source_count ?? 0) > 0 && (c.verdict === 1 || (c.verdict == null && !c.ai_hidden));
-    const title = String(c.title_fr || c.title || "");
-    const topics = c.topics.map((t) => Number(t.topic_id));
-    const keys: [string, string][] = [];
-    if (c.category) keys.push(["theme", String(c.category)]);
-    for (const t of topics) keys.push(["sujet", String(t)]);
-    for (const a of ALL_ACTORS) if (a.test(title)) keys.push(["acteur", a.slug]);
-    for (const o of outlets) keys.push(["media", o]);
+    const topics = doc.topics.map((t) => Number(t.topic_id));
     manifest.push({
-      id: c.id,
-      fp: c.archive.fingerprint,
-      articles: Object.fromEntries(c.articles.map((a) => [String(a.id), a.content_md5 ?? null])),
-      notable: c.archive.notable,
-      keys: { v: visible, n: c.archive.notable, k: keys },
+      id: fc.id,
+      fp: fc.fingerprint,
+      articles: Object.fromEntries(Object.entries(fc.contents).map(([aid, t]) => [aid, t == null ? null : md5(t)])),
+      notable: fc.notable,
     });
-    if (c.archive.notable) {
+    if (visible) {
+      if (c.category) add("theme", String(c.category), fc.notable);
+      for (const t of topics) add("sujet", String(t), fc.notable);
+      const title = String(c.title_fr || c.title || "");
+      for (const a of ALL_ACTORS) if (a.test(title)) add("acteur", a.slug, fc.notable);
+      for (const o of outlets) add("media", o, fc.notable);
+    }
+    if (fc.notable) {
       memory.push({
-        cluster_id: c.id,
+        cluster_id: fc.id,
         first_at: c.first_at,
         title: c.title_fr || c.title || "(sans titre)",
         title_vo: c.title_full || c.title || null,
@@ -222,17 +331,17 @@ export function manifestOf(f: ArchiveFile) {
         scope: c.scope ?? null,
         consequence: c.consequence ?? null,
         source_count: c.source_count ?? null,
-        main_url: main?.a.url ?? c.articles[0]?.url ?? null,
-        main_source: main ? outlet(main.a, main.s) : null,
+        main_url: main?.url ?? (doc.articles[0]?.url as string | undefined) ?? null,
+        main_source: main?.name ?? null,
         media: [...outlets].sort().slice(0, 10),
         topics,
         dossier_id: c.dossier_id ?? null,
-        dossier_title: c.archive.dossier_title,
+        dossier_title: fc.dossier_title,
         verdict: c.verdict ?? null,
       });
     }
   }
-  return { manifest, memory };
+  return { ids: f.clusters.map((c) => c.id), manifest, memory, daily: [...daily.values()] };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -279,10 +388,11 @@ class GitHub {
     if (repo.permissions && repo.permissions.push === false) throw new Error(`ARCHIVE_TOKEN ne peut pas écrire dans ${REPO} (Contents : lecture seule ?).`);
   }
 
-  async release(tag: string): Promise<Release> {
+  async release(tag: string, create: boolean): Promise<Release | null> {
     const r = await this.call("GET", `/repos/${REPO}/releases/tags/${encodeURIComponent(tag)}`);
     if (r.ok) return (await r.json()) as Release;
     if (r.status !== 404) throw new Error(`Release ${tag} illisible : ${r.status} ${(await r.text()).slice(0, 200)}`);
+    if (!create) return null;
     return this.json<Release>("POST", `/repos/${REPO}/releases`, {
       tag_name: tag,
       name: `Archives ${tag.slice(5)}`,
@@ -302,11 +412,35 @@ class GitHub {
     }
   }
 
+  /** Téléchargement avec nouveaux essais sur le même asset (réseau, 5xx, 429) ; taille bornée */
   async download(asset: Asset): Promise<Buffer> {
-    // Le contenu est servi par une redirection : fetch la suit sans renvoyer le jeton à l'autre domaine
-    const r = await this.call("GET", `/repos/${REPO}/releases/assets/${asset.id}`, undefined, { Accept: "application/octet-stream" });
-    if (!r.ok) throw new Error(`Téléchargement de ${asset.name} : ${r.status}`);
-    return Buffer.from(await r.arrayBuffer());
+    if (asset.size > MAX_ASSET_BYTES) throw new Error(`${asset.name} : ${asset.size} octets, au-delà de la limite`);
+    let last: unknown;
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      let r: Response;
+      try {
+        // Le contenu est servi par une redirection : fetch la suit sans renvoyer le jeton à l'autre domaine
+        r = await this.call("GET", `/repos/${REPO}/releases/assets/${asset.id}`, undefined, { Accept: "application/octet-stream" });
+      } catch (e) {
+        last = e; // réseau : nouvel essai
+        await sleep(2000 * attempt);
+        continue;
+      }
+      if (r.ok) {
+        try {
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length === asset.size) return buf;
+          last = new Error(`${asset.name} : ${buf.length} octets reçus, ${asset.size} annoncés`);
+        } catch (e) {
+          last = e; // coupure pendant la lecture : nouvel essai
+        }
+      } else {
+        last = new Error(`Téléchargement de ${asset.name} : ${r.status}`);
+        if (r.status < 500 && r.status !== 429) throw last;
+      }
+      await sleep(2000 * attempt);
+    }
+    throw last;
   }
 
   async upload(release: Release, name: string, data: Buffer): Promise<Asset> {
@@ -317,51 +451,78 @@ class GitHub {
   }
 }
 
-const parseGz = (buf: Buffer) => JSON.parse(gunzipSync(buf).toString("utf8")) as ArchiveFile;
+/** Lecture d'un fichier téléchargé : décompression, lecture et validation complète */
+function readFile(buf: Buffer, day: string, generation: number): { f: ArchiveFile; docs: Map<number, Doc> } {
+  let f: ArchiveFile;
+  try {
+    f = JSON.parse(gunzipSync(buf).toString("utf8")) as ArchiveFile;
+  } catch (e) {
+    throw new InvalidArchive(`${day} g${generation} : fichier illisible (${(e as Error).message})`);
+  }
+  return { f, docs: validateFile(f, day, generation) };
+}
 
 // ---------------------------------------------------------------------------------------------------------
 // Passage
 
-type DayRow = { day: string; generation: number; sha256: string; verified_at: string | null };
+type DayRow = { day: string; generation: number; asset_name: string; release_tag: string; sha256: string };
 
 async function dayRow(supabase: SupabaseClient, day: string): Promise<DayRow | null> {
-  const r = await supabase.from("archive_days").select("day, generation, sha256, verified_at").eq("day", day).maybeSingle();
+  const r = await supabase.from("archive_days").select("day, generation, asset_name, release_tag, sha256").eq("day", day).maybeSingle();
   if (r.error) throw new Error(`archive_days ${day} : ${r.error.message}`);
   return r.data as DayRow | null;
 }
 
+class Refused extends Error {}
+
 /**
- * Enregistre en base un fichier relu et vérifié. Après une erreur (réseau, délai : issue inconnue), on relit
- * archive_days : si le même fichier y est, c'est fait ; sinon on retente une fois. Jamais de suppression.
+ * Enregistre en base un fichier relu et vérifié. Refus explicite de la base (raise) : Refused. Autre erreur
+ * (réseau, délai : issue inconnue) : on relit archive_days ; si le même fichier y est, c'est fait ; sinon un
+ * nouvel essai, puis échec. Jamais de suppression.
  */
-async function commit(supabase: SupabaseClient, f: ArchiveFile, asset: Asset, sha: string) {
-  const { manifest, memory } = manifestOf(f);
+async function commit(supabase: SupabaseClient, f: ArchiveFile, docs: Map<number, Doc>, asset: Asset, sha: string) {
+  const d = derive(f, docs);
   const args = {
     p_day: f.day,
     p_generation: f.generation,
+    p_revision: f.revision,
     p_release_tag: releaseTag(f.day),
     p_asset_name: asset.name,
     p_bytes: asset.size,
     p_sha256: sha,
     p_snapshot_at: f.exported_at,
     p_counts: f.counts,
-    p_manifest: manifest,
-    p_memory: memory,
+    p_ids: d.ids,
+    p_manifest: d.manifest,
+    p_memory: d.memory,
+    p_daily: d.daily,
   };
   for (let attempt = 1; ; attempt++) {
-    try {
-      return must(await supabase.rpc("archive_commit_day", args), `enregistrement du ${f.day}`) as { unchanged: boolean; clusters?: number; memory?: number };
-    } catch (e) {
-      const row = await dayRow(supabase, f.day).catch(() => null);
-      if (row?.sha256 === sha && row.verified_at) return { unchanged: true };
-      if (attempt >= 2) throw e;
-      console.log(`${f.day} : enregistrement à retenter (${e instanceof Error ? e.message : e})`);
-    }
+    const r = await supabase.rpc("archive_commit_day", args);
+    if (!r.error) return r.data as { unchanged: boolean; memory?: number };
+    if (r.error.code === "P0001") throw new Refused(`${f.day} : refusé par la base : ${r.error.message}`);
+    const row = await dayRow(supabase, f.day).catch(() => null);
+    if (row?.sha256 === sha) return { unchanged: true };
+    if (attempt >= 2) throw new Error(`${f.day} : enregistrement impossible : ${r.error.message}`);
+    console.log(`${f.day} : enregistrement à retenter (${r.error.message})`);
+    await sleep(3000);
   }
 }
 
-async function archiveDay(supabase: SupabaseClient, gh: GitHub, day: string, nextGeneration: number) {
-  const release = await gh.release(releaseTag(day));
+/** Fichier vérifié en place pour ce jour (pour la génération suivante) : téléchargé et contrôlé contre archive_days */
+async function previousFile(gh: GitHub, row: DayRow): Promise<ArchiveFile> {
+  const rel = await gh.release(row.release_tag, false);
+  const asset = rel && (await gh.assets(rel)).find((a) => a.name === row.asset_name);
+  if (!asset) throw new Error(`${row.day} : fichier en place ${row.asset_name} introuvable, génération suivante impossible`);
+  const buf = await gh.download(asset);
+  if (sha256(buf) !== row.sha256) throw new Error(`${row.day} : fichier en place ${row.asset_name} différent de celui vérifié (SHA-256)`);
+  return readFile(buf, row.day, row.generation).f;
+}
+
+async function archiveDay(supabase: SupabaseClient, gh: GitHub, day: string, nextGeneration: number, revision: number) {
+  const row = await dayRow(supabase, day);
+  if ((row?.generation ?? 0) + 1 !== nextGeneration) throw new Error(`${day} : génération en place changée pendant le passage, repris au suivant`);
+  const release = (await gh.release(releaseTag(day), true))!;
   const existing = new Map((await gh.assets(release)).map((a) => [a.name, a]));
 
   for (let generation = nextGeneration; generation < nextGeneration + MAX_GENERATIONS; generation++) {
@@ -369,43 +530,41 @@ async function archiveDay(supabase: SupabaseClient, gh: GitHub, day: string, nex
     const found = existing.get(name);
 
     if (found) {
-      // Asset d'un passage précédent interrompu avant l'enregistrement : on l'adopte s'il se vérifie,
-      // sinon on le laisse tel quel (jamais supprimé) et on passe à la génération suivante
+      // Asset d'un passage précédent interrompu : adopté seulement s'il se vérifie entièrement et que la base
+      // l'accepte ; sinon laissé tel quel (jamais supprimé) et on examine la génération suivante.
+      if (found.state !== "uploaded") {
+        console.log(`${day} : ${name} incomplet (${found.state}), gardé ; génération suivante`);
+        continue;
+      }
+      const buf = await gh.download(found); // erreur réseau : échec du jour, même asset au prochain passage
+      const sha = sha256(buf);
       try {
-        if (found.state !== "uploaded") throw new Error(`état ${found.state}`);
-        const buf = await gh.download(found);
-        const sha = sha256(buf);
-        if (found.digest && found.digest !== `sha256:${sha}`) throw new Error("SHA-256 différent de celui annoncé par GitHub");
-        const f = parseGz(buf);
-        checkFile(f, day, generation);
-        const r = await commit(supabase, f, found, sha);
+        if (found.digest && found.digest !== `sha256:${sha}`) throw new InvalidArchive(`${name} : SHA-256 différent de celui annoncé par GitHub`);
+        const { f, docs } = readFile(buf, day, generation);
+        const r = await commit(supabase, f, docs, found, sha);
         console.log(`${day} : ${name} existant vérifié et enregistré${r.unchanged ? " (déjà en place)" : ""}`);
         return;
       } catch (e) {
-        if (e instanceof Error && e.message.startsWith("enregistrement")) throw e;
-        console.log(`${day} : ${name} existant non vérifiable (${e instanceof Error ? e.message : e}), gardé ; génération suivante`);
+        if (!(e instanceof InvalidArchive) && !(e instanceof Refused)) throw e;
+        console.log(`${day} : ${name} existant non retenu (${e.message}), gardé ; génération suivante`);
         continue;
       }
     }
 
-    const f = await exportDay(supabase, day, generation);
-    const gz = gzipSync(Buffer.from(JSON.stringify(f)), { level: 9 });
-    if (gz.length > MAX_ASSET_BYTES) throw new Error(`${day} : archive de ${(gz.length / 1024 ** 3).toFixed(2)} Gio, au-delà de la limite de 1,5 Gio`);
-    const sha = sha256(gz);
+    const previous = row ? await previousFile(gh, row) : null;
+    const f = await buildFile(supabase, day, generation, revision, previous);
+    const { gz, sha } = await gzipFile(f);
     const asset = await gh.upload(release, name, gz);
-
-    // Relecture : octet pour octet le fichier produit, puis contrôles internes
     const back = await gh.download(asset);
-    if (sha256(back) !== sha) throw new Error(`${day} : ${name} relu différent du fichier produit (SHA-256)`);
-    const f2 = parseGz(back);
-    checkFile(f2, day, generation);
-    const r = await commit(supabase, f2, asset, sha);
+    if (sha256(back) !== sha) throw new Error(`${day} : ${name} relu différent du fichier produit (SHA-256) ; gardé, génération suivante au prochain passage`);
+    const { f: f2, docs } = readFile(back, day, generation);
+    const r = await commit(supabase, f2, docs, asset, sha);
     console.log(
-      `${day} : ${name} archivé et vérifié (${f2.counts.clusters} news, ${f2.counts.articles} articles, ${r.memory ?? 0} fiches, ${(gz.length / 1024).toFixed(0)} Ko)`,
+      `${day} : ${name} archivé et vérifié (${f2.counts.clusters} news dont ${f2.counts.from_previous} reprises, ${f2.counts.articles} articles, ${r.memory ?? 0} fiches, ${(gz.length / 1024).toFixed(0)} Ko)`,
     );
     return;
   }
-  throw new Error(`${day} : aucune génération utilisable après ${MAX_GENERATIONS} essais`);
+  throw new Error(`${day} : aucune génération utilisable parmi ${MAX_GENERATIONS} examinées`);
 }
 
 async function dryRun(supabase: SupabaseClient, args: string[]) {
@@ -413,16 +572,14 @@ async function dryRun(supabase: SupabaseClient, args: string[]) {
   const day = i >= 0 ? args[i + 1] : addDays(isoDay(new Date()), -1);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? "")) throw new Error("--day attend une date AAAA-MM-JJ");
   const t0 = Date.now();
-  const f = await exportDay(supabase, day, 1);
-  const raw = Buffer.from(JSON.stringify(f));
-  const gz = gzipSync(raw, { level: 9 });
-  const back = parseGz(gz);
-  checkFile(back, day, 1);
-  const { manifest, memory } = manifestOf(back);
+  const f = await buildFile(supabase, day, 1, 0, null);
+  const { gz, sha, raw } = await gzipFile(f);
+  const { f: back, docs } = readFile(gz, day, 1);
+  const d = derive(back, docs);
   console.log(`Essai à sec du ${day} (${releaseTag(day)}/${assetName(day, 1)}) en ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-  console.log(`  effectifs : ${JSON.stringify(f.counts)}`);
-  console.log(`  manifeste : ${manifest.length} news, ${memory.length} fiches de mémoire longue`);
-  console.log(`  JSON brut : ${(raw.length / 1024).toFixed(0)} Ko ; gzip : ${(gz.length / 1024).toFixed(0)} Ko (${((100 * gz.length) / raw.length).toFixed(1)} %) ; SHA-256 ${sha256(gz).slice(0, 16)}…`);
+  console.log(`  effectifs : ${JSON.stringify(back.counts)}`);
+  console.log(`  manifeste : ${d.manifest.length} news, ${d.memory.length} fiches, ${d.daily.length} compteurs`);
+  console.log(`  JSON brut : ${(raw / 1024).toFixed(0)} Ko ; gzip : ${(gz.length / 1024).toFixed(0)} Ko (${((100 * gz.length) / raw).toFixed(1)} %) ; SHA-256 ${sha.slice(0, 16)}…`);
   const o = args.indexOf("--out");
   if (o >= 0 && args[o + 1]) {
     writeFileSync(args[o + 1], gz);
@@ -444,7 +601,7 @@ async function main() {
   await gh.checkRepo();
   console.log(`Accès au dépôt ${REPO} : OK`);
 
-  const todo = must(await supabase.rpc("archive_days_todo", { p_limit: MAX_DAYS_PER_RUN }), "jours à archiver") as { day: string; next_generation: number }[];
+  const todo = must(await supabase.rpc("archive_days_todo", { p_limit: MAX_DAYS_PER_RUN }), "jours à archiver") as { day: string; next_generation: number; revision: number }[];
   if (!todo.length) {
     console.log("Rien à archiver.");
     return;
@@ -452,7 +609,7 @@ async function main() {
   const failed: string[] = [];
   for (const t of todo) {
     try {
-      await archiveDay(supabase, gh, t.day, t.next_generation);
+      await archiveDay(supabase, gh, t.day, t.next_generation, t.revision);
     } catch (e) {
       // Un jour en échec n'empêche pas les suivants ; il sera repris au prochain passage (rien n'a été supprimé)
       console.error(`${t.day} : ÉCHEC ${e instanceof Error ? e.message : e}`);
@@ -463,7 +620,11 @@ async function main() {
   if (failed.length) process.exit(1);
 }
 
-if (isMain(import.meta.url)) main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
-});
+if (isMain(import.meta.url))
+  main().catch((e) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  });
+
+// Pour les essais locaux
+export { archiveDay, buildFile, gzipFile, readFile };
