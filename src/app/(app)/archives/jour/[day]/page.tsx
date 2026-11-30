@@ -57,7 +57,7 @@ export default async function ArchiveDay({ params }: { params: Promise<{ day: st
       {r.ok && shown.length === 0 && (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
           <IconEmpty size={24} className="text-subtle" />
-          <p className="m-0">Aucune news ce jour-là.</p>
+          <p className="m-0">{r.news.length ? "Toutes les news de ce jour ont été écartées par le tri." : "Aucune news ce jour-là."}</p>
         </div>
       )}
 

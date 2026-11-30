@@ -15,7 +15,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ day:
   const { day } = await params;
   const r = await readArchiveDay(day);
   if (!r.ok) {
-    const status = r.reason === "not_configured" || r.reason === "repo_unreachable" ? 503 : r.reason === "not_archived" || r.reason === "missing" ? 404 : 502;
+    const status =
+      r.reason === "not_configured" || r.reason === "access" ? 503 : r.reason === "not_archived" || r.reason === "missing" ? 404 : r.reason === "too_big" ? 413 : 502;
     return NextResponse.json({ error: r.message, reason: r.reason }, { status, headers: NO_STORE });
   }
   return NextResponse.json(r, { headers: NO_STORE });

@@ -25,7 +25,10 @@ export function ThemeMonths({ months, covered, rows }: { months: string[]; cover
       <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
         {rows.map((r) => {
           const total = r.counts.reduce<number>((a, b) => a + (b ?? 0), 0);
-          const summary = months.map((m, i) => `${monthLabel(m, { month: "long", year: "numeric" })} : ${r.counts[i] ?? "données indisponibles"}`).join(", ");
+          // Couverture comprise : « données indisponibles », jours couverts d'un mois partiel, mois en cours
+          const summary = months
+            .map((m, i) => `${monthLabel(m, { month: "long", year: "numeric" })}${r.counts[i] == null ? "" : ` : ${r.counts[i]}`}${note(i)}`)
+            .join(", ");
           return (
             <li key={r.slug} className="flex items-center gap-3 py-2">
               <span className="flex w-28 shrink-0 items-center gap-1.5 text-sm text-fg sm:w-40">

@@ -242,6 +242,9 @@ export default async function Archives({ searchParams }: { searchParams: Promise
             />
           </div>
           {query && <p className="m-0 text-sm text-muted">Résultats pour « {query} »</p>}
+          {sort === "pertinence" && (
+            <p className="m-0 text-xs text-subtle">Le tri s&apos;applique à chaque liste : d&apos;abord les news gardées en entier, puis les fiches de mémoire longue.</p>
+          )}
         </header>
 
         <FilResults>
@@ -348,13 +351,32 @@ export default async function Archives({ searchParams }: { searchParams: Promise
                   </ul>
                 </section>
               ))}
-              {(mpage > 1 || memoryNext) && (
-                <nav className="mt-2 flex justify-between text-sm" aria-label="Pages de la mémoire longue">
-                  {mpage > 1 ? <FilLink href={href(p, { page: p.page, mpage: String(mpage - 1) })} className="inline-flex min-h-10 items-center gap-2 text-muted hover:text-fg"><IconPrev />Fiches plus récentes</FilLink> : <span />}
-                  {memoryNext && <FilLink href={href(p, { page: p.page, mpage: String(mpage + 1) })} className="inline-flex min-h-10 items-center gap-2 text-muted hover:text-fg">Fiches plus anciennes<IconNext /></FilLink>}
-                </nav>
-              )}
             </section>
+          )}
+          {/* Hors de la section : une page de fiches vide (lien ancien, filtre changé) garde de quoi revenir */}
+          {!memoryError && mpage > 1 && memory.length === 0 && (
+            <p className="m-0 mt-6 text-sm text-muted">
+              Plus de fiches de mémoire longue à cette page.{" "}
+              <FilLink href={href(p, { page: p.page, mpage: undefined })} className={link}>Revenir aux premières fiches</FilLink>
+            </p>
+          )}
+          {(mpage > 1 || memoryNext) && (
+            <nav className="mt-2 flex justify-between text-sm" aria-label="Pages de la mémoire longue">
+              {mpage > 1 ? (
+                <FilLink href={href(p, { page: p.page, mpage: String(mpage - 1) })} className="inline-flex min-h-10 items-center gap-2 text-muted hover:text-fg">
+                  <IconPrev />
+                  {sort === "pertinence" ? "Page précédente" : "Fiches plus récentes"}
+                </FilLink>
+              ) : (
+                <span />
+              )}
+              {memoryNext && (
+                <FilLink href={href(p, { page: p.page, mpage: String(mpage + 1) })} className="inline-flex min-h-10 items-center gap-2 text-muted hover:text-fg">
+                  {sort === "pertinence" ? "Page suivante" : "Fiches plus anciennes"}
+                  <IconNext />
+                </FilLink>
+              )}
+            </nav>
           )}
           {(page > 1 || hasNext) && (
             <nav className="mt-6 flex justify-between text-sm" aria-label="Pages">
