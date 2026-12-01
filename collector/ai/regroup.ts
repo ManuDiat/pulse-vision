@@ -11,14 +11,26 @@ import { must, publicDb } from "../lib/db";
 import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import { pairsToCheck, type RegroupRow } from "./regroup-match";
+import type { FrNeighbour } from "./voisines-fr";
 
 export async function prepare(out: string, token: string) {
-  const data = must(await publicDb().rpc("regroup_recent", { p_token: token }), "lecture des news notées") as { as_of: string; news: RegroupRow[]; sem?: Record<string, number[]>; sem_skipped?: number[] };
-  // sem : voisines par le sens (empreintes gratuites), en plus des mots partagés
-  const { items, deferred } = pairsToCheck(data.news, data.sem ?? {}, data.sem_skipped ?? []);
+  const data = must(await publicDb().rpc("regroup_recent", { p_token: token }), "lecture des news notées") as {
+    as_of: string;
+    news: RegroupRow[];
+    sem?: Record<string, number[]>;
+    sem_fr?: Record<string, FrNeighbour[]>;
+    sem_skipped?: number[];
+    fr_recheck?: number[];
+  };
+  // sem : voisines par le sens (empreintes gratuites) au seuil, en plus des mots partagés ;
+  // sem_fr : voisines françaises par rang (0068), ajoutées après les 5 places ; fr_recheck : news déjà examinées
+  // dont l'empreinte française est arrivée depuis, relues une fois avec ces seules voisines
+  const { items, deferred, recheck } = pairsToCheck(data.news, data.sem ?? {}, data.sem_skipped ?? [], data.sem_fr ?? {}, data.fr_recheck ?? []);
   const cands: Record<string, number[]> = {};
   // Les news jamais examinées sans doublon possible sont marquées examinées tout de suite
   for (const n of data.news) if (!n[5] && !deferred.has(n[0])) cands[String(n[0])] = [];
+  // Relues sans voisine française admissible : marquées examinées de nouveau (plus relues)
+  for (const id of recheck) cands[String(id)] = [];
   for (const it of items) cands[String(it.id)] = it.candidates.map((c) => c.id);
   if (Object.keys(cands).length)
     must(await publicDb().rpc("regroup_set_candidates", { p_token: token, p_cands: cands, p_as_of: data.as_of }), "enregistrement des candidates");
@@ -37,6 +49,7 @@ export async function prepare(out: string, token: string) {
   );
   console.log(
     `${Object.keys(cands).length} news examinées, ${items.length} avec un doublon possible à départager → ${out}` +
+      (recheck.length ? ` ; dont ${recheck.length} relue(s) par leurs voisines françaises` : "") +
       (deferred.size ? ` (${deferred.size} gardées pour le passage suivant)` : ""),
   );
 }

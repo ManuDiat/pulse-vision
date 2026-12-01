@@ -141,7 +141,9 @@ qu'Opus sur ces étapes (mesuré le 30/11) pour environ 3 % du prix. **Ne lis pa
 
 5. **Rattacher les posts X seuls à leur news** (une fois, à la fin du passage, même s'il n'y avait rien à noter) :
    `npm run xlink -- prepare ai-xlink.json`. Le script compare chaque post X resté seul aux news notées
-   depuis son dernier examen, et liste dans `ai-xlink.json` les posts qui ont des news proches (5 au plus).
+   depuis son dernier examen, et liste dans `ai-xlink.json` les posts qui ont des news proches : 5 au plus par
+   les mots des titres, plus 3 au plus par le sens (les news les plus proches par l'empreinte du texte français),
+   soit 8 candidates au plus. Une candidate par le sens n'est qu'une proposition, souvent un sujet voisin.
    Pour **chaque** élément de `items`, écrire `{ "id": <id du post>, "same_event_as": <id d'une candidate ou null> }`
    dans `ai-xlink-results.json`, puis lancer `npm run xlink -- apply ai-xlink-results.json ai-xlink.json`.
    Même règle que `same_event_as` à la notation : **le même événement précis** (même acteur, même fait),
@@ -152,8 +154,11 @@ qu'Opus sur ces étapes (mesuré le 30/11) pour environ 3 % du prix. **Ne lis pa
 6. **Rattraper les doublons** (une fois, après l'étape 5, même s'il n'y avait rien à noter) :
    `npm run regroup -- prepare ai-regroup.json`. Le script recompare les news notées des 72 dernières heures
    qui n'ont pas encore été examinées, sur leurs titres français et résumés, et sur leur sens (empreintes
-   gratuites, voisines à 0,93 ou plus), et liste dans `ai-regroup.json` celles qui ont un doublon possible
-   (5 candidates au plus, 150 news au plus par passage). Une voisine par le sens n'est qu'une proposition :
+   gratuites), et liste dans `ai-regroup.json` celles qui ont un doublon possible : 5 candidates au plus par
+   les mots et les voisines très proches, plus 3 au plus parmi les plus proches par le sens du texte français,
+   soit 8 au plus (150 news au plus par passage). Une news déjà examinée peut revenir une fois, avec ses seules
+   voisines par le sens, quand son empreinte française est calculée après l'examen : même consigne.
+   Une voisine par le sens n'est qu'une proposition :
    deux épisodes d'une même affaire (ex. deux auditions différentes) restent à part.
    Pour **chaque** élément de `items`, écrire `{ "id": <id>, "same_event_as": <id d'une candidate ou null> }`
    dans `ai-regroup-results.json`, puis lancer `npm run regroup -- apply ai-regroup-results.json ai-regroup.json`.

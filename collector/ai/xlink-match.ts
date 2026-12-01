@@ -3,9 +3,12 @@
 // lettre à lettre (trigrammes, comme pg_trgm). Cela retire les candidates sans rapport (−13 % de posts envoyés
 // à l'IA) et ajoute la news la plus proche quand elle est nettement proche, même si la règle de mots l'avait ratée.
 // Les empreintes de sens des posts X (texte brut du post) ont été essayées : trop bruitées, pas retenues.
+// Vague 3 (0068) : les empreintes calculées sur le texte FRANÇAIS du post et de la news, elles, rapprochent bien les
+// deux : les 3 news les plus proches par l'empreinte (similarité >= 0,88) sont ajoutées après les candidates des mots.
 import { normalizeTitle, titleTokens, trigrams } from "../lib/text";
+import { withFrenchNeighbours, type FrNeighbour } from "./voisines-fr";
 
-/** Au plus 5 news proposées par post */
+/** Au plus 5 news proposées par post par les mots et les titres (plus 3 voisines françaises, voisines-fr.ts) */
 const MAX_CANDIDATES = 5;
 /** Fenêtre : la news paraît au plus 72 h avant le post ou 48 h après */
 const BEFORE_MS = 72 * 3600_000;
@@ -31,8 +34,15 @@ const stem = (w: string) => (w.length > 6 ? w.slice(0, 6) : w);
 const words = (t: string | null) =>
   new Set([...titleTokens(normalizeTitle((t ?? "").replace(/^@\w+\s*:\s*/, "")))].map(stem));
 
-/** Pour chaque post X seul, les news proches notées depuis son dernier examen (fonction pure, testable). */
-export function matchPosts(xs: XRow[], newsRows: NewsRow[]) {
+/**
+ * Pour chaque post X seul, les news proches notées depuis son dernier examen (fonction pure, testable).
+ * `semFr` : { id du post: [[id news, similarité], …] }, voisines françaises par rang calculées par la base
+ * (xlink_recent, 0068) ; gardées si la news est dans la fenêtre et notée depuis le dernier examen du post.
+ * `frNew` : posts dont l'empreinte française est arrivée depuis leur dernier examen (le cas courant : le post est
+ * examiné juste après sa notation, son empreinte française est calculée au passage suivant du job embed) ; leurs
+ * voisines françaises sont alors toutes nouvelles, même notées avant cet examen.
+ */
+export function matchPosts(xs: XRow[], newsRows: NewsRow[], semFr: Record<string, FrNeighbour[]> = {}, frNew: Iterable<number> = []) {
   const news = newsRows.map((n) => ({ n, w: new Set([...words(n[1]), ...words(n[2])]), at: Date.parse(n[3]), scored: Date.parse(n[5]) }));
 
   // Poids des mots : un mot présent dans beaucoup de titres (« IA », « agents », « modèles ») compte peu
@@ -42,6 +52,8 @@ export function matchPosts(xs: XRow[], newsRows: NewsRow[]) {
   const idf = (w: string) => Math.log(N / (1 + (df.get(w) ?? 0)));
   const weight = (s: Set<string>) => [...s].reduce((t, w) => t + idf(w), 0);
   const weighted = news.map((n, i) => ({ ...n, i, weight: weight(n.w) }));
+  const byId = new Map(weighted.map((n) => [n.n[0], n]));
+  const freshFr = new Set(frNew);
 
   const items: { id: number; post: string; title_fr: string; candidates: { id: number; title: string; title_fr: string; source_count: number }[] }[] = [];
   // Trigrammes des titres français : index trigramme → news, pour ne compter que les trigrammes communs
@@ -92,12 +104,20 @@ export function matchPosts(xs: XRow[], newsRows: NewsRow[]) {
       if (found.length >= MAX_CANDIDATES) found.pop();
       found.push({ n: top, score: 0 });
     }
-    if (found.length)
+    const ids = withFrenchNeighbours(
+      found.map((c) => c.n.n[0]),
+      semFr[String(x[0])],
+      (id) => {
+        const n = byId.get(id);
+        return !!n && n.at >= at - BEFORE_MS && n.at <= at + AFTER_MS && (n.scored > checked || freshFr.has(x[0]));
+      },
+    );
+    if (ids.length)
       items.push({
         id: x[0],
         post: x[1],
         title_fr: x[2],
-        candidates: found.map(({ n }) => ({ id: n.n[0], title: n.n[1], title_fr: n.n[2], source_count: n.n[4] })),
+        candidates: ids.map((id) => byId.get(id)!.n).map((n) => ({ id: n[0], title: n[1], title_fr: n[2], source_count: n[4] })),
       });
   }
   return items;

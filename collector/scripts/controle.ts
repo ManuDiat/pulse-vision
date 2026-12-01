@@ -116,7 +116,8 @@ async function loadLive(jeu: Jeu | null, days = 60): Promise<Data> {
   );
   const pairs = (
     await pages<{ a: number; b: number; similarity: number }>("quasi-doublons", (f, t) =>
-      c.rpc("control_near_pairs", { p_min: NEAR_MIN, p_since: since, p_k: 10 }).order("a").order("b").range(f, t),
+      // Seuil choisi par la base pour chaque paire (0068) : 0,93 entre textes d'origine, 0,937 entre deux empreintes françaises
+      c.rpc("control_near_pairs", { p_min: null, p_since: since, p_k: 10 }).order("a").order("b").range(f, t),
     )
   ).map((p) => [p.a, p.b, p.similarity] as [number, number, number]);
   const links = (await pages<{ a: number; b: number }>("liens de sens", (f, t) => c.from("semantic_links").select("a,b").order("a").order("b").range(f, t))).map(

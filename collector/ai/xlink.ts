@@ -8,14 +8,19 @@ import { must, publicDb } from "../lib/db";
 import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import { matchPosts, type NewsRow, type XRow } from "./xlink-match";
+import type { FrNeighbour } from "./voisines-fr";
 
 export async function prepare(out: string, token: string) {
   const data = must(await publicDb().rpc("xlink_recent", { p_token: token }), "lecture des posts et des news") as {
     as_of: string;
     x: XRow[];
     news: NewsRow[];
+    sem_fr?: Record<string, FrNeighbour[]>;
+    fr_new?: number[];
   };
-  const items = matchPosts(data.x, data.news);
+  // sem_fr : voisines françaises par rang (0068), ajoutées aux candidates des mots ; fr_new : posts dont
+  // l'empreinte française est arrivée depuis leur dernier examen
+  const items = matchPosts(data.x, data.news, data.sem_fr ?? {}, data.fr_new ?? []);
   const cands: Record<string, number[]> = {};
   for (const x of data.x) cands[String(x[0])] = [];
   for (const it of items) cands[String(it.id)] = it.candidates.map((c) => c.id);
