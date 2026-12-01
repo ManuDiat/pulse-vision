@@ -80,8 +80,14 @@ export type StatutData = {
 export const DB_LIMIT_MB = 500;
 export const DB_WARN_MB = 400;
 
-/** Minutes de départ ; le secours est le cron « 54 * * * * » de collect.yml (le job embed suit la collecte) */
+/**
+ * Minutes de départ. Depuis le 2026-12-01 : collecte chaque heure à :39 (chaque passage relance le suivant), tri IA
+ * toutes les NOTATION_EVERY heures à :59 (heures UTC multiples de 4). Plus de collecte de secours : `secours` reste
+ * pour l'affichage des anciens passages, aucun départ n'est attendu à cette minute.
+ */
 export const SCHEDULE = { collect: 39, x: 43, secours: 54, notation: 59 } as const;
+/** Le tri IA tourne toutes les 4 heures (choix d'Emmanuel du 2026-12-01, limite d'abonnement) */
+export const NOTATION_EVERY = 4;
 
 /** Styles de la page (onglets, mémorisés dans ?style=). S1 à S4 et S7 viendront s'ajouter ici. */
 export const STYLE_IDS = ["s5", "s6"] as const;
