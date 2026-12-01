@@ -21,30 +21,18 @@ const MIN_PROSE_CHARS = 400;
 /** Un enchaînement de lignes courtes plus long que ça, au milieu du texte, est un menu ou une liste de liens */
 const MAX_SHORT_RUN = 3;
 
-export type ArticleBody =
-  | { ok: true; paragraphs: string[] }
-  | { ok: false; reason: "navigation" | "payant" | "court" };
+export type ArticleBody = { ok: true; paragraphs: string[] } | { ok: false; reason: "navigation" | "payant" | "court" };
 
 /** Paragraphes du corps de l'article, sans menus ni pieds de page ; ok=false si rien de lisible */
 export function articleBody(text: string | null | undefined): ArticleBody {
   const paras = (text ?? "")
     .split(/\n\s*\n|\n/)
     .map((p) => p.replace(/\s+/g, " ").trim())
-    .filter(
-      (p) =>
-        p.length > 0 &&
-        !/^(read more|lire la suite|lire aussi|à lire aussi|related|see also)\s*:?\s*(https?:\/\/\S+)?$/i.test(
-          p,
-        ),
-    );
+    .filter((p) => p.length > 0 && !/^(read more|lire la suite|lire aussi|à lire aussi|related|see also)\s*:?\s*(https?:\/\/\S+)?$/i.test(p));
   const total = paras.reduce((n, p) => n + p.length, 0);
   const prose = paras.map(isProse);
-  const proseChars = paras.reduce(
-    (n, p, i) => n + (prose[i] ? p.length : 0),
-    0,
-  );
-  if (!total || proseChars < MIN_PROSE_CHARS)
-    return { ok: false, reason: PAYWALL.test(text ?? "") ? "payant" : "court" };
+  const proseChars = paras.reduce((n, p, i) => n + (prose[i] ? p.length : 0), 0);
+  if (!total || proseChars < MIN_PROSE_CHARS) return { ok: false, reason: PAYWALL.test(text ?? "") ? "payant" : "court" };
   // Surtout des lignes courtes : la page de garde, pas l'article
   if (proseChars / total < 0.4)
     return {
@@ -52,8 +40,7 @@ export function articleBody(text: string | null | undefined): ArticleBody {
       reason: PAYWALL.test(text ?? "") ? "payant" : "navigation",
     };
   // Mur payant : la mention est là et l'article qui reste est court (un chapeau)
-  if (proseChars < 1500 && PAYWALL.test(text ?? ""))
-    return { ok: false, reason: "payant" };
+  if (proseChars < 1500 && PAYWALL.test(text ?? "")) return { ok: false, reason: "payant" };
 
   // Début et fin : on retire tout ce qui précède le premier vrai paragraphe et suit le dernier
   const first = prose.indexOf(true);
@@ -67,8 +54,7 @@ export function articleBody(text: string | null | undefined): ArticleBody {
     // Lignes courtes au milieu : un intertitre ou deux restent, une longue suite (menu, liens) part
     let j = i;
     while (j <= last && !prose[j]) j++;
-    if (j - i < MAX_SHORT_RUN)
-      out.push(...paras.slice(i, j).filter((p) => !PAYWALL.test(p)));
+    if (j - i < MAX_SHORT_RUN) out.push(...paras.slice(i, j).filter((p) => !PAYWALL.test(p)));
     i = j;
   }
   return { ok: true, paragraphs: out };

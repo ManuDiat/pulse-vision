@@ -43,33 +43,19 @@ export async function articleText(clusterId: number): Promise<ArticleText> {
     supabase.from("clusters").select("lang").eq("id", clusterId).maybeSingle(),
     supabase
       .from("articles")
-      .select(
-        "url, content, origin_name, mentions(sources(name, kind, reliability, lang))",
-      )
+      .select("url, content, origin_name, mentions(sources(name, kind, reliability, lang))")
       .eq("cluster_id", clusterId)
       .eq("content_status", "ok")
       .order("id"),
   ]);
   if (e1 || e2) return { status: "error" };
   if (!c || (c as { lang: string | null }).lang) return { status: "none" };
-  const score = (a: Row) =>
-    Math.max(
-      -1,
-      ...(a.mentions ?? [])
-        .filter((m) => m.sources && m.sources.kind !== "x")
-        .map((m) => m.sources!.reliability),
-    );
+  const score = (a: Row) => Math.max(-1, ...(a.mentions ?? []).filter((m) => m.sources && m.sources.kind !== "x").map((m) => m.sources!.reliability));
   // Presse seulement, la rédaction la plus fiable d'abord, puis le texte le plus long
   const usable = ((data ?? []) as unknown as Row[])
     .filter((a) => a.content && a.content.trim().length >= 200 && score(a) >= 0)
-    .filter(
-      (a) =>
-        !(a.mentions ?? []).some((m) => m.sources?.lang) &&
-        !mostlyNonLatin(a.content!),
-    )
-    .sort(
-      (a, b) => score(b) - score(a) || b.content!.length - a.content!.length,
-    );
+    .filter((a) => !(a.mentions ?? []).some((m) => m.sources?.lang) && !mostlyNonLatin(a.content!))
+    .sort((a, b) => score(b) - score(a) || b.content!.length - a.content!.length);
   // Le premier texte qui est vraiment le corps d'un article (ni menus du site, ni mur payant)
   let best: Row | undefined;
   let paragraphs: string[] = [];
@@ -83,10 +69,6 @@ export async function articleText(clusterId: number): Promise<ArticleText> {
     }
   }
   if (!best) return { status: "none" };
-  const source =
-    best.origin_name?.trim() ||
-    (best.mentions ?? []).find((m) => m.sources && m.sources.kind !== "x")
-      ?.sources?.name ||
-    null;
+  const source = best.origin_name?.trim() || (best.mentions ?? []).find((m) => m.sources && m.sources.kind !== "x")?.sources?.name || null;
   return { status: "ok", paragraphs, source, url: best.url };
 }
