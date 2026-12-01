@@ -3,7 +3,7 @@
   container: lbac / inline-size;
 }
 .lb-ac {
-  --cy: #6fd3e6;
+  --cy: #e8e6e1;
   --gr: #7bd88f;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -133,10 +133,10 @@
 .lb-ac-crans input:checked {
   background: var(--cy);
   border-color: var(--cy);
-  box-shadow: 0 0 8px var(--cy);
+  box-shadow: 0 0 6px rgba(232, 230, 225, 0.45);
 }
 .lb-ac-crans label:has(input:checked) {
-  background: rgba(111, 211, 230, 0.13);
+  background: rgba(232, 230, 225, 0.13);
   color: var(--fg);
 }
 .lb-ac-crans label:has(input:focus-visible) {
@@ -212,7 +212,7 @@
 .lb-ac-echo .o i {
   width: 8px;
   height: 8px;
-  box-shadow: 0 0 8px var(--cy);
+  box-shadow: 0 0 6px rgba(232, 230, 225, 0.45);
 }
 .lb-ac-echo .x i {
   background: var(--control);
@@ -240,9 +240,9 @@
 }
 .lb-ac-box {
   padding: 12px 14px;
-  border: 1px solid rgba(111, 211, 230, 0.3);
+  border: 1px solid rgba(232, 230, 225, 0.3);
   border-radius: 12px;
-  background: rgba(111, 211, 230, 0.05);
+  background: rgba(232, 230, 225, 0.05);
   font-size: 14px;
   color: var(--body);
 }
@@ -285,7 +285,7 @@
 }
 .lb-ac-eps li.now::before {
   background: var(--cy);
-  box-shadow: 0 0 8px var(--cy);
+  box-shadow: 0 0 6px rgba(232, 230, 225, 0.45);
 }
 .lb-ac-eps small {
   color: var(--subtle);

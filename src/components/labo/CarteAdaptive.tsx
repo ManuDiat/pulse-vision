@@ -112,7 +112,7 @@ function Ring({ v, label, dim }: { v: number | null; label: string; dim?: boolea
             cy="24"
             r="20"
             fill="none"
-            stroke={dim ? "#c9cbd1" : "#6fd3e6"}
+            stroke={dim ? "#8e949e" : "#e8e6e1"}
             strokeWidth="4"
             strokeLinecap="round"
             strokeDasharray={C}
