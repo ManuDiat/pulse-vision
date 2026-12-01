@@ -1,6 +1,7 @@
 "use client";
 import "@/components/labo/labo.css";
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import { Quadrant } from "@/components/labo/Quadrant";
 import { lifeOf } from "@/components/labo/signaux";
 import type { Ctx } from "@/components/labo/parts";
@@ -24,6 +25,14 @@ function peek(id: number) {
 
 export function TriPage({ data, hours, autoStart }: { data: TriData; hours: number; autoStart: boolean }) {
   const [open, setOpen] = useState(autoStart);
+  // Période retenue pour le bouton « Trier les news » du Fil
+  useEffect(() => {
+    try {
+      localStorage.setItem("pv_tri_h", String(hours));
+    } catch {
+      /* non retenue */
+    }
+  }, [hours]);
   const choices = useTriChoices();
   // Le tri du labo attend le contexte du labo : seules les news, les thèmes, l'heure et l'ouverture d'une news servent
   const ctx = useMemo(
@@ -65,9 +74,22 @@ export function TriPage({ data, hours, autoStart }: { data: TriData; hours: numb
       <header className="flex flex-col gap-3">
         <h1 className="m-0 font-serif text-4xl font-bold">Tri rapide</h1>
         <p className="m-0 max-w-prose text-muted">
-          Les news des dernières {hours} h encore en vie, une à une, les plus récentes d&apos;abord. Glisse la carte ou utilise les flèches : à droite pour la mettre dans « À lire
-          », à gauche pour passer, en haut pour la revoir au prochain tri, en bas pour « Moins comme ça ». Chaque geste apprend tes goûts.
+          Les news {hours === 168 ? "des 7 derniers jours" : `des dernières ${hours} h`} encore en vie, une à une, les plus récentes d&apos;abord. Glisse la carte ou utilise les
+          flèches : à droite pour la mettre dans « À lire », à gauche pour passer, en haut pour la revoir au prochain tri, en bas pour « Moins comme ça ». Chaque geste apprend tes
+          goûts.
         </p>
+        <nav aria-label="Période du tri" className="inline-flex w-fit gap-0.5 rounded-full border border-line-strong p-1">
+          {[12, 24, 48, 168].map((h) => (
+            <Link
+              key={h}
+              href={`/tri?h=${h}`}
+              aria-current={h === hours ? "page" : undefined}
+              className={`flex min-h-8 items-center rounded-full px-3 text-sm transition ${h === hours ? "bg-accent-soft font-semibold text-accent-fg" : "text-muted hover:text-fg"}`}
+            >
+              {h === 168 ? "7 j" : `${h} h`}
+            </Link>
+          ))}
+        </nav>
         {data.error && <p className="m-0 text-sm text-rose-300">Une partie des news n&apos;a pas pu être chargée.</p>}
         <button
           type="button"

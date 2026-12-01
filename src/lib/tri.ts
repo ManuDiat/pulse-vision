@@ -8,9 +8,11 @@ import { getReadLang } from "@/lib/readlang-server";
 import { colorOf } from "@/components/BubbleMap";
 import { toNews, type LaboNews, type LaboTheme } from "@/lib/labo";
 
-/** Fenêtre du tri rapide du site : les news des dernières 48 h (accord d'Emmanuel le 1/12) */
+/** Fenêtres du tri rapide, au choix d'Emmanuel (1/12) ; 48 h par défaut */
+export const TRI_WINDOWS = [12, 24, 48, 168] as const;
 export const TRI_HOURS = 48;
-const TRI_MAX = 240;
+export const triHours = (v: string | undefined): number => ((TRI_WINDOWS as readonly number[]).includes(Number(v)) ? Number(v) : TRI_HOURS);
+const TRI_MAX = 400;
 
 export type TriData = { now: number; news: LaboNews[]; themes: LaboTheme[]; error: string | null };
 
@@ -19,11 +21,11 @@ export type TriData = { now: number; news: LaboNews[]; themes: LaboTheme[]; erro
  * les plus récentes d'abord. Le tri lui-même retire celles déjà triées sur l'appareil et celles dont la durée de vie
  * est écoulée.
  */
-export async function loadTri(): Promise<TriData> {
+export async function loadTri(hours: number = TRI_HOURS): Promise<TriData> {
   await requireAuth();
   const supabase = db();
   const now = Date.now();
-  const sinceIso = new Date(now - TRI_HOURS * 3600_000).toISOString();
+  const sinceIso = new Date(now - hours * 3600_000).toISOString();
   type Row = LightRow & { kind: string | null; scored_at: string | null };
   const [rowsRes, catsRes, readLang] = await Promise.all([
     fetchPaged<Row>((from, to) =>
@@ -47,7 +49,7 @@ export async function loadTri(): Promise<TriData> {
   const themes: LaboTheme[] = cats.map((c) => ({ slug: c.slug, name: c.name, color: colorOf(c.slug) }));
   const known = new Set(themes.map((t) => t.slug));
   const usable = rowsRes.data.filter((r) => r.kind !== "depot");
-  const ranked = await rankRows(supabase, usable, TRI_HOURS);
+  const ranked = await rankRows(supabase, usable, hours);
   const { heads } = foldDossiers(ranked.rows);
   const chosen = heads.sort((a, b) => Date.parse(b.first_at) - Date.parse(a.first_at) || b.id - a.id).slice(0, TRI_MAX);
   const { byId, error } = await loadFull(
