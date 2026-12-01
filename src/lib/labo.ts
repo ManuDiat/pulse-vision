@@ -30,7 +30,8 @@ const PER_THEME = 45;
 const LAST_DAY_MAX = 160;
 const TOTAL_MAX = 380;
 
-export type LaboArticle = { title: string; source: string; url: string | null; lead: boolean; flag: string | null };
+/** at : date de publication de l'article (ms), sinon null (sert à l'Écho de la carte adaptative) */
+export type LaboArticle = { title: string; source: string; url: string | null; lead: boolean; flag: string | null; at: number | null };
 export type LaboNews = {
   id: number;
   title: string;
@@ -47,6 +48,8 @@ export type LaboNews = {
   /** Priorité (avec fraîcheur), l'ordre */
   priority: number;
   relevance: number | null;
+  /** Popularité (0 à 100), pour les anneaux de la carte adaptative */
+  popularity: number;
   magnitude: Magnitude;
   firstAt: number;
   latestAt: number;
@@ -225,6 +228,7 @@ function toNews(c: Cluster, r: Ranked, d: ReturnType<typeof describe>, mode: Rea
         url: /^https?:\/\//i.test(a.url) ? a.url : null,
         lead: d.href === a.url,
         flag: foreign && lang && lang !== "fr" && lang !== "en" ? lang : null,
+        at: a.published_at && !Number.isNaN(Date.parse(a.published_at)) ? Date.parse(a.published_at) : null,
       };
     });
   const firstAt = Date.parse(r.first_at);
@@ -241,6 +245,7 @@ function toNews(c: Cluster, r: Ranked, d: ReturnType<typeof describe>, mode: Rea
     score: Math.round(r.heft),
     priority: r.forMe,
     relevance: r.relevance,
+    popularity: Math.round(r.popularity ?? 0),
     magnitude: r.m,
     firstAt,
     latestAt: Date.parse(c.latest_at),
