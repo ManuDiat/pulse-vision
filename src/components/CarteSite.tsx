@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { ArticlePanel, ICON_BTN, LangSwitch } from "./CardText";
 import { FeedbackButtons } from "./FeedbackButtons";
 import Link from "next/link";
+import { spaceFlags } from "@/lib/script";
 import { IconArchive, IconClock, IconClose, IconExternal, IconInfo, IconKeyDate, IconLongRead, IconSources, IconTimeline } from "./Icons";
 import { useReadLang } from "./ReadLang";
 import { articleText, type ArticleText } from "@/app/article-text";
@@ -107,7 +108,8 @@ const STAMP = {
 } as const;
 
 export function CarteSite(props: Props) {
-  const { id, size, as: H, href, title, excerpt, titleFr, summaryFr, originalIsFrench, translatedFrom, readId, why, longFr, longHeads, memory, signals } = props;
+  const { id, size, as: H, href, originalIsFrench, translatedFrom, readId, why, longFr, longHeads, memory, signals } = props;
+  const [title, excerpt, titleFr, summaryFr] = [spaceFlags(props.title), spaceFlags(props.excerpt), spaceFlags(props.titleFr), spaceFlags(props.summaryFr)];
   const uid = useId();
   // Langue de lecture globale (menu) par défaut ; la bascule de la carte la change pour cette carte seulement
   const global = useReadLang();
@@ -226,14 +228,6 @@ export function CarteSite(props: Props) {
 
   return (
     <div className="flex flex-col">
-      {inPanel && (
-        <div className="mb-3 flex justify-end">
-          <button type="button" onClick={props.onClose} className={`${ICON_BTN} px-2 text-muted hover:bg-raised hover:text-fg`} data-autofocus>
-            <IconClose size={18} />
-            Fermer
-          </button>
-        </div>
-      )}
       {open && (
         <CartePanel id={id} onClose={closePanel}>
           <CarteSite {...props} onClose={closePanel} />
@@ -454,8 +448,28 @@ export function CarteSite(props: Props) {
 }
 
 /** Fenêtre par-dessus la page : panneau à droite sur ordinateur, plein écran sur téléphone ; Échap ou le fond la ferment */
+/** Place de la carte ouverte, à l'essai (Emmanuel hésite, 1/12) : au centre ou à droite, retenue sur l'appareil */
+type Place = "centre" | "droite";
+const PLACE_KEY = "pv_panneau";
+
 function CartePanel({ id, onClose, children }: { id: number; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
+  const [place, setPlaceState] = useState<Place>("droite");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(PLACE_KEY) === "centre") setPlaceState("centre");
+    } catch {
+      /* stockage indisponible : à droite */
+    }
+  }, []);
+  const setPlace = (p: Place) => {
+    setPlaceState(p);
+    try {
+      localStorage.setItem(PLACE_KEY, p);
+    } catch {
+      /* choix non retenu */
+    }
+  };
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -484,8 +498,31 @@ function CartePanel({ id, onClose, children }: { id: number; onClose: () => void
         aria-label="Carte de la news"
         // data-cid : les crans et avis du panneau comptent pour le suivi des goûts comme sur la carte
         data-cid={id}
-        className="absolute inset-y-0 right-0 w-full overflow-y-auto border-l border-line-strong bg-card px-5 py-4 shadow-2xl sm:w-[min(720px,92vw)] sm:px-7"
+        className={`absolute inset-0 w-full overflow-y-auto bg-card px-5 py-4 shadow-2xl sm:px-7 ${
+          place === "centre"
+            ? "sm:inset-auto sm:left-1/2 sm:top-[4vh] sm:max-h-[92vh] sm:w-[min(760px,92vw)] sm:-translate-x-1/2 sm:rounded-2xl sm:border sm:border-line-strong"
+            : "sm:left-auto sm:w-[min(720px,92vw)] sm:border-l sm:border-line-strong"
+        }`}
       >
+        <div className="mb-3 flex items-center justify-end gap-3">
+          <div role="group" aria-label="Place de la carte (à l'essai)" className="hidden items-center rounded-lg border border-line p-0.5 text-xs sm:inline-flex">
+            {(["centre", "droite"] as const).map((p) => (
+              <button
+                key={p}
+                type="button"
+                aria-pressed={place === p}
+                onClick={() => setPlace(p)}
+                className={`rounded-md px-2 py-1 ${place === p ? "bg-raised text-fg" : "text-muted hover:text-fg"}`}
+              >
+                {p === "centre" ? "Centre" : "Droite"}
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={onClose} className={`${ICON_BTN} px-2 text-muted hover:bg-raised hover:text-fg`} data-autofocus>
+            <IconClose size={18} />
+            Fermer
+          </button>
+        </div>
         {children}
       </div>
     </div>,

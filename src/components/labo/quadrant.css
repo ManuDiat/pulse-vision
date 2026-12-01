@@ -254,3 +254,12 @@
 .lb-pile {
   margin: 4px 0 12px;
 }
+
+/* Page Tri rapide du site : seulement les variables et la police du labo, sans sa mise en page plein écran */
+.labo.lb-embed {
+  display: contents;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  background: none;
+}

@@ -16,13 +16,14 @@ import { SW, Flag, ago, themeOf, type Ctx } from "./parts";
 import { lifeOf } from "./signaux";
 import { logEvent } from "@/components/Tracker";
 
-type Dir = "lire" | "passer" | "tard" | "moins";
-type Choice = { d: Dir; at: number };
+export type Dir = "lire" | "passer" | "tard" | "moins";
+/** t : titre retenu pour « Lire », affiché dans la pile du Fil du site sans recharger la news */
+export type Choice = { d: Dir; at: number; t?: string };
 const STORE = "pv_labo_tri";
 /** Un choix « Passer » ou « Moins comme ça » est oublié après 4 jours (la news a quitté le labo depuis longtemps) */
 const KEEP_MS = 4 * 24 * 3600_000;
 
-function readChoices(): Record<string, Choice> {
+export function readChoices(): Record<string, Choice> {
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) ?? "{}") as Record<string, Choice>;
     const now = Date.now();
@@ -31,7 +32,7 @@ function readChoices(): Record<string, Choice> {
     return {};
   }
 }
-function writeChoices(c: Record<string, Choice>) {
+export function writeChoices(c: Record<string, Choice>) {
   try {
     localStorage.setItem(STORE, JSON.stringify(c));
   } catch {
@@ -40,7 +41,7 @@ function writeChoices(c: Record<string, Choice>) {
   // Hors du rendu en cours (writeChoices est aussi appelé dans un setState)
   setTimeout(() => window.dispatchEvent(new Event(STORE_EVENT)), 0);
 }
-const STORE_EVENT = "pv-labo-tri";
+export const STORE_EVENT = "pv-labo-tri";
 
 /** Pile « À lire » du tri rapide, en haut du Fil du labo : un clic ouvre la news et la retire de la pile */
 export function PileALire({ c }: { c: Ctx }) {
@@ -155,7 +156,7 @@ export function Quadrant({ c, onClose }: { c: Ctx; onClose: () => void }) {
       const n = cur;
       window.setTimeout(() => {
         setChoices((prev) => {
-          const next = { ...prev, [n.id]: { d, at: Date.now() } };
+          const next = { ...prev, [n.id]: d === "lire" ? { d, at: Date.now(), t: n.title } : { d, at: Date.now() } };
           writeChoices(next);
           return next;
         });
