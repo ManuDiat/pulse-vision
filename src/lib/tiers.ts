@@ -135,7 +135,8 @@ export const TASTE_EMBED_POINTS = 8;
 
 /**
  * Ce que le site a appris des goûts, lu à chaque classement :
- * - themes : bonus par thème appris de la navigation (migration 0036), seulement si app_config.taste_bonus vaut 'on' ;
+ * - themes : bonus par thème appris de la navigation (migration 0036), si app_config.taste_bonus vaut 'on', ou 'auto'
+ *   (migration 0070 : actif seulement à partir de 200 gestes, taste_bonus_auto renvoie rien avant) ;
  * - scores : note de goût par empreintes de sens de chaque news (migration 0056), calculée seulement quand
  *   app_config.taste_embed vaut 'on' ; à l'essai, seul l'aperçu de Réglages > Apprentissage la calcule.
  * Les interrupteurs sont lus d'abord : rien n'est calculé pour rien. Une lecture ratée laisse l'ordre tel quel.
@@ -145,11 +146,13 @@ export async function tasteBonus(
   ids: number[] = [],
 ): Promise<{ themes: Map<string, number> | null; scores: Map<number, number>; embed: boolean }> {
   const { data: flags } = await supabase.from("app_config").select("key, value").in("key", ["taste_bonus", "taste_embed"]);
-  const on = new Set(((flags ?? []) as { key: string; value: string }[]).filter((f) => f.value === "on").map((f) => f.key));
+  const list = (flags ?? []) as { key: string; value: string }[];
+  const on = new Set(list.filter((f) => f.value === "on").map((f) => f.key));
+  const auto = list.some((f) => f.key === "taste_bonus" && f.value === "auto");
   const embed = on.has("taste_embed");
   const [scored, affinity] = await Promise.all([
     embed && ids.length ? supabase.rpc("taste_scores", { p_ids: ids }) : null,
-    on.has("taste_bonus") ? supabase.rpc("taste_affinity") : null,
+    on.has("taste_bonus") ? supabase.rpc("taste_affinity") : auto ? supabase.rpc("taste_bonus_auto") : null,
   ]);
   const scores = new Map<number, number>();
   if (scored && !scored.error && Array.isArray(scored.data))
