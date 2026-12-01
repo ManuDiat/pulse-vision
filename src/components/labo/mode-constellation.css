@@ -1,0 +1,98 @@
+/* Mode Constellation du labo (maquettes V3 et V4, 1/12/2026) : classes préfixées lb-cst- */
+.lb-cst { position: relative; height: 100%; }
+.lb-cst-viz { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(ellipse at 34% 44%, #161b25 0%, #0d1015 55%, #090b0e 100%); }
+.lb-cst-viz canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; }
+.lb-cst-viz canvas.pick { cursor: pointer; }
+.lb-cst-viz canvas.grab { cursor: grabbing; }
+.lb-cst-viz canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-line); }
+
+/* Étoiles atteignables au clavier : invisibles à la souris, un anneau ambre au focus */
+.lb-cst-keys { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.lb-cst-key { position: absolute; left: 0; top: 0; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; opacity: 0; pointer-events: none; }
+.lb-cst-key:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.lb-cst-tip { position: absolute; z-index: 6; left: 0; top: 0; max-width: 290px; padding: 8px 11px; border: 1px solid var(--line-strong); border-radius: 10px; background: rgba(22, 25, 31, .97); color: var(--fg); font-size: 13px; line-height: 1.35; pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s; }
+.lb-cst-tip.on { opacity: 1; transform: none; }
+.lb-cst-tip small { display: block; margin-bottom: 3px; color: var(--subtle); font-size: 11.5px; }
+.lb-cst-tip span { font-family: var(--serif); font-weight: 600; font-size: 14px; }
+
+.lb-cst-help { position: absolute; left: 24px; top: 16px; padding: 6px 12px; border-radius: 99px; background: rgba(11, 13, 16, .78); font-size: 12px; color: var(--subtle); white-space: nowrap; pointer-events: none; animation: lb-cst-fade 7s ease forwards; }
+@keyframes lb-cst-fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Commandes du ciel (V4) */
+.lb-cst-ctl { position: absolute; left: 20px; bottom: 18px; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.lb-cst-seg { display: flex; gap: 3px; padding: 4px; border-radius: 12px; }
+.lb-cst-seg button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--muted); font-size: 13.5px; cursor: pointer; white-space: nowrap; }
+.lb-cst-seg button:hover { color: var(--fg); }
+.lb-cst-seg button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-fg); }
+.lb-cst-seg .n { font-variant-numeric: tabular-nums; font-weight: 600; }
+.lb-cst-sh { display: none; }
+.lb-cst-zoom { display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 12px; }
+.lb-cst-zoom .lb-ib { width: 34px; height: 34px; }
+.lb-cst-zoom .z { min-width: 50px; text-align: center; font-size: 12px; color: var(--muted); }
+
+/* Panneau de verre */
+.lb-cst-pn { position: absolute; right: 16px; top: 16px; bottom: 16px; z-index: 15; width: 400px; display: flex; flex-direction: column; overflow: hidden; }
+.lb-cst-hd { display: flex; align-items: center; gap: 16px; padding: 16px 18px 14px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
+.lb-cst-hd.plain { padding: 16px 18px 12px; }
+.lb-cst-hd > div { min-width: 0; }
+.lb-cst-hd h2 { font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--fg); line-height: 1.2; }
+.lb-cst-hd p { margin-top: 3px; font-size: 12.5px; color: var(--subtle); }
+.lb-cst-hd p.am { color: var(--accent-fg); }
+.lb-cst-pn-b { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 8px 10px 16px; scrollbar-width: thin; scrollbar-color: #343c49 transparent; }
+.lb-cst-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 6px 4px; }
+.lb-cst-chips button { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 99px; background: rgba(255, 255, 255, .02); color: var(--body); font-size: 12.5px; cursor: pointer; white-space: nowrap; transition: border-color .2s, background .2s; }
+.lb-cst-chips button:hover { border-color: var(--control); color: var(--fg); }
+.lb-cst-chips button[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-fg); }
+.lb-cst-chips button svg { color: var(--subtle); }
+.lb-cst-chips .n { color: var(--subtle); font-size: 11.5px; }
+.lb-cst-chips button[aria-pressed="true"] .n, .lb-cst-chips button[aria-pressed="true"] svg { color: var(--accent-fg); }
+.lb-cst-fc { margin-left: auto; letter-spacing: 0; color: var(--muted); }
+.lb-cst-leg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 14px 8px 2px; padding: 12px 0 0; border-top: 1px solid var(--line); list-style: none; font-size: 12px; color: var(--subtle); }
+.lb-cst-leg li { display: flex; align-items: center; gap: 8px; }
+.lb-cst-leg i { position: relative; flex-shrink: 0; width: 14px; height: 14px; }
+.lb-cst-leg i.sz { background: radial-gradient(circle, #cfd8ea 0 3px, transparent 3.5px), radial-gradient(circle at 85% 50%, #cfd8ea 0 1.5px, transparent 2px); }
+.lb-cst-leg i.nw { border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--accent); background: radial-gradient(circle, #8fb8ff 0 3px, transparent 3.5px); }
+.lb-cst-leg i.ds { height: 2px; border-radius: 2px; background: #e9e4d8; opacity: .7; }
+.lb-cst-leg i.tp::before, .lb-cst-leg i.tp::after { content: ""; position: absolute; background: #f4f1ea; }
+.lb-cst-leg i.tp::before { left: 6.5px; top: 0; width: 1px; height: 14px; }
+.lb-cst-leg i.tp::after { top: 6.5px; left: 0; height: 1px; width: 14px; }
+
+/* Pouls (V3) : halo qui respire, anneau qui se remplit jusqu'à la prochaine collecte */
+.lb-cst-orb { position: relative; width: 62px; height: 62px; flex-shrink: 0; display: grid; place-items: center; }
+.lb-cst-orb .halo { position: absolute; inset: -16px; border-radius: 50%; background: radial-gradient(circle, rgba(143, 184, 255, .3) 0%, rgba(143, 184, 255, .08) 45%, transparent 70%); animation: lb-cst-breathe 6s ease-in-out infinite; }
+.lb-cst-orb.busy .halo { background: radial-gradient(circle, rgba(240, 188, 112, .45) 0%, rgba(240, 188, 112, .12) 45%, transparent 70%); animation-duration: 1.8s; }
+.lb-cst-orb .ring { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(#cfd8ea calc(var(--p, 0) * 1%), rgba(52, 60, 73, .9) 0); -webkit-mask: radial-gradient(circle, transparent 27px, #000 28px); mask: radial-gradient(circle, transparent 27px, #000 28px); }
+.lb-cst-orb.busy .ring { background: conic-gradient(var(--accent) calc(var(--p, 0) * 1%), rgba(52, 60, 73, .9) 0); }
+.lb-cst-orb .core { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #222833, #0f1115 75%); line-height: 1.1; }
+.lb-cst-orb .core b { font-size: 13px; font-weight: 600; color: var(--fg); }
+.lb-cst-orb .core small { font-size: 8.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--subtle); }
+.lb-cst-orb.busy .core b { color: var(--accent-fg); }
+@keyframes lb-cst-breathe { 0%, 100% { transform: scale(.9); opacity: .75; } 50% { transform: scale(1.08); opacity: 1; } }
+
+@media (max-width: 1100px) {
+  .lb-cst-pn { width: 340px; }
+  .lb-cst-lg { display: none; }
+  .lb-cst-sh { display: inline; }
+}
+
+/* Téléphone : le ciel en haut, le panneau dessous */
+@media (max-width: 760px) {
+  .lb-cst { height: auto; }
+  .lb-cst-viz { position: relative; inset: auto; height: 540px; }
+  .lb-cst-viz canvas { touch-action: pan-y; }
+  .lb-cst-ctl { left: 12px; right: 12px; bottom: 10px; justify-content: space-between; gap: 6px; flex-wrap: nowrap; }
+  .lb-cst-seg button { padding: 0 9px; font-size: 12.5px; }
+  .lb-cst-zoom .z { display: none; }
+  .lb-cst-pn { position: relative; inset: auto; width: auto; margin: 12px 16px 24px; overflow: visible; }
+  .lb-cst-pn-b { overflow: visible; }
+  .lb-cst-hd { padding: 14px 14px 12px; gap: 14px; }
+  .lb-cst-leg { grid-template-columns: 1fr; }
+}
+@media (max-width: 380px) {
+  .lb-cst-seg svg { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-cst-orb .halo, .lb-cst-help { animation: none; }
+  .lb-cst-tip { transition: none; }
+}

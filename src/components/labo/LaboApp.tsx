@@ -9,6 +9,20 @@ import { DEFAULT_MODE, MODES, SECTIONS, isModeKey, type ModeKey, type SectionKey
 import { Reader, SW, byNews, hm, type Ctx } from "./parts";
 import { ModeOptique } from "./ModeOptique";
 import { ModeStrates } from "./ModeStrates";
+import { ModeConstellation } from "./ModeConstellation";
+import { ModeEcluses } from "./ModeEcluses";
+import { ModeMeridien } from "./ModeMeridien";
+import { ModeEchiquier } from "./ModeEchiquier";
+
+/** Un composant par mode prêt ; les autres retombent sur le Stratigraphe */
+const MODE_VIEW: Partial<Record<ModeKey, (p: { c: Ctx }) => React.ReactNode>> = {
+  optique: ModeOptique,
+  strates: ModeStrates,
+  constellation: ModeConstellation,
+  ecluses: ModeEcluses,
+  meridien: ModeMeridien,
+  echiquier: ModeEchiquier,
+};
 
 const MODE_STORE = "pv_labo_mode";
 /** La page se met à jour seule (nouvelle collecte, nouveau tri) ; le texte ouvert ne bouge pas */
@@ -198,7 +212,10 @@ export function LaboApp({ data, initialMode, initialSection }: { data: LaboData;
         </div>
       </header>
       {data.error && <p className="lb-alert">Une partie des news n&apos;a pas pu être lue : {data.error}</p>}
-      <main className="lb-stage">{mode === "optique" ? <ModeOptique c={c} /> : <ModeStrates c={c} />}</main>
+      <main className="lb-stage">{(() => {
+        const View = MODE_VIEW[mode] ?? ModeStrates;
+        return <View c={c} />;
+      })()}</main>
       {overlay && (
         <div className="lb-rdw">
           <div className="lb-scrim" onClick={close} aria-hidden="true" />

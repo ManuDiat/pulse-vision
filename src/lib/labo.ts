@@ -30,7 +30,15 @@ const PER_THEME = 45;
 const LAST_DAY_MAX = 160;
 const TOTAL_MAX = 380;
 
-export type LaboArticle = { title: string; source: string; url: string | null; lead: boolean; flag: string | null };
+export type LaboArticle = {
+  title: string;
+  source: string;
+  url: string | null;
+  lead: boolean;
+  flag: string | null;
+  /** Pays du média (code ISO à 2 lettres) d'après la table publishers ; absent ou null s'il n'y est pas */
+  country?: string | null;
+};
 export type LaboNews = {
   id: number;
   title: string;
@@ -118,7 +126,7 @@ export async function loadLabo(): Promise<LaboData> {
       .lt("first_at", new Date(today0 - (i - 1) * 86_400_000).toISOString())
       .not("scored_at", "is", null)
       .then((r) => (r.error ? null : (r.count ?? 0)));
-  const [weekRes, archCounts, catsRes, topicList, qRes, ms, readLang, pendRes, collectRes, scoreRes] = await Promise.all([
+  const [weekRes, archCounts, catsRes, topicList, qRes, ms, readLang, pendRes, collectRes, scoreRes, pubRes] = await Promise.all([
     fetchPaged<Row>((from, to) =>
       visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
         .gte("first_at", weekAgo)
@@ -135,7 +143,11 @@ export async function loadLabo(): Promise<LaboData> {
     supabase.from("clusters").select("id", { count: "exact", head: true }).is("scored_at", null).gte("first_seen_at", new Date(now - 72 * 3600_000).toISOString()),
     supabase.from("runs").select("finished_at").eq("kind", "collect").in("status", ["ok", "partial"]).not("finished_at", "is", null).order("finished_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("scoring_runs").select("finished_at").eq("label", "notation").not("finished_at", "is", null).order("finished_at", { ascending: false }).limit(1).maybeSingle(),
+    // Pays des rédactions (mode Méridien) : petite table remplie une fois (0038), deux colonnes, quelques centaines de lignes
+    fetchPaged<{ key: string; country: string }>((from, to) => supabase.from("publishers").select("key, country").not("country", "is", null).order("key").range(from, to), 3000),
   ]);
+  // Lecture facultative : en cas d'échec, les articles restent sans pays (le mode retombe sur la langue)
+  const pubs = new Map(pubRes.error ? [] : pubRes.data.map((p) => [p.key, p.country]));
 
   const cats = ((catsRes.data ?? []) as { slug: string; name: string }[]).filter((c) => c.slug);
   const themes: LaboTheme[] = cats.map((c) => ({ slug: c.slug, name: c.name, color: colorOf(c.slug) }));
@@ -160,7 +172,7 @@ export async function loadLabo(): Promise<LaboData> {
     const d = describe(c);
     // Jamais le texte d'origine d'une langue étrangère : la news attend sa traduction
     if (d.awaitingTranslation) continue;
-    news.push(toNews(c, r, d, readLang, since, known));
+    news.push(toNews(c, r, d, readLang, since, known, pubs));
   }
 
   // Sujets suivis : volume de la semaine et courbe par jour
@@ -200,11 +212,26 @@ export async function loadLabo(): Promise<LaboData> {
 /** Nom de média lisible : jamais un nom en écriture non latine (règle du 28/11), on dit alors « média japonais » */
 function outletName(name: string | null | undefined, lang: string | null | undefined): string | null {
   if (!name) return null;
-  if (!mostlyNonLatin(name)) return name;
+  // On garde la seule partie latine (« IT之家 ITHome » → « ITHome ») ; sinon « Média japonais »
+  const latin = name.replace(/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]+/gu, " ").replace(/\s+/g, " ").trim();
+  if (!mostlyNonLatin(name) && latin === name) return name;
+  if (/\p{Script=Latin}{3,}/u.test(latin)) return latin;
   return `Média ${(lang && LANG_NAME[lang]) || "étranger"}`;
 }
 
-function toNews(c: Cluster, r: Ranked, d: ReturnType<typeof describe>, mode: ReadLang, since: number, known: Set<string>): LaboNews {
+/** Agrégateurs et hébergeurs de flux : la rédaction n'est pas le site du flux (même liste que source_publisher en base) */
+const GENERIC_HOSTS = new Set(["raw.githubusercontent.com", "youtube.com", "medium.com", "feeds.feedburner.com", "feeds.feedblitz.com", "rss.app", "feeds.simplecast.com", "anchor.fm", "news.google.com"]);
+const bareHost = (h: string) => h.toLowerCase().replace(/^www\./, "");
+/** Clé publishers d'un article (comme mention_publisher en base), quand elle se déduit sans l'id de la source */
+function publisherKey(src: { kind: string; url?: string } | null | undefined, originHost: string | null | undefined): string | null {
+  if (!src || src.kind !== "rss") return null;
+  if (originHost) return `site:${bareHost(originHost)}`;
+  const m = src.url ? /^https?:\/\/([^/:?#]+)/i.exec(src.url) : null;
+  const h = m ? bareHost(m[1]) : null;
+  return h && !GENERIC_HOSTS.has(h) ? `site:${h}` : null;
+}
+
+function toNews(c: Cluster, r: Ranked, d: ReturnType<typeof describe>, mode: ReadLang, since: number, known: Set<string>, pubs: Map<string, string>): LaboNews {
   // Titre : la langue de lecture du site ; une langue étrangère reste en anglais traduit (ou en français)
   const title = mode === "fr" && c.title_fr ? c.title_fr : d.title;
   const summary = shownSummary(c, mode, d.excerpt);
@@ -225,6 +252,7 @@ function toNews(c: Cluster, r: Ranked, d: ReturnType<typeof describe>, mode: Rea
         url: /^https?:\/\//i.test(a.url) ? a.url : null,
         lead: d.href === a.url,
         flag: foreign && lang && lang !== "fr" && lang !== "en" ? lang : null,
+        country: pubs.get(publisherKey(src, a.origin_host) ?? "") ?? null,
       };
     });
   const firstAt = Date.parse(r.first_at);
