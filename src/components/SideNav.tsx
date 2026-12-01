@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ReadLangSwitch } from "./ReadLang";
 import { PaletteButton } from "./CommandPalette";
-import { CategoryIcon, IconAdd, IconArchive, IconFollow, IconBrand, IconInteresting, IconMilestone, IconBriefing, IconFeed, IconSettings, IconViews, IconHome, IconQuestion, IconReport, IconStatus } from "./Icons";
+import { CategoryIcon, IconAdd, IconArchive, IconFollow, IconBrand, IconInteresting, IconMilestone, IconBriefing, IconFeed, IconSettings, IconViews, IconHome, IconQuestion, IconReport, IconStatus, IconLab } from "./Icons";
 
 type Category = { slug: string; name: string };
 type Topic = { slug: string; name: string };
@@ -19,6 +19,7 @@ const MAIN = [
   { href: "/frise", label: "Dates clés", Icon: IconMilestone },
   { href: "/bilans", label: "Bilans", Icon: IconReport },
   { href: "/statut", label: "Statut", Icon: IconStatus },
+  { href: "/labo", label: "Labo", Icon: IconLab },
   { href: "/reglages", label: "Réglages", Icon: IconSettings },
 ];
 
@@ -41,7 +42,7 @@ export function SideNav({ categories, topics, failing = 0 }: { categories: Categ
     >
       {/* relative (mobile) : la zone défilante devient le repère de ses éléments positionnés (légende sr-only du choix de
           langue), sinon ils se placent par rapport à la barre collante, échappent au rognage et élargissent la page */}
-      <div className="relative flex items-center gap-1 overflow-x-auto px-3 py-3 md:static md:flex-col md:items-stretch md:gap-1 md:overflow-visible md:px-4 md:py-8">
+      <div className="relative flex items-center gap-1 overflow-x-auto px-3 py-3 md:static md:h-full md:flex-col md:items-stretch md:gap-1 md:overflow-x-hidden md:overflow-y-auto md:overscroll-contain md:px-4 md:py-8">
         <Link href="/" aria-label="Pulse Vision, briefing" className="mr-3 flex shrink-0 items-center gap-2.5 whitespace-nowrap px-2 font-serif text-xl font-bold md:mb-6 md:mr-0">
           <IconBrand size={22} className="text-accent" />
           <span className="hidden min-[440px]:inline">Pulse Vision</span>
