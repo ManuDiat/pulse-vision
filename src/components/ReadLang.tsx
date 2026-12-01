@@ -13,9 +13,8 @@ export function ReadLangProvider({ value, children }: { value: ReadLang; childre
 
 export const useReadLang = () => useContext(Ctx);
 
-/** Réglage « Langue de lecture » du menu : Originale | Français, mémorisé un an, pour tout le site */
-/** words : « Anglais | Français » (menu, sous le titre « News étrangères en ») au lieu de « VO | FR » */
-export function ReadLangSwitch({ compact = false, words = false }: { compact?: boolean; words?: boolean }) {
+/** Réglage « Langue de lecture » (Réglages, onglet Lecture) : Version d'origine | Français, mémorisé un an, pour tout le site */
+export function ReadLangSwitch({ compact = false }: { compact?: boolean }) {
   const server = useReadLang();
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -30,16 +29,16 @@ export function ReadLangSwitch({ compact = false, words = false }: { compact?: b
     start(() => router.refresh());
   };
   const opts: { v: ReadLang; short: string; long: string }[] = [
-    { v: "vo", short: words ? "Anglais" : compact ? "VO" : "Originale", long: words ? "News étrangères traduites en anglais (les news françaises et anglaises restent dans leur langue)" : "Langue d'origine (anglais pour les langues étrangères)" },
-    { v: "fr", short: words || !compact ? "Français" : "FR", long: words ? "Tout en français, news anglaises et étrangères comprises" : "Tout en français" },
+    { v: "vo", short: compact ? "VO" : "Version d'origine", long: "Version d'origine (anglais pour les langues étrangères)" },
+    { v: "fr", short: compact ? "FR" : "Français", long: "Tout en français" },
   ];
   return (
     <fieldset
       data-ev-lang-global
       className={`m-0 flex items-center gap-1 rounded-lg border border-control/60 bg-bg p-0.5 ${pending ? "opacity-60" : ""}`}
-      title={words ? "Langue d'affichage des news en langue étrangère, pour tout le site. Chaque carte garde sa bascule Anglais | Français pour une exception." : "Langue de lecture de tout le site. Chaque carte garde sa bascule VO | FR pour une exception."}
+      title="Langue de lecture par défaut de tout le site. Chaque carte garde sa bascule Anglais | Français pour une exception."
     >
-      <legend className="sr-only">{words ? "Langue des news étrangères" : "Langue de lecture du site"}</legend>
+      <legend className="sr-only">Langue de lecture du site</legend>
       <IconLanguage size={16} className="mx-1.5 shrink-0 text-muted" aria-hidden="true" />
       {opts.map((o) => (
         <label key={o.v} className="relative flex-1">

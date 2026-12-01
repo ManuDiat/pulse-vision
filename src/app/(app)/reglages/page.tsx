@@ -10,11 +10,13 @@ import { TasteEmbed } from "./TasteEmbed";
 import { familyOf, VIEWS } from "@/lib/views";
 import { controlPending, loadControlCards } from "@/lib/controle";
 import { ControlDeck } from "./ControlDeck";
+import { ReadLangSwitch } from "@/components/ReadLang";
 
 export const dynamic = "force-dynamic";
 
 const TABS = [
   { key: "sources", label: "Sources" },
+  { key: "lecture", label: "Lecture" },
   { key: "categories", label: "Catégories" },
   { key: "sujets", label: "Sujets suivis" },
   { key: "outils", label: "Outils de l'algo" },
@@ -60,6 +62,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
       )}
 
       {tab === "sources" && <SourcesTab filtre={p.filtre} />}
+      {tab === "lecture" && <LectureTab />}
       {tab === "categories" && <CategoriesTab />}
       {tab === "sujets" && <TopicSettings />}
       {tab === "outils" && <ToolsTab />}
@@ -69,6 +72,23 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
       {tab === "conso" && <ConsoTab />}
       {tab === "base" && <BaseTab />}
     </div>
+  );
+}
+
+/** Langue de lecture par défaut (cookie pv_lang), sortie du menu le 1er décembre à la demande d'Emmanuel */
+function LectureTab() {
+  return (
+    <section className="flex max-w-xl flex-col gap-3">
+      <h2 className="m-0 font-serif text-xl font-semibold text-fg">Langue de lecture par défaut</h2>
+      <p className="m-0 text-sm text-muted">
+        Langue dans laquelle s&apos;affichent les news sur tout le site : cartes, vues, listes et archives. En version d&apos;origine, les news
+        françaises restent en français, les anglaises en anglais, et celles d&apos;autres langues sont traduites en anglais. En français, tout est
+        traduit en français. La bascule Anglais | Français de chaque carte change seulement cette carte.
+      </p>
+      <div className="max-w-xs">
+        <ReadLangSwitch />
+      </div>
+    </section>
   );
 }
 
