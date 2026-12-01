@@ -70,8 +70,14 @@ export async function apply(resultsFile: string, pendingFile: string, token: str
     if (same !== null && !allowed.get(o.id as number)!.has(same as number)) return errors.push(`entrée ${i} : same_event_as doit être l'id d'une de ses candidates`);
     pairs[String(o.id)] = same as number | null;
   });
-  for (const id of allowed.keys()) if (!(String(id) in pairs)) errors.push(`news ${id} : décision manquante`);
-  if (errors.length) throw new InputError("Décisions refusées :\n" + errors.join("\n"));
+  const missing = [...allowed.keys()].filter((id) => !(String(id) in pairs));
+  // Les décisions valides partent quand même (1er/12 : avec 400 news réparties sur plusieurs parts Haiku,
+  // 3 entrées mal formées faisaient rejeter les 392 autres). Les news mal décidées ou oubliées gardent
+  // leurs candidates et reviennent au passage suivant, sans rien relancer.
+  if (!Object.keys(pairs).length && (errors.length || missing.length))
+    throw new InputError("Décisions refusées :\n" + [...errors, ...missing.map((id) => `news ${id} : décision manquante`)].join("\n"));
+  if (errors.length) console.warn(`${errors.length} décision(s) mal formée(s), laissées pour le passage suivant :\n${errors.join("\n")}`);
+  if (missing.length) console.warn(`${missing.length} news sans décision, laissées pour le passage suivant.`);
   const res = must(await publicDb().rpc("regroup_apply", { p_token: token, p_pairs: pairs }), "enregistrement des regroupements") as {
     merged: number;
     none: number;
