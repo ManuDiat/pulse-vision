@@ -8,6 +8,7 @@ import { lifeOf } from "@/components/labo/signaux";
 import type { Ctx } from "@/components/labo/parts";
 import type { LaboData } from "@/lib/labo";
 import type { TriData } from "@/lib/tri";
+import { TRI_BATCH } from "@/lib/tri-config";
 import { CardPeek } from "@/app/(app)/vues/CardPeek";
 import { dropFromPile, useTriChoices } from "@/components/TriFil";
 import { IconClock, IconClose, IconLongRead, IconSort } from "@/components/Icons";
@@ -47,7 +48,7 @@ export function TriPage({ data, hours, autoStart }: { data: TriData; hours: numb
   useEffect(() => {
     if (loading.current || loadedLeft >= 15 || !restTodo.length) return;
     loading.current = true;
-    const ids = restTodo.slice(0, 100).map((n) => n.id);
+    const ids = restTodo.slice(0, TRI_BATCH).map((n) => n.id);
     nextTriBatch(ids, hours)
       .then((more) => {
         setNews((cur) => [...cur, ...more.filter((m) => !cur.some((x) => x.id === m.id))]);
