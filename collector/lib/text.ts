@@ -48,6 +48,28 @@ export function titleTokens(norm: string): Set<string> {
   return new Set(norm.split(" ").filter(Boolean));
 }
 
+/**
+ * Trigrammes d'un texte, comme l'extension pg_trgm de PostgreSQL : minuscules, mots faits de lettres et de
+ * chiffres (accents gardés), chaque mot bordé de deux espaces devant et d'un derrière.
+ */
+export function trigrams(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    const c = [" ", " ", ...w, " "];
+    for (let i = 0; i + 2 < c.length; i++) out.add(c[i] + c[i + 1] + c[i + 2]);
+  }
+  return out;
+}
+
+/** Similarité de deux ensembles de trigrammes (similarity() de pg_trgm) : communs / réunis */
+export function trigramSimilarity(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let inter = 0;
+  const [small, big] = a.size <= b.size ? [a, b] : [b, a];
+  for (const t of small) if (big.has(t)) inter++;
+  return inter / (a.size + b.size - inter);
+}
+
 /** Similarité de Jaccard entre deux ensembles de mots. */
 export function similarity(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 || b.size === 0) return 0;
