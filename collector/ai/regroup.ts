@@ -12,6 +12,7 @@ import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import { pairsToCheck, type RegroupRow } from "./regroup-match";
 import type { FrNeighbour } from "./voisines-fr";
+import { applyInBatches } from "./apply-lots";
 
 export async function prepare(out: string, token: string) {
   const data = must(await publicDb().rpc("regroup_recent", { p_token: token }), "lecture des news notées") as {
@@ -78,11 +79,10 @@ export async function apply(resultsFile: string, pendingFile: string, token: str
     throw new InputError("Décisions refusées :\n" + [...errors, ...missing.map((id) => `news ${id} : décision manquante`)].join("\n"));
   if (errors.length) console.warn(`${errors.length} décision(s) mal formée(s), laissées pour le passage suivant :\n${errors.join("\n")}`);
   if (missing.length) console.warn(`${missing.length} news sans décision, laissées pour le passage suivant.`);
-  const res = must(await publicDb().rpc("regroup_apply", { p_token: token, p_pairs: pairs }), "enregistrement des regroupements") as {
-    merged: number;
-    none: number;
-    refused: { news: string; dst: number | null; raison: string }[];
-  };
+  // Par lots de 50 : 380 décisions d'un coup dépassaient le délai de 3 s de la base (passage de 17 h UTC, 1er/12)
+  const res = await applyInBatches(pairs, async (part) =>
+    must(await publicDb().rpc("regroup_apply", { p_token: token, p_pairs: part }), "enregistrement des regroupements"),
+  );
   console.log(`${res.merged} doublons regroupés, ${res.none} news laissées à part.`);
   // Un refus n'est pas une erreur à corriger : news déjà fusionnée, avis donné des deux côtés…
   if (res.refused.length) console.log(`Laissés de côté : ${res.refused.map((r) => `${r.news}→${r.dst ?? "-"} (${r.raison})`).join(", ")}`);
