@@ -17,7 +17,7 @@ import { serverChrono } from "@/lib/server-chrono";
 import { LIGHT_SELECT, byPriority, chunks, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 import { parseExtra } from "@/components/ViewsStatut";
 import { viewHref } from "@/lib/viewdata";
-import { WEAK, loadSignals } from "@/lib/signals";
+import { ACCUEIL_SIGNALS, loadSignals } from "@/lib/signals";
 import { SignalList } from "@/components/Signals";
 import { STATUS_LABEL, loadQuestions } from "@/lib/questions";
 import { getRising } from "@/lib/rising-server";
@@ -46,7 +46,6 @@ const SHOWN_FIRST = 6;
 /** Une affaire a bougé si au moins 2 nouvelles sources l'ont reprise depuis ta visite (1 suffit pour une majeure ou un suivi) */
 const MOVED_MIN_SOURCES = 2;
 const DEADLINE_DAYS = 14;
-const SIGNALS_SHOWN = 3;
 /** Bloc « Ça monte » : 5 news au plus, une par événement */
 const RISING_SHOWN = 5;
 /** Les échéances de news hors de tes goûts (un salon local, une journée de coworking) restent dans les vues */
@@ -216,11 +215,11 @@ export default async function Accueil() {
       .order("id", { ascending: false })
       .limit(2000),
     // Signaux précoces (idée 18) : 24 h, sans appel IA ; une lecture ratée masque seulement le bloc
-    loadSignals(supabase, 24, { limit: SIGNALS_SHOWN, minRate: WEAK }),
+    chrono.time("signaux", loadSignals(supabase, ACCUEIL_SIGNALS.hours, ACCUEIL_SIGNALS)),
     // Questions suivies (idée 14) : sans historique, une lecture ratée masque seulement le bloc
-    loadQuestions(supabase, { withHits: false }),
+    chrono.time("questions", loadQuestions(supabase, { withHits: false })),
     // Témoins des étapes : collecte, comptes X, empreintes, notation
-    getPipelineStatus().catch(() => []),
+    chrono.time("temoins", getPipelineStatus().catch(() => [])),
   ]);
   const error = windowRes.error ?? movedRes.error ?? lateRes.error ?? extraRes.error;
   // Les émetteurs rarement repris restent dans la vue, pas à l'accueil

@@ -5,6 +5,7 @@ import { SideNav } from "@/components/SideNav";
 import { getTopics } from "@/lib/topics";
 import { Tracker } from "@/components/Tracker";
 import { PageChrono } from "@/components/PageChrono";
+import { KeepWarm } from "@/components/KeepWarm";
 import { VoteGestures } from "@/components/VoteGestures";
 import { ReadLangProvider } from "@/components/ReadLang";
 import { getReadLang } from "@/lib/readlang-server";
@@ -67,6 +68,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
       <Suspense>
         <Tracker />
         <PageChrono />
+        <KeepWarm />
       </Suspense>
       <VoteGestures />
     </div>
