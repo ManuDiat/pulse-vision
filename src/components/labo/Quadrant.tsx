@@ -198,6 +198,15 @@ export function Quadrant({ c, onClose }: { c: Ctx; onClose: () => void }) {
       return next;
     });
 
+  // Page figée derrière le tri : ni la molette ni le geste ne la font défiler (retour d'Emmanuel le 1/12)
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
   // Clavier : flèches, Retour arrière ou Ctrl+Z pour annuler, Échap pour fermer (avant les raccourcis du labo)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
