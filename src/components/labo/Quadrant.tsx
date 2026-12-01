@@ -3,7 +3,9 @@
  * Quadrant : tri rapide des news du labo (choix d'Emmanuel le 1/12/2026, série « futur » 4).
  * Une carte à la fois, quatre directions : → Lire (pile de lecture), ← Passer, ↑ Plus tard (revient au prochain tri),
  * ↓ Moins comme ça (le même avis que le bouton de la carte). Glisser, cliquer une direction ou utiliser les flèches.
- * Les choix restent dans ce navigateur (localStorage), sauf « Moins comme ça » qui part comme un avis normal.
+ * Les choix restent dans ce navigateur (localStorage), sauf « Moins comme ça » qui part comme un avis normal, et
+ * « Lire », envoyé au suivi des goûts comme une carte ouverte (expand, mode quadrant=lire ; accord d'Emmanuel le 1/12).
+ * La pile « À lire » est aussi affichée en haut du Fil du labo (PileALire).
  */
 import "./quadrant.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -12,6 +14,7 @@ import type { LaboNews } from "@/lib/labo";
 import { restore, useVote, vote } from "@/lib/vote-store";
 import { SW, Flag, ago, themeOf, type Ctx } from "./parts";
 import { lifeOf } from "./signaux";
+import { logEvent } from "@/components/Tracker";
 
 type Dir = "lire" | "passer" | "tard" | "moins";
 type Choice = { d: Dir; at: number };
@@ -34,6 +37,58 @@ function writeChoices(c: Record<string, Choice>) {
   } catch {
     /* stockage indisponible : le tri marche pour cette visite */
   }
+  // Hors du rendu en cours (writeChoices est aussi appelé dans un setState)
+  setTimeout(() => window.dispatchEvent(new Event(STORE_EVENT)), 0);
+}
+const STORE_EVENT = "pv-labo-tri";
+
+/** Pile « À lire » du tri rapide, en haut du Fil du labo : un clic ouvre la news et la retire de la pile */
+export function PileALire({ c }: { c: Ctx }) {
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
+  useEffect(() => {
+    const sync = () => setChoices(readChoices());
+    sync();
+    window.addEventListener(STORE_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(STORE_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  const byId = useMemo(() => new Map(c.d.news.map((n) => [n.id, n])), [c.d.news]);
+  const pile = Object.entries(choices)
+    .filter(([id, v]) => v.d === "lire" && byId.has(Number(id)))
+    .sort((a, b) => b[1].at - a[1].at)
+    .map(([id]) => byId.get(Number(id))!);
+  if (!pile.length) return null;
+  const done = (id: number) => writeChoices({ ...readChoices(), [id]: { d: "passer", at: Date.now() } });
+  return (
+    <section className="lb-qd-pile lb-pile" aria-label="À lire">
+      <h4>
+        <BookOpen size={14} strokeWidth={SW} aria-hidden="true" />À lire, depuis le tri rapide ({pile.length})
+      </h4>
+      <ul>
+        {pile.slice(0, 6).map((n) => (
+          <li key={n.id}>
+            <button
+              type="button"
+              className="open"
+              onClick={() => {
+                done(n.id);
+                c.open(n.id);
+              }}
+            >
+              {n.title}
+            </button>
+            <button type="button" className="rm" onClick={() => done(n.id)} aria-label={`Retirer « ${n.title} » de la pile`}>
+              <X size={13} strokeWidth={SW} aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {pile.length > 6 && <small>+ {pile.length - 6} autres dans le tri rapide</small>}
+    </section>
+  );
 }
 
 const DIRS: { d: Dir; label: string; key: string; Icon: typeof ArrowUp; pos: "e" | "w" | "n" | "s" }[] = [
@@ -106,6 +161,8 @@ export function Quadrant({ c, onClose }: { c: Ctx; onClose: () => void }) {
         });
         setHistory((h) => [...h, { id: n.id, prev: choices[n.id], verdict: n.verdict }]);
         if (d === "moins") vote(n.id, -1, { title: n.title });
+        // « Lire » : un petit signal positif pour les goûts, comme une carte ouverte
+        if (d === "lire") logEvent(n.id, "expand", "labo/tri", "quadrant=lire");
         setLeaving(null);
         setDrag(null);
       }, 180);
