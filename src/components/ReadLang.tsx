@@ -37,7 +37,7 @@ export function ReadLangSwitch({ compact = false, words = false }: { compact?: b
     <fieldset
       data-ev-lang-global
       className={`m-0 flex items-center gap-1 rounded-lg border border-control/60 bg-bg p-0.5 ${pending ? "opacity-60" : ""}`}
-      title={words ? "Langue d'affichage des news en langue étrangère, pour tout le site. Chaque carte garde sa bascule VO | FR pour une exception." : "Langue de lecture de tout le site. Chaque carte garde sa bascule VO | FR pour une exception."}
+      title={words ? "Langue d'affichage des news en langue étrangère, pour tout le site. Chaque carte garde sa bascule Anglais | Français pour une exception." : "Langue de lecture de tout le site. Chaque carte garde sa bascule VO | FR pour une exception."}
     >
       <legend className="sr-only">{words ? "Langue des news étrangères" : "Langue de lecture du site"}</legend>
       <IconLanguage size={16} className="mx-1.5 shrink-0 text-muted" aria-hidden="true" />

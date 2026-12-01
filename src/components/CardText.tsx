@@ -52,7 +52,7 @@ function firstSentence(text: string, max = 200): string {
   return s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, "")}…` : s;
 }
 
-/** Contrôle segmenté VO | FR : deux radios natifs, navigation aux flèches, sélection visible. */
+/** Contrôle segmenté Anglais | Français : deux radios natifs, navigation aux flèches, sélection visible. */
 function LangSwitch({ fr, onChange, label, english }: { fr: boolean; onChange: (fr: boolean) => void; label: string; english?: boolean }) {
   const name = useId();
   const seg = (active: boolean) =>
@@ -64,8 +64,10 @@ function LangSwitch({ fr, onChange, label, english }: { fr: boolean; onChange: (
       <legend className="sr-only">Langue de lecture : {label}</legend>
       <IconLanguage size={16} className="mx-1.5 text-muted" />
       {[
-        english ? { value: false, short: "EN", long: "Traduction anglaise" } : { value: false, short: "VO", long: "Version originale" },
-        { value: true, short: "FR", long: "Français" },
+        // Mêmes mots que le menu (« News étrangères en » Anglais | Français) : la bascule n'existe que pour une news
+        // non française, dont la version d'origine est en anglais ou traduite en anglais
+        { value: false, short: "Anglais", long: english ? "Traduction anglaise" : "Version originale, en anglais" },
+        { value: true, short: "Français", long: "Traduction française" },
       ].map((o) => (
         <label key={o.short} className="relative">
           <input type="radio" name={name} className="peer sr-only" checked={fr === o.value} onChange={() => onChange(o.value)} aria-label={o.long} />
@@ -144,7 +146,7 @@ export function CardText(props: Props) {
     if (next && canRead && (!article || article.status === "error")) startLoading(async () => setArticle(await articleText(readId!).catch(() => ({ status: "error" }) as const)));
   };
   // Le drapeau est dans la ligne d'infos, devant la source (variante A, 1er décembre) : à droite du titre,
-  // seulement le sélecteur VO | FR, et seulement quand il existe
+  // seulement le sélecteur Anglais | Français, et seulement quand il existe
   void flagCode;
   const switcher = canSwitch ? <LangSwitch fr={fr} onChange={setFr} label={title} english={Boolean(translatedFrom)} /> : null;
 
@@ -167,7 +169,7 @@ export function CardText(props: Props) {
       {(meta || switcher) && (
         <div className="mt-2 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
           <div className="min-w-0">{meta}</div>
-          {/* Sur téléphone, VO | FR a sa propre rangée sous le titre, pour ne pas chevaucher la ligne d'infos */}
+          {/* Sur téléphone, Anglais | Français a sa propre rangée sous le titre, pour ne pas chevaucher la ligne d'infos */}
           {switcher && <div className="order-first sm:hidden">{switcher}</div>}
         </div>
       )}
