@@ -83,3 +83,7 @@ collector/ai-annexes*.json
 # Journal local du suivi de consommation de la notation
 ai-usage-log.jsonl
 collector/ai-usage-log.jsonl
+collector/consigne-*.md
+collector/passage-etat.json
+collector/ai-pending-*.json
+collector/ai-results-*.json
