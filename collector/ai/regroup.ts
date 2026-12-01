@@ -54,6 +54,10 @@ export async function prepare(out: string, token: string) {
   );
 }
 
+/** Taille des paquets envoyés à regroup_apply : fusions (lourdes) et « pas de doublon » (simple marquage) */
+const MERGE_CHUNK = 10;
+const NONE_CHUNK = 100;
+
 export async function apply(resultsFile: string, pendingFile: string, token: string) {
   const pending = JSON.parse(readFileSync(pendingFile, "utf8")) as { items: { id: number; candidates: { id: number }[] }[] };
   const allowed = new Map(pending.items.map((i) => [i.id, new Set(i.candidates.map((c) => c.id))]));
@@ -78,12 +82,33 @@ export async function apply(resultsFile: string, pendingFile: string, token: str
     throw new InputError("Décisions refusées :\n" + [...errors, ...missing.map((id) => `news ${id} : décision manquante`)].join("\n"));
   if (errors.length) console.warn(`${errors.length} décision(s) mal formée(s), laissées pour le passage suivant :\n${errors.join("\n")}`);
   if (missing.length) console.warn(`${missing.length} news sans décision, laissées pour le passage suivant.`);
-  const res = must(await publicDb().rpc("regroup_apply", { p_token: token, p_pairs: pairs }), "enregistrement des regroupements") as {
-    merged: number;
-    none: number;
-    refused: { news: string; dst: number | null; raison: string }[];
-  };
+  // Envoi par paquets : un seul appel pour ~380 décisions dépassait le délai de la base (1er/12, 13 h et 17 h UTC :
+  // « statement timeout », tout le lot annulé). Chaque paquet est une transaction à part ; un paquet en échec
+  // laisse ses news en attente pour le passage suivant sans bloquer les autres. Les fusions, plus lourdes,
+  // partent en petits paquets.
+  const entries = Object.entries(pairs);
+  const merges = entries.filter(([, v]) => v !== null);
+  const nones = entries.filter(([, v]) => v === null);
+  const chunks: [string, number | null][][] = [];
+  for (let i = 0; i < merges.length; i += MERGE_CHUNK) chunks.push(merges.slice(i, i + MERGE_CHUNK));
+  for (let i = 0; i < nones.length; i += NONE_CHUNK) chunks.push(nones.slice(i, i + NONE_CHUNK));
+  const res = { merged: 0, none: 0, refused: [] as { news: string; dst: number | null; raison: string }[] };
+  let failed = 0;
+  let lastError = "";
+  for (const chunk of chunks) {
+    try {
+      const r = must(await publicDb().rpc("regroup_apply", { p_token: token, p_pairs: Object.fromEntries(chunk) }), "enregistrement des regroupements") as typeof res;
+      res.merged += r.merged;
+      res.none += r.none;
+      res.refused.push(...r.refused);
+    } catch (e) {
+      failed += chunk.length;
+      lastError = e instanceof Error ? e.message : String(e);
+    }
+  }
+  if (failed === entries.length) throw new Error(`Aucun paquet enregistré (${lastError}) ; les news repasseront.`);
   console.log(`${res.merged} doublons regroupés, ${res.none} news laissées à part.`);
+  if (failed) console.warn(`${failed} décision(s) non enregistrée(s) (${lastError}) ; ces news repasseront au passage suivant.`);
   // Un refus n'est pas une erreur à corriger : news déjà fusionnée, avis donné des deux côtés…
   if (res.refused.length) console.log(`Laissés de côté : ${res.refused.map((r) => `${r.news}→${r.dst ?? "-"} (${r.raison})`).join(", ")}`);
 }
