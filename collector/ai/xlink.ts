@@ -19,8 +19,17 @@ export async function prepare(out: string, token: string) {
     fr_new?: number[];
   };
   // sem_fr : voisines françaises par rang (0068), ajoutées aux candidates des mots ; fr_new : posts dont
-  // l'empreinte française est arrivée depuis leur dernier examen
-  const items = matchPosts(data.x, data.news, data.sem_fr ?? {}, data.fr_new ?? []);
+  // l'empreinte française est arrivée depuis leur dernier examen. Depuis 0072, les voisines se demandent à part,
+  // par lots de 100 posts (xlink_recent seul approchait le délai de 3 s de la base). Un lot en échec est sauté :
+  // les candidates des mots suffisent pour ce passage.
+  const semFr: Record<string, FrNeighbour[]> = { ...(data.sem_fr ?? {}) };
+  const ids = data.x.map((x) => x[0]);
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data: part, error } = await publicDb().rpc("xlink_sem_fr", { p_token: token, p_ids: ids.slice(i, i + 100) });
+    if (error) console.warn(`Voisines françaises indisponibles pour un lot de posts X : ${error.message}`);
+    else Object.assign(semFr, part as Record<string, FrNeighbour[]>);
+  }
+  const items = matchPosts(data.x, data.news, semFr, data.fr_new ?? []);
   const cands: Record<string, number[]> = {};
   for (const x of data.x) cands[String(x[0])] = [];
   for (const it of items) cands[String(it.id)] = it.candidates.map((c) => c.id);
