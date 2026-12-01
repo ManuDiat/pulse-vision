@@ -5,9 +5,9 @@
  * bande des 24 dernières heures, tuiles de constantes et main courante.
  */
 import { useRef, useState, type ReactNode } from "react";
-import { COL, fitCanvas, hatch, IArchive, ICollect, ICost, IBase, IQueue, ISecours, ISources, ITri, IX, Pins, Reserves, rgba, sans, Soon, useCanvasLoop, Verdict } from "./common";
+import { COL, fitCanvas, hatch, IArchive, ICollect, ICost, IBase, IQueue, ISources, ITri, IX, Pins, Reserves, rgba, sans, Soon, useCanvasLoop, Verdict } from "./common";
 import { dateTime, dayFr, dur, fr, HOUR, hm, MIN, QUEUE_HIGH, type Model, type TEvent } from "./model";
-import { DB_LIMIT_MB, DB_WARN_MB, SCHEDULE } from "@/lib/statut-types";
+import { DB_LIMIT_MB, DB_WARN_MB, NOTATION_EVERY, SCHEDULE } from "@/lib/statut-types";
 
 type TileState = "ok" | "warn" | "err" | "run" | "unknown";
 
@@ -98,30 +98,7 @@ function Vitals({ m }: { m: Model }) {
         viz: <Meter parts={[[slotPct(m.next.notation)]]} />,
       };
     } else t = { s: "warn", v: "Aucun", sub: "pas de tri en 48 h" };
-    tiles.push(<Tile key="tri" icon={<ITri />} label="Tri IA" when={`:${SCHEDULE.notation}`} {...t} />);
-  }
-
-  /* Collecte de secours */
-  {
-    const r = m.running;
-    let t: { s: TileState; v: ReactNode; sub: ReactNode; viz?: ReactNode };
-    if (!m.known) t = UNKNOWN;
-    else if (r && r.kind === "secours") t = { s: "run", v: <>Relais <small>en cours</small></>, sub: `départ ${hm(r.start)}`, viz: <Meter parts={[[((now - r.start) / (4 * MIN)) * 100, "now"]]} /> };
-    else if (m.next.secoursArmed && m.pendingCollect)
-      t = {
-        s: "warn",
-        v: <>Armée <small>pour {hm(m.next.secours)}</small></>,
-        sub: m.next.secours > now ? `part dans ${dur(m.next.secours - now)}` : "prête à partir",
-        viz: <Meter parts={[[((now - m.pendingCollect.expected) / ((SCHEDULE.secours - SCHEDULE.collect) * MIN)) * 100, "am"]]} />,
-      };
-    else
-      t = {
-        s: "ok",
-        v: "En veille",
-        sub: m.lastLate ? `dernière collecte tardive ${hm(m.lastLate.start)}${m.lastLate.newItems !== undefined ? `, ${fr(m.lastLate.newItems)} articles` : ""}` : "aucune collecte tardive en 48 h",
-        viz: <Meter parts={[[0]]} />,
-      };
-    tiles.push(<Tile key="sec" icon={<ISecours />} label="Collecte de secours" when={`:${SCHEDULE.secours}, si besoin`} {...t} />);
+    tiles.push(<Tile key="tri" icon={<ITri />} label="Tri IA" when={`toutes les ${NOTATION_EVERY} h, :${SCHEDULE.notation}`} {...t} />);
   }
 
   /* Sources */
@@ -350,7 +327,7 @@ export function StyleMoniteur({ model }: { model: Model }) {
         x.fillText(":" + pad(mm), gx + 3, H - 6);
       }
     }
-    const marks: [number, string][] = [[SCHEDULE.collect, "collecte"], [SCHEDULE.x, "X"], [SCHEDULE.secours, "secours"], [SCHEDULE.notation, "tri"]];
+    const marks: [number, string][] = [[SCHEDULE.collect, "collecte"], [SCHEDULE.x, "X"], [SCHEDULE.notation, "tri"]];
     x.setLineDash([2, 4]);
     marks.forEach((mk, i) => {
       const gx = L + (mk[0] / 60) * pw;
@@ -529,7 +506,7 @@ export function StyleMoniteur({ model }: { model: Model }) {
 
   const missed = model.hours.filter((h) => h.col === "miss").length;
   const secours = model.hours.filter((h) => h.col === "sec").length;
-  const dayLabel = `Les 24 dernières heures, une colonne par heure : ${missed ? `${missed} collecte${missed > 1 ? "s" : ""} manquée${missed > 1 ? "s" : ""}` : "aucune collecte manquée"}, ${secours ? `${secours} rattrapée${secours > 1 ? "s" : ""} par le secours` : "aucun secours"}.`;
+  const dayLabel = `Les 24 dernières heures, une colonne par heure : ${missed ? `${missed} collecte${missed > 1 ? "s" : ""} manquée${missed > 1 ? "s" : ""}` : "aucune collecte manquée"}${secours ? `, ${secours} partie${secours > 1 ? "s" : ""} en retard` : ""}.`;
 
   return (
     <>
@@ -548,7 +525,7 @@ export function StyleMoniteur({ model }: { model: Model }) {
                 <span><i style={{ background: COL.coral }} />manqué</span>
               </div>
             </div>
-            <canvas ref={scopeRef} className="c5" role="img" aria-label={`Tracé du cycle horaire : collecte à :${SCHEDULE.collect}, X juste après, secours à :${SCHEDULE.secours} si besoin, tri à :${SCHEDULE.notation}.`} />
+            <canvas ref={scopeRef} className="c5" role="img" aria-label={`Tracé du cycle horaire : collecte à :${SCHEDULE.collect}, X juste après, tri IA à :${SCHEDULE.notation} toutes les ${NOTATION_EVERY} heures.`} />
             <div className="day">
               <canvas ref={dayRef} role="img" aria-label={dayLabel} />
             </div>

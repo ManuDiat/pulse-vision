@@ -417,8 +417,7 @@ export function deriveModel(data: StatutData, now: number): Model {
   for (const h of hours) {
     if (h.col !== "miss") continue;
     const e = h.start + SCHEDULE.collect * MIN;
-    const sec = collects.some((r) => r.start > e && r.start < h.start + HOUR);
-    journal.push({ key: "miss" + e, t: e, tone: "err", text: `Collecte de ${hm(e)} manquée${sec ? "" : ", aucun secours parti"}.` });
+    journal.push({ key: "miss" + e, t: e, tone: "err", text: `Collecte de ${hm(e)} manquée.` });
   }
   journal.sort((a, b) => b.t - a.t);
 
@@ -512,4 +511,84 @@ function journalLine(r: StatutRun): JournalLine | null {
     default:
       return null;
   }
+}
+
+/* ---------- Ajouts pour S3, S4 et S7 (lectures dérivées, sans effet sur deriveModel) ---------- */
+
+/**
+ * Toutes les lignes de journal des passages partis depuis `from` (sans le plafond de 40 de model.journal),
+ * collectes manquées comprises, du plus ancien au plus récent. Sert à la chronologie heure par heure de S4.
+ */
+export function journalSince(m: Model, from: number): JournalLine[] {
+  const out: JournalLine[] = [];
+  const runs = m.data.runs ?? [];
+  for (const r of runs) {
+    if (r.start < from || r.attached) continue;
+    const line = journalLine(r);
+    if (line) out.push(line);
+  }
+  for (const h of m.hours) {
+    if (h.col !== "miss") continue;
+    const e = h.start + SCHEDULE.collect * MIN;
+    if (e < from) continue;
+    // Plus de collecte de secours depuis le 2026-12-01 : la ligne ne parle que du créneau manqué
+    out.push({ key: "miss" + e, t: e, tone: "err", text: `Collecte de ${hm(e)} manquée.` });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+/** Bilan des 24 dernières heures, lu dans les passages (null quand la lecture correspondante a échoué) */
+export type DaySummary = {
+  from: number;
+  /** Créneaux de collecte déjà dus, et ceux qui ont abouti (à l'heure ou tardifs) */
+  due: number;
+  done: number;
+  partial: number;
+  late: number;
+  missed: number[];
+  errors: number;
+  articles: number;
+  /** Durée moyenne d'une collecte terminée, en ms (null sans passage) */
+  avgCollect: number | null;
+  xRuns: number;
+  xPosts: number;
+  notations: number | null;
+  scored: number | null;
+  merged: number | null;
+  emptyNotations: number | null;
+  embeds: number;
+  embedDone: number;
+  regrouped: number;
+  xLinked: number;
+};
+
+export function daySummary(m: Model): DaySummary {
+  const from = m.now - 24 * HOUR;
+  const runs = (m.data.runs ?? []).filter((r) => r.start >= from && r.status !== "running");
+  const of = (k: StatutRun["kind"]) => runs.filter((r) => r.kind === k);
+  const collects = of("collect");
+  const fin = collects.filter((r) => r.end !== null);
+  const notes = of("notation");
+  const nRead = m.data.reads.notations;
+  return {
+    from,
+    due: m.hours.filter((h) => h.col !== "none").length,
+    done: m.hours.filter((h) => h.col === "ok" || h.col === "sec").length,
+    partial: collects.filter((r) => r.status === "partial").length,
+    late: collects.filter((r) => r.status !== "error" && isLate(r)).length,
+    missed: m.hours.filter((h) => h.col === "miss").map((h) => h.start + SCHEDULE.collect * MIN),
+    errors: collects.filter((r) => r.status === "error").length,
+    articles: collects.reduce((a, r) => a + (r.newItems ?? 0), 0),
+    avgCollect: fin.length ? fin.reduce((a, r) => a + ((r.end as number) - r.start), 0) / fin.length : null,
+    xRuns: of("collect_x").length,
+    xPosts: of("collect_x").reduce((a, r) => a + (r.newItems ?? 0), 0),
+    notations: nRead ? notes.length : null,
+    scored: nRead ? notes.reduce((a, r) => a + (r.scored ?? 0), 0) : null,
+    merged: nRead ? notes.reduce((a, r) => a + (r.merged ?? 0), 0) : null,
+    emptyNotations: nRead ? notes.filter((r) => r.end !== null && r.scored === 0).length : null,
+    embeds: of("embed").length,
+    embedDone: of("embed").reduce((a, r) => a + (r.done ?? 0), 0),
+    regrouped: of("regroup").reduce((a, r) => a + (r.merged ?? 0), 0),
+    xLinked: of("xlink").reduce((a, r) => a + (r.merged ?? 0), 0),
+  };
 }

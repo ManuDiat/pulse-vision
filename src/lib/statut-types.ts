@@ -90,7 +90,7 @@ export const SCHEDULE = { collect: 39, x: 43, secours: 54, notation: 59 } as con
 export const NOTATION_EVERY = 4;
 
 /** Styles de la page (onglets, mémorisés dans ?style=). S1 à S4 et S7 viendront s'ajouter ici. */
-export const STYLE_IDS = ["s5", "s6"] as const;
+export const STYLE_IDS = ["s5", "s6", "s1", "s2", "s3", "s4", "s7"] as const;
 export type StyleId = (typeof STYLE_IDS)[number];
 export const DEFAULT_STYLE: StyleId = "s5";
 export const isStyleId = (v: unknown): v is StyleId => typeof v === "string" && (STYLE_IDS as readonly string[]).includes(v);

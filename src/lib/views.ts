@@ -57,6 +57,8 @@ const FAMILY_OF: Record<string, Family> = {
   // Groupe C, paquet 1a : acteurs et lieux (clusters.ai_extra)
   chaises: "liens", mandats: "liens", "qui-decide": "liens", positions: "liens", interets: "liens", organigramme: "liens", rachats: "marche", vagues: "marche",
   "ici-ailleurs": "monde", territoires: "monde", "atlas-calcul": "monde", "pays-sans-relais": "monde",
+  // Site vivant (maquettes V12, V13, V19, V20, V23 du 01/12)
+  "la-une": "lire", "une-a-la-fois": "toi", inconnues: "toi", "banc-tri": "controle", "ecran-ambiant": "objets",
 };
 export const familyOf = (slug: string): Family => FAMILY_OF[slug] ?? "lire";
 
@@ -361,6 +363,12 @@ export const VIEWS: ViewDef[] = [
   { slug: "territoires", name: "Territoires concernés", question: "Quels pays, régions et villes sont dans l'actu ?", from: "C", ready: true },
   { slug: "atlas-calcul", name: "Atlas du calcul", question: "Où se construisent les centres de données et les puces ?", from: "C", ready: true },
   { slug: "pays-sans-relais", name: "Pays sans relais", question: "Quels pays font l'actu sans rédaction de chez eux ?", from: "C", ready: true },
+  // Site vivant (maquettes V12, V13, V19, V20, V23 du 01/12, notées « à faire en vue »)
+  { slug: "la-une", name: "La Une", question: "À quoi ressemblait la une à chaque bouclage, et qu'est-ce qui a bougé ?", from: "C", ready: true },
+  { slug: "une-a-la-fois", name: "Une à la fois", question: "Voter sur les news pas encore jugées, une par une ?", from: "C", ready: true },
+  { slug: "inconnues", name: "Bureau des inconnues", question: "Où en est la réponse à chacune de mes questions, et que manque-t-il pour trancher ?", from: "C", ready: true },
+  { slug: "banc-tri", name: "Banc d'essai du tri", question: "Que deviendrait le classement si un critère pesait plus ou moins ?", from: "C", ready: true },
+  { slug: "ecran-ambiant", name: "Écran mural ambiant", question: "Faire défiler les news importantes en grand, lisibles de loin ?", from: "C", ready: true },
 ];
 
 export const viewBySlug = new Map(VIEWS.map((v) => [v.slug, v]));
