@@ -156,7 +156,7 @@ qu'Opus sur ces étapes (mesuré le 30/11) pour environ 3 % du prix. **Ne lis pa
    qui n'ont pas encore été examinées, sur leurs titres français et résumés, et sur leur sens (empreintes
    gratuites), et liste dans `ai-regroup.json` celles qui ont un doublon possible : 5 candidates au plus par
    les mots et les voisines très proches, plus 3 au plus parmi les plus proches par le sens du texte français,
-   soit 8 au plus (150 news au plus par passage). Une news déjà examinée peut revenir une fois, avec ses seules
+   soit 8 au plus (400 news au plus par passage). Une news déjà examinée peut revenir une fois, avec ses seules
    voisines par le sens, quand son empreinte française est calculée après l'examen : même consigne.
    Une voisine par le sens n'est qu'une proposition :
    deux épisodes d'une même affaire (ex. deux auditions différentes) restent à part.

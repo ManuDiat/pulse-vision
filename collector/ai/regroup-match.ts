@@ -4,10 +4,13 @@ import { symmetricNeighbours, withFrenchNeighbours, type FrNeighbour } from "./v
 
 /**
  * Au plus 5 news proposées par news examinée (mots et sens au seuil), plus 3 voisines françaises par rang
- * (voisines-fr.ts, migration 0068), et 150 news à départager par passage (le reste attend le suivant).
+ * (voisines-fr.ts, migration 0068), et 400 news à départager par passage (le reste attend le suivant).
+ * 400 depuis le passage à un tri toutes les 4 h (1er/12) : à 150, la file grossissait (423 en attente, dont 80 de
+ * plus de 48 h qui seraient sorties de la fenêtre de 72 h sans examen). Le volume par jour ne change pas (chaque news
+ * n'est examinée qu'une fois) ; seules les parts Haiku de l'étape 6 sont plus nombreuses par passage (~90 Ko chacune).
  */
 const MAX_CANDIDATES = 5;
-export const MAX_ITEMS = 150;
+export const MAX_ITEMS = 400;
 /** La base refuse de fusionner deux news séparées de plus de 5 jours. */
 const MAX_GAP_MS = 5 * 86400_000;
 
