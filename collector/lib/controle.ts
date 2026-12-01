@@ -48,7 +48,7 @@ export type Ratio = { metric: string; side: Side; num: number; den: number; deta
 export const SPLIT_ORIGIN = Date.parse("2026-11-27T12:00:00Z");
 const DAY = 86_400_000;
 /**
- * Plancher des quasi-doublons. Depuis 0066, control_near_pairs applique déjà le seuil de chaque paire (0,93 entre
+ * Plancher des quasi-doublons. Depuis 0068, control_near_pairs applique déjà le seuil de chaque paire (0,93 entre
  * textes d'origine, 0,937 entre deux empreintes françaises) ; ce plancher ne sert plus qu'aux instantanés anciens.
  */
 export const NEAR_MIN = 0.93;

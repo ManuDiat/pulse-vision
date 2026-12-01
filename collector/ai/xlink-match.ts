@@ -3,7 +3,7 @@
 // lettre à lettre (trigrammes, comme pg_trgm). Cela retire les candidates sans rapport (−13 % de posts envoyés
 // à l'IA) et ajoute la news la plus proche quand elle est nettement proche, même si la règle de mots l'avait ratée.
 // Les empreintes de sens des posts X (texte brut du post) ont été essayées : trop bruitées, pas retenues.
-// Vague 3 (0066) : les empreintes calculées sur le texte FRANÇAIS du post et de la news, elles, rapprochent bien les
+// Vague 3 (0068) : les empreintes calculées sur le texte FRANÇAIS du post et de la news, elles, rapprochent bien les
 // deux : les 3 news les plus proches par l'empreinte (similarité >= 0,88) sont ajoutées après les candidates des mots.
 import { normalizeTitle, titleTokens, trigrams } from "../lib/text";
 import { withFrenchNeighbours, type FrNeighbour } from "./voisines-fr";
@@ -37,7 +37,7 @@ const words = (t: string | null) =>
 /**
  * Pour chaque post X seul, les news proches notées depuis son dernier examen (fonction pure, testable).
  * `semFr` : { id du post: [[id news, similarité], …] }, voisines françaises par rang calculées par la base
- * (xlink_recent, 0066) ; gardées si la news est dans la fenêtre et notée depuis le dernier examen du post.
+ * (xlink_recent, 0068) ; gardées si la news est dans la fenêtre et notée depuis le dernier examen du post.
  * `frNew` : posts dont l'empreinte française est arrivée depuis leur dernier examen (le cas courant : le post est
  * examiné juste après sa notation, son empreinte française est calculée au passage suivant du job embed) ; leurs
  * voisines françaises sont alors toutes nouvelles, même notées avant cet examen.

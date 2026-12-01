@@ -10,7 +10,7 @@
 // 1. candidats : voisines par l'empreinte (>= 0,93, 10 plus proches, index HNSW) et liens de sens, avec une décision
 //    prudente (event_pair_eval) : fusion seulement si sûr (empreinte >= 0,95, <= 36 h d'écart, mêmes acteurs, même
 //    action, même polarité, aucune contradiction : avis, dossier, modèle ou nombres différents) ; entre deux
-//    empreintes françaises (0066), les seuils deviennent 0,937 et 0,951 ;
+//    empreintes françaises (0068), les seuils deviennent 0,937 et 0,951 ;
 // 2. gel des événements devenus contradictoires ;
 // 3. fusions, chacune contrôlée sur toutes les paires de news des deux événements (anciennes comprises) et sur les
 //    refus d'arbitrage ; au moindre doute, la paire part en event_candidates ;

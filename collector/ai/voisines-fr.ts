@@ -1,4 +1,4 @@
-// Voisines françaises « par rang » (migration 0066) : fonctions pures communes au rattachement des posts X
+// Voisines françaises « par rang » (migration 0068) : fonctions pures communes au rattachement des posts X
 // (xlink-match.ts) et au regroupement des doublons (regroup-match.ts), testées par lib/voisines-fr.test.ts.
 // La base renvoie, pour chaque élément, ses voisines les plus proches par l'empreinte du texte FRANÇAIS
 // (similarité >= 0,88, 3 au plus, seulement entre deux empreintes françaises). Le script les ajoute APRÈS les

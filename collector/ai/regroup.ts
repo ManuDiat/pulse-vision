@@ -23,7 +23,7 @@ export async function prepare(out: string, token: string) {
     fr_recheck?: number[];
   };
   // sem : voisines par le sens (empreintes gratuites) au seuil, en plus des mots partagés ;
-  // sem_fr : voisines françaises par rang (0066), ajoutées après les 5 places ; fr_recheck : news déjà examinées
+  // sem_fr : voisines françaises par rang (0068), ajoutées après les 5 places ; fr_recheck : news déjà examinées
   // dont l'empreinte française est arrivée depuis, relues une fois avec ces seules voisines
   const { items, deferred, recheck } = pairsToCheck(data.news, data.sem ?? {}, data.sem_skipped ?? [], data.sem_fr ?? {}, data.fr_recheck ?? []);
   const cands: Record<string, number[]> = {};

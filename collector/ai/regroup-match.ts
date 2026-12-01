@@ -4,7 +4,7 @@ import { symmetricNeighbours, withFrenchNeighbours, type FrNeighbour } from "./v
 
 /**
  * Au plus 5 news proposées par news examinée (mots et sens au seuil), plus 3 voisines françaises par rang
- * (voisines-fr.ts, migration 0066), et 150 news à départager par passage (le reste attend le suivant).
+ * (voisines-fr.ts, migration 0068), et 150 news à départager par passage (le reste attend le suivant).
  */
 const MAX_CANDIDATES = 5;
 export const MAX_ITEMS = 150;

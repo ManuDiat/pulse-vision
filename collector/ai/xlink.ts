@@ -18,7 +18,7 @@ export async function prepare(out: string, token: string) {
     sem_fr?: Record<string, FrNeighbour[]>;
     fr_new?: number[];
   };
-  // sem_fr : voisines françaises par rang (0066), ajoutées aux candidates des mots ; fr_new : posts dont
+  // sem_fr : voisines françaises par rang (0068), ajoutées aux candidates des mots ; fr_new : posts dont
   // l'empreinte française est arrivée depuis leur dernier examen
   const items = matchPosts(data.x, data.news, data.sem_fr ?? {}, data.fr_new ?? []);
   const cands: Record<string, number[]> = {};

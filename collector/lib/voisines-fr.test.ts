@@ -1,5 +1,5 @@
 // Tests sans base : npx tsx --test lib/voisines-fr.test.ts (dans collector)
-// Voisines françaises par rang (migration 0066) ajoutées aux candidates de xlink et de regroup.
+// Voisines françaises par rang (migration 0068) ajoutées aux candidates de xlink et de regroup.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { symmetricNeighbours, withFrenchNeighbours } from "../ai/voisines-fr";
