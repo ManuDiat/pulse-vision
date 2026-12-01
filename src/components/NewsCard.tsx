@@ -3,6 +3,7 @@ import { CarteSite, type CardSignals } from "./CarteSite";
 import { lifeOf, lifeText, trustOf } from "./labo/signaux";
 import { Dismissable } from "./Dismissable";
 import { isFrench } from "@/lib/lang";
+import { scriptLang } from "@/lib/script";
 import Link from "next/link";
 import { IconAccount, IconArticle, IconChevron, IconClock, IconFollow, IconHot, IconNew, IconSocial, IconSources, IconTrendUp } from "./Icons";
 import { risingLabel, type Rising } from "@/lib/rising";
@@ -182,7 +183,8 @@ export function describe(c: Cluster) {
     [...(main?.mentions ?? [])]
       .filter((m) => m.sources && (c.x_only || m.sources.kind !== "x"))
       .sort((a, b) => b.sources!.reliability - a.sources!.reliability)[0]?.sources?.lang ?? null;
-  const foreignLang = c.lang ?? mainLang;
+  // Ni la notation ni la source ne donnent la langue (post X en japonais…) : l'écriture du texte la trahit
+  const foreignLang = c.lang ?? mainLang ?? scriptLang(`${original} ${c.title}`);
   const englishReady = Boolean(foreignLang && c.title_en);
   const frenchOnly = Boolean(foreignLang && !c.title_en && c.title_fr);
   /** Source étrangère pas encore traduite : la carte attend la prochaine notation (moins d'une heure) */
