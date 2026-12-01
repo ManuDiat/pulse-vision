@@ -6,12 +6,14 @@
  * L'encart Mémoire (ce qui a changé depuis ta lecture) viendra au 2e lot, il demande une donnée nouvelle.
  */
 import "./carte.css";
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
-import { Archive, ArrowLeft, BookOpen, Bookmark, ExternalLink, Info, X } from "lucide-react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Archive, ArrowLeft, BookOpen, Bookmark, ExternalLink, History, Hourglass, Info, ShieldCheck, X } from "lucide-react";
 import type { LaboNews } from "@/lib/labo";
 import { LangFlag } from "@/components/Flags";
 import { FeedbackButtons } from "@/components/FeedbackButtons";
 import { SW, ago, hm, plural, themeOf, type Ctx } from "./parts";
+import { lifeOf, lifeText, trustOf } from "./signaux";
+import { recordRead } from "@/app/labo-read";
 
 /* ---------- Préférence « carte actuelle | adaptative », par appareil ---------- */
 export type CardPref = "actuelle" | "adaptative";
@@ -131,6 +133,17 @@ function Ring({ v, label, dim }: { v: number | null; label: string; dim?: boolea
 
 type Episode = { n: LaboNews; current: boolean };
 
+/** « hier à 21:10 », « aujourd'hui à 09:05 » ou « lun. 30 nov. » (heure locale d'Emmanuel) */
+function readWhen(ms: number, now: number): string {
+  const day = (x: number) => new Date(x).toLocaleDateString("sv-SE", { timeZone: "Asia/Dubai" });
+  if (day(ms) === day(now)) return `aujourd'hui à ${hm(ms)}`;
+  if (day(ms) === day(now - 86_400_000)) return `hier à ${hm(ms)}`;
+  return new Date(ms).toLocaleDateString("fr-FR", { timeZone: "Asia/Dubai", weekday: "short", day: "numeric", month: "short" });
+}
+
+/** Une carte ouverte au cran Contexte ou Lecture compte comme lue (choix d'Emmanuel le 1/12) après ce délai */
+const READ_AFTER_MS = 3000;
+
 /** Nom du média dans l'Écho : un lien vers l'article, sauf langue étrangère (jamais le texte d'origine) */
 function Outlet({ a }: { a: LaboNews["articles"][number] }) {
   return a.url && !a.flag ? (
@@ -168,8 +181,10 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
     return best;
   }, [c.d.news, c.d.topics, n]);
 
-  // Cran de départ : une majeure ou une news d'un fil suivi s'ouvre au Contexte, les autres au Résumé
-  const [lv, setLvState] = useState<Lv>(() => (major || (episode && episode.list.length > 1) ? 2 : 1));
+  // Mémoire figée à l'ouverture : la lecture enregistrée pendant qu'on lit ne doit pas effacer l'encart
+  const [mem] = useState(n.memory);
+  // Cran de départ : une majeure, une news d'un fil suivi ou une news qui a changé s'ouvre au Contexte, les autres au Résumé
+  const [lv, setLvState] = useState<Lv>(() => (major || mem || (episode && episode.list.length > 1) ? 2 : 1));
   // Le cran retenu sur cet appareil prend la main après le premier rendu (pas de localStorage côté serveur)
   useEffect(() => {
     const s = storedLv(n.id);
@@ -179,6 +194,19 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
     setLvState(v);
     storeLv(n.id, v);
   };
+  // Lecture : au cran Contexte ou Lecture, une fois par ouverture, après quelques secondes à l'écran
+  const recorded = useRef(false);
+  useEffect(() => {
+    if (lv < 2 || recorded.current) return;
+    const tm = setTimeout(() => {
+      recorded.current = true;
+      void recordRead(n.id).catch(() => {});
+    }, READ_AFTER_MS);
+    return () => clearTimeout(tm);
+  }, [lv, n.id]);
+  const life = lifeOf(n, c.d.now);
+  const trust = trustOf(n);
+  const trustTotal = trust.officiel + trust.presse + trust.agregateur + trust.x;
 
   // Écho : l'origine (l'article le plus ancien, à défaut celui de référence) puis les reprises datées
   const echo = useMemo(() => {
@@ -194,6 +222,9 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
 
   const summary = paras(n.summary);
   const long = paras(longText);
+  // Sommaire : seulement des intertitres qui tombent sur un paragraphe existant
+  const heads = (n.longHeads ?? []).filter((h) => h.at > 0 && h.at < long.length);
+  const headAt = new Map(heads.map((h) => [h.at, h.t]));
   const sourceUrl = n.href;
   const archiveUrl = sourceUrl ? `https://archive.ph/newest/${sourceUrl}` : null;
   const fresh = n.isNew || c.arrived.has(n.id);
@@ -216,6 +247,12 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
         </div>
 
         <header className="lb-ac-head">
+          {mem && (
+            <div className="lb-ac-tag mem">
+              <History size={14} strokeWidth={SW} aria-hidden="true" />
+              Depuis ta lecture · {readWhen(mem.readAt, c.d.now)}
+            </div>
+          )}
           {episode && (
             <div className="lb-ac-tag">
               <Bookmark size={14} strokeWidth={SW} aria-hidden="true" />
@@ -266,6 +303,31 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
               );
             })}
           </fieldset>
+          <div className="lb-ac-trust" title={trust.line}>
+            <span className={`lb-ac-stamp ${trust.stamp === "Officiel" ? "ok" : trust.stamp === "Rumeur" ? "rum" : ""}`}>
+              <ShieldCheck size={13} strokeWidth={SW} aria-hidden="true" />
+              {trust.stamp}
+            </span>
+            {trustTotal > 0 && (
+              <span className="lb-ac-spectre" aria-label={trust.line}>
+                {trust.officiel > 0 && <i className="o" style={{ flex: trust.officiel }} />}
+                {trust.presse > 0 && <i className="p" style={{ flex: trust.presse }} />}
+                {trust.agregateur > 0 && <i className="a" style={{ flex: trust.agregateur }} />}
+                {/* Les posts X comptent moins qu'un média : racine carrée */}
+                {trust.x > 0 && <i className="x" style={{ flex: Math.sqrt(trust.x) }} />}
+              </span>
+            )}
+            <small>{trust.line}</small>
+          </div>
+          <div className="lb-ac-life" title={`Durée de vie d'une ${life.kindLabel} : ${Math.round(life.total)} h, relancée à chaque reprise`}>
+            <span>
+              <Hourglass size={13} strokeWidth={SW} aria-hidden="true" />
+              {lifeText(life)}
+            </span>
+            <span className="g">
+              <i style={{ width: `${Math.round(life.ratio * 100)}%` }} />
+            </span>
+          </div>
           <div className="lb-ac-rings">
             <Ring v={n.relevance} label="Pour toi" />
             <Ring v={n.popularity > 0 ? n.popularity : null} label={n.popularity > 0 ? "Popularité" : "pas encore reprise"} dim />
@@ -311,6 +373,32 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
             )}
           </div>
 
+          {lv >= 2 && mem && (
+            <div className="lb-ac-box mem">
+              <h4>
+                <History size={14} strokeWidth={SW} aria-hidden="true" />
+                Ce qui a changé
+              </h4>
+              {mem.added.length > 0 && (
+                <p>
+                  {mem.added.map((x, i) => (
+                    <ins key={i}>{x} </ins>
+                  ))}
+                </p>
+              )}
+              <p className="lb-ac-note">
+                {[
+                  mem.newSources.length > 0 &&
+                    `${plural(mem.newSources.length, "source ajoutée", "sources ajoutées")} (${mem.newSources.slice(0, 3).join(", ")}${mem.newSources.length > 3 ? "…" : ""})`,
+                  mem.popTo !== mem.popFrom && `popularité ${mem.popFrom} → ${mem.popTo}`,
+                  mem.longChanged && "version longue mise à jour",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </div>
+          )}
+
           {lv >= 2 && epShown.length > 0 && (
             <div className="lb-ac-box">
               <h4>
@@ -341,9 +429,32 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
                 <BookOpen size={14} strokeWidth={SW} aria-hidden="true" />
                 Version longue <span className="fr">FR</span> · {minutes(longText!)} min
               </h4>
-              {long.map((p, i) => (
-                <p key={i}>{p}</p>
-              ))}
+              {heads.length > 1 && (
+                <nav className="lb-ac-toc" aria-label="Sommaire">
+                  <ol>
+                    {heads.map((h) => (
+                      <li key={h.at}>
+                        <button type="button" onClick={() => document.getElementById(`lb-ac-h-${n.id}-${h.at}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                          {h.t}
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </nav>
+              )}
+              {long.map((p, i) => {
+                const h = headAt.get(i);
+                return (
+                  <Fragment key={i}>
+                    {h && (
+                      <h5 id={`lb-ac-h-${n.id}-${i}`} className="lb-ac-inter">
+                        {h}
+                      </h5>
+                    )}
+                    <p>{p}</p>
+                  </Fragment>
+                );
+              })}
             </section>
           )}
 

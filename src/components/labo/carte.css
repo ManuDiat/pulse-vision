@@ -450,3 +450,163 @@
 .lb-ac-echo div > a:hover {
   color: var(--fg);
 }
+
+/* ===== Lot 2 (1/12/2026) : Mémoire, Confiance, Péremption, sommaire ===== */
+.lb-ac-tag.mem {
+  color: var(--gr);
+}
+.lb-ac-box.mem {
+  border-color: rgba(123, 216, 143, 0.4);
+  background: rgba(123, 216, 143, 0.05);
+}
+.lb-ac-box.mem h4 {
+  color: var(--gr);
+}
+.lb-ac-box.mem ins {
+  text-decoration: none;
+  background: rgba(123, 216, 143, 0.14);
+  border-radius: 3px;
+  padding: 0 2px;
+  color: var(--fg);
+}
+.lb-ac-trust {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lb-ac-trust small {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--subtle);
+}
+.lb-ac-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg);
+}
+.lb-ac-stamp.ok {
+  color: var(--gr);
+  border-color: var(--gr);
+}
+.lb-ac-stamp.rum {
+  color: var(--amber, #f0bc70);
+  border-color: var(--amber, #f0bc70);
+  border-style: dashed;
+}
+.lb-ac-spectre {
+  display: flex;
+  flex: 1;
+  min-width: 90px;
+  height: 8px;
+  gap: 2px;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.lb-ac-spectre i {
+  display: block;
+  height: 100%;
+}
+.lb-ac-spectre .o {
+  background: var(--gr);
+}
+.lb-ac-spectre .p {
+  background: var(--cy);
+}
+.lb-ac-spectre .a {
+  background: #6b7080;
+}
+.lb-ac-spectre .x {
+  background: var(--amber, #f0bc70);
+}
+.lb-ac-life {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.lb-ac-life > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lb-ac-life .g {
+  display: block;
+  height: 4px;
+  border-radius: 9px;
+  background: var(--line);
+  overflow: hidden;
+}
+.lb-ac-life .g i {
+  display: block;
+  height: 100%;
+  background: var(--cy);
+}
+.lb-ac-toc {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-family: var(--sans);
+}
+.lb-ac-toc ol {
+  margin: 0;
+  padding-left: 20px;
+  list-style: decimal;
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--subtle);
+}
+.lb-ac-toc button {
+  all: unset;
+  cursor: pointer;
+  color: var(--body);
+}
+.lb-ac-toc button:hover {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lb-ac-toc button:focus-visible {
+  outline: 2px solid var(--cy);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.lb-ac-inter {
+  margin: 8px 0 -4px;
+  font-family: var(--sans);
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--fg);
+  scroll-margin-top: 16px;
+}
+/* Péremption dans le fil du labo */
+.lb-gone {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  margin: 6px 12px 2px;
+  font-size: 12.5px;
+  color: var(--subtle);
+}
+.lb-gone:hover {
+  color: var(--body);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lb-gone:focus-visible {
+  outline: 2px solid var(--cy);
+  outline-offset: 2px;
+  border-radius: 3px;
+}

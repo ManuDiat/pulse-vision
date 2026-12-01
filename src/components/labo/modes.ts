@@ -20,9 +20,9 @@ export const MODES = [
   { key: "ecluses", name: "Écluses", origin: "V32", ready: true, line: "Du signal au fait documenté : chaque news monte de bassin quand des médias la reprennent." },
   { key: "meridien", name: "Méridien", origin: "V33", ready: true, line: "D'où vient un fait et où il est repris dans le monde, sur une carte au jour et à la nuit réels." },
   { key: "echiquier", name: "Échiquier", origin: "V35", ready: true, line: "L'ampleur pour l'IA en rangées, ton intérêt en colonnes : une pièce par news." },
-  { key: "regie", name: "Régie", origin: "V30", ready: false, line: "La console des six pistes." },
-  { key: "metier", name: "Métier", origin: "V36", ready: false, line: "La semaine tissée : sujets en trame, acteurs en chaîne." },
-  { key: "chambre", name: "Chambre du temps", origin: "V37", ready: false, line: "Ce qui a changé depuis ta dernière lecture, en regard de ce que tu avais lu." },
+  { key: "regie", name: "Régie", origin: "V30", ready: true, line: "La console des six pistes : un vu-mètre et le fait dominant par thème, une tête de lecture sur 7 jours." },
+  { key: "metier", name: "Métier", origin: "V36", ready: true, line: "La semaine tissée : les thèmes en trame, tes sujets suivis en chaîne, une news à chaque croisement." },
+  { key: "chambre", name: "Chambre du temps", origin: "V37", ready: true, line: "Ce qui a changé depuis ta dernière visite, thème par thème, en regard de ce qui était là avant." },
 ] as const;
 export type ModeKey = (typeof MODES)[number]["key"];
 export const isModeKey = (s: string): s is ModeKey => MODES.some((m) => m.key === s && m.ready);
