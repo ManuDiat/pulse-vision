@@ -161,7 +161,7 @@ export function StatutApp({ data, initialStyle = DEFAULT_STYLE }: { data: Statut
         </section>
       </main>
       <p className="foot">
-        Heures de Dubaï. Collecte prévue à :39 (UTC et Dubaï ont les mêmes minutes), comptes X juste après, secours à :55 si la collecte n’est pas passée, tri IA à :59. Les comptes rendus arrivent à la fin de chaque passage.
+        Heures de Dubaï. Collecte prévue à :39 (UTC et Dubaï ont les mêmes minutes), comptes X juste après, secours vers :54 si la collecte n’est pas passée, tri IA à :59. Les comptes rendus arrivent à la fin de chaque passage.
       </p>
     </div>
   );
