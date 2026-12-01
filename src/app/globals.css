@@ -61,3 +61,9 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .pv-toast { animation: none; }
 }
+
+/* Péremption (Fil et Briefing, 1/12/2026) : les cartes pâlissent avec leur durée de vie, les périmées sortent du Fil */
+.pv-perime article[data-cid] { opacity: var(--pv-fade, 1); transition: opacity .2s; }
+.pv-perime article[data-cid]:hover, .pv-perime article[data-cid]:focus-within { opacity: 1; }
+.pv-perime-hide article[data-expired] { display: none; }
+@media (prefers-reduced-motion: reduce) { .pv-perime article[data-cid] { transition: none; } }

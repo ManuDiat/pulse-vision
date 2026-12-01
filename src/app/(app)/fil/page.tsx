@@ -16,6 +16,7 @@ import { TierTitle } from "@/components/Magnitude";
 import { LIGHT_SELECT, buildTiers, fetchPaged, forMeScore, loadFull, rankRows, type LightRow, type Tiers } from "@/lib/tiers";
 import { WEIGHT_MIN } from "@/lib/priority";
 import { BriefList, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
+import { Peremption } from "@/components/Peremption";
 
 export const dynamic = "force-dynamic";
 
@@ -295,7 +296,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
 
   return (
     <FilTransition>
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+    <Peremption mode={topic ? "off" : "hide"} className="mx-auto flex max-w-3xl flex-col gap-6">
       <CollectAlerts s={status} />
 
       <header className="flex flex-col gap-4">
@@ -563,7 +564,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
           </div>
         )}
       </FilResults>
-    </div>
+    </Peremption>
     </FilTransition>
   );
 }

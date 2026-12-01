@@ -7,11 +7,12 @@
  * Le cran choisi est retenu par news sur l'appareil. Rien n'est généré ici : aucune IA.
  * Le suivi des goûts lit les crans comme l'ancienne carte : Contexte = « expand », Lecture = « open_long_fr ».
  */
-import { Fragment, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ArticlePanel, ICON_BTN, LangSwitch } from "./CardText";
 import { FeedbackButtons } from "./FeedbackButtons";
 import Link from "next/link";
-import { IconArchive, IconClock, IconExternal, IconInfo, IconKeyDate, IconLongRead, IconSources, IconTimeline } from "./Icons";
+import { IconArchive, IconClock, IconClose, IconExternal, IconInfo, IconKeyDate, IconLongRead, IconSources, IconTimeline } from "./Icons";
 import { useReadLang } from "./ReadLang";
 import { articleText, type ArticleText } from "@/app/article-text";
 import { recordRead } from "@/app/labo-read";
@@ -26,6 +27,8 @@ export type CardSignals = {
   spectre: { o: number; p: number; a: number; x: number };
   lifeText: string;
   lifeRatio: number;
+  /** Durée de vie écoulée (la news sort du Fil) */
+  expired: boolean;
   lifeTitle: string;
   /** « hier à 21:10 » : moment de la dernière lecture, si la news a changé depuis */
   readWhen: string | null;
@@ -59,6 +62,8 @@ type Props = {
   note?: ReactNode;
   /** Ce qui suit la carte (autres épisodes de l'affaire…) */
   children?: ReactNode;
+  /** Carte ouverte par-dessus la page (clic sur le titre) : titre simple, bouton Fermer */
+  onClose?: () => void;
 };
 
 /* ---------- Cran retenu par news, sur l'appareil ---------- */
@@ -155,12 +160,17 @@ export function CarteSite(props: Props) {
   const canRead = Boolean(readId) && !translatedFrom;
   // Lecture : la version longue, à défaut l'article lisible ici
   const canLecture = Boolean(longText) || canRead;
-  // Chaque cran a son propre contenu (demande d'Emmanuel le 1/12) : on part du Résumé, sauf cran retenu sur l'appareil
-  const [lv, setLvState] = useState<Lv>(1);
+  const inPanel = Boolean(props.onClose);
+  // Chaque cran a son propre contenu (demande d'Emmanuel le 1/12) : on part du Résumé, sauf cran retenu sur l'appareil ;
+  // ouverte par-dessus, la carte part au moins du Contexte
+  const [lv, setLvState] = useState<Lv>(inPanel ? 2 : 1);
   useEffect(() => {
     const s = storedLv(id);
-    if (s) setLvState(s === 3 && !canLecture ? 2 : s);
-  }, [id, canLecture]);
+    if (s) setLvState(s === 3 && !canLecture ? 2 : inPanel ? (Math.max(2, s) as Lv) : s);
+  }, [id, canLecture, inPanel]);
+  // Ouverture par-dessus (demande d'Emmanuel le 1/12) : un clic sur le titre
+  const [open, setOpen] = useState(false);
+  const closePanel = useCallback(() => setOpen(false), []);
   const setLv = (v: Lv) => {
     setLvState(v);
     storeLv(id, v);
@@ -229,13 +239,9 @@ export function CarteSite(props: Props) {
     );
   };
 
-  // Source et archive : aux crans Contexte et Lecture
+  // Archive (article payant) : aux crans Contexte et Lecture ; la source a son bouton dans la rangée des crans
   const links = sourceUrl ? (
     <div className="-ml-2 flex flex-wrap items-center gap-1">
-      <a href={sourceUrl} target="_blank" rel="noreferrer noopener" className={`${ICON_BTN} px-2 text-muted hover:bg-raised hover:text-fg`} title="Lire sur le site de la source">
-        <IconExternal size={16} className="shrink-0" />
-        Source
-      </a>
       <a
         href={`https://archive.ph/newest/${sourceUrl}`}
         target="_blank"
@@ -251,6 +257,19 @@ export function CarteSite(props: Props) {
 
   return (
     <div className="flex flex-col">
+      {inPanel && (
+        <div className="mb-3 flex justify-end">
+          <button type="button" onClick={props.onClose} className={`${ICON_BTN} px-2 text-muted hover:bg-raised hover:text-fg`} data-autofocus>
+            <IconClose size={18} />
+            Fermer
+          </button>
+        </div>
+      )}
+      {open && (
+        <CartePanel id={id} onClose={closePanel}>
+          <CarteSite {...props} onClose={closePanel} />
+        </CartePanel>
+      )}
       {mem && signals.readWhen && (
         <button
           type="button"
@@ -264,14 +283,20 @@ export function CarteSite(props: Props) {
       )}
       <div className="flex items-start justify-between gap-6">
         <H className={`m-0 min-w-0 font-serif text-pretty ${TITLE[size]}`} lang={showsFrTitle || originalIsFrench ? "fr" : translatedFrom ? "en" : undefined}>
-          {href ? (
-            <a href={href} target="_blank" rel="noreferrer noopener" className="group/t text-fg decoration-accent/60 underline-offset-4 hover:underline">
-              {shownTitle}
-              <IconExternal size={14} className="ml-1.5 inline-block -translate-y-px align-baseline text-subtle group-hover/t:text-accent" />
-              <span className="sr-only"> (nouvel onglet)</span>
-            </a>
-          ) : (
+          {inPanel ? (
             shownTitle
+          ) : (
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              data-ev="expand"
+              aria-expanded={open}
+              aria-haspopup="dialog"
+              title="Ouvrir la carte par-dessus la page"
+              className="text-left text-fg decoration-accent/60 underline-offset-4 hover:underline"
+            >
+              {shownTitle}
+            </button>
           )}
         </H>
         {switcher && <div className="hidden shrink-0 sm:block">{switcher}</div>}
@@ -289,6 +314,18 @@ export function CarteSite(props: Props) {
           {cran(2, "Contexte")}
           {cran(3, "Lecture", longText ? <small className={`text-xs ${lv === 3 ? "text-bg/80" : "text-subtle"}`}>{minutes(longText)} min</small> : null)}
         </div>
+        {sourceUrl && (
+          <a
+            href={sourceUrl}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="-mx-1 inline-flex min-h-9 items-center gap-1.5 rounded-md px-1 text-sm text-muted hover:text-fg"
+            title="Lire sur le site de la source (nouvel onglet)"
+          >
+            <IconExternal size={15} className="shrink-0" />
+            Source
+          </a>
+        )}
         <span className="inline-flex items-center gap-2" title={signals.trustLine}>
           <span className={`inline-flex items-center gap-1.5 rounded-md border-[1.5px] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${STAMP[signals.stamp]}`}>
             <IconSources size={13} />
@@ -448,7 +485,47 @@ export function CarteSite(props: Props) {
         </FeedbackButtons>
         {props.note}
       </div>
-      {props.children && <div className="mt-2">{props.children}</div>}
+      {props.children && !inPanel && <div className="mt-2">{props.children}</div>}
     </div>
+  );
+}
+
+/** Fenêtre par-dessus la page : panneau à droite sur ordinateur, plein écran sur téléphone ; Échap ou le fond la ferment */
+function CartePanel({ id, onClose, children }: { id: number; onClose: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const back = document.activeElement as HTMLElement | null;
+    box.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey, true);
+      back?.focus?.();
+    };
+  }, [onClose]);
+  return createPortal(
+    <div className="fixed inset-0 z-[90]" role="presentation">
+      <div className="absolute inset-0 bg-black/55" onClick={onClose} aria-hidden="true" />
+      <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Carte de la news"
+        // data-cid : les crans et avis du panneau comptent pour le suivi des goûts comme sur la carte
+        data-cid={id}
+        className="absolute inset-y-0 right-0 w-full overflow-y-auto border-l border-line-strong bg-card px-5 py-4 shadow-2xl sm:w-[min(720px,92vw)] sm:px-7"
+      >
+        {children}
+      </div>
+    </div>,
+    document.body,
   );
 }
