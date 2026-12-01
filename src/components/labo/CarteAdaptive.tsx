@@ -184,7 +184,8 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
   // Mémoire figée à l'ouverture : la lecture enregistrée pendant qu'on lit ne doit pas effacer l'encart
   const [mem] = useState(n.memory);
   // Cran de départ : une majeure, une news d'un fil suivi ou une news qui a changé s'ouvre au Contexte, les autres au Résumé
-  const [lv, setLvState] = useState<Lv>(() => (major || mem || (episode && episode.list.length > 1) ? 2 : 1));
+  // Chaque cran a son propre contenu (demande d'Emmanuel le 1/12) : on part toujours du Résumé, sauf cran retenu
+  const [lv, setLvState] = useState<Lv>(1);
   // Le cran retenu sur cet appareil prend la main après le premier rendu (pas de localStorage côté serveur)
   useEffect(() => {
     const s = storedLv(n.id);
@@ -248,10 +249,10 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
 
         <header className="lb-ac-head">
           {mem && (
-            <div className="lb-ac-tag mem">
+            <button type="button" className="lb-ac-tag mem" onClick={() => setLv(2)} title="Voir ce qui a changé (cran Contexte)">
               <History size={14} strokeWidth={SW} aria-hidden="true" />
-              Depuis ta lecture · {readWhen(mem.readAt, c.d.now)}
-            </div>
+              Depuis ta lecture · {readWhen(mem.readAt, c.d.now)} · voir ce qui a changé
+            </button>
           )}
           {episode && (
             <div className="lb-ac-tag">
@@ -317,7 +318,7 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
                 {trust.x > 0 && <i className="x" style={{ flex: Math.sqrt(trust.x) }} />}
               </span>
             )}
-            <small>{trust.line}</small>
+            {lv === 2 && <small>{trust.line}</small>}
           </div>
           <div className="lb-ac-life" title={`Durée de vie d'une ${life.kindLabel} : ${Math.round(life.total)} h, relancée à chaque reprise`}>
             <span>
@@ -328,11 +329,13 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
               <i style={{ width: `${Math.round(life.ratio * 100)}%` }} />
             </span>
           </div>
-          <div className="lb-ac-rings">
-            <Ring v={n.relevance} label="Pour toi" />
-            <Ring v={n.popularity > 0 ? n.popularity : null} label={n.popularity > 0 ? "Popularité" : "pas encore reprise"} dim />
-          </div>
-          {echo.origin && (
+          {lv === 2 && (
+            <div className="lb-ac-rings">
+              <Ring v={n.relevance} label="Pour toi" />
+              <Ring v={n.popularity > 0 ? n.popularity : null} label={n.popularity > 0 ? "Popularité" : "pas encore reprise"} dim />
+            </div>
+          )}
+          {lv === 2 && echo.origin && (
             <div className="lb-ac-echo">
               <span className="h">Origine</span>
               <div className="o">
@@ -360,9 +363,11 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
         </aside>
 
         <div className="lb-ac-body">
-          <div className={`lb-ac-ctx${lv >= 2 && n.why && major ? " duo" : ""}`}>
-            <div className="lb-ac-sum">{summary.length ? summary.map((p, i) => <p key={i}>{p}</p>) : <p className="lb-empty">Résumé en préparation au prochain tri.</p>}</div>
-            {lv >= 2 && n.why && (
+          <div className="lb-ac-ctx">
+            {lv === 1 && (
+              <div className="lb-ac-sum">{summary.length ? summary.map((p, i) => <p key={i}>{p}</p>) : <p className="lb-empty">Résumé en préparation au prochain tri.</p>}</div>
+            )}
+            {lv === 2 && n.why && (
               <div className="lb-ac-box">
                 <h4>
                   <Info size={14} strokeWidth={SW} aria-hidden="true" />
@@ -373,7 +378,7 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
             )}
           </div>
 
-          {lv >= 2 && mem && (
+          {lv === 2 && mem && (
             <div className="lb-ac-box mem">
               <h4>
                 <History size={14} strokeWidth={SW} aria-hidden="true" />
@@ -399,7 +404,7 @@ export function CarteAdaptive({ n, c, back = "Retour" }: { n: LaboNews; c: Ctx; 
             </div>
           )}
 
-          {lv >= 2 && epShown.length > 0 && (
+          {lv === 2 && epShown.length > 0 && (
             <div className="lb-ac-box">
               <h4>
                 <Bookmark size={14} strokeWidth={SW} aria-hidden="true" />
