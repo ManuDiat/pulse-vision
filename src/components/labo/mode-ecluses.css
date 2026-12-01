@@ -1,0 +1,127 @@
+/* ================= Mode Écluses (V32) : tous les styles sous .lb-ec, classes préfixées lb-ec- ================= */
+.lb-ec { position: relative; height: 100%; }
+.lb-ec-viz { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(180deg, #121519, #0f1215); }
+.lb-ec-viz > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.lb-ec-can {
+  position: absolute; left: 16px; right: 424px; top: 6px; bottom: 8px;
+  display: grid; grid-template-columns: 104px 112px 22px minmax(0, 1fr) 22px minmax(0, 1fr) 22px minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr) 44px;
+}
+.lb-ec-pair { display: contents; }
+
+/* Rives : sujets suivis en haut, questions en bas */
+.lb-ec-bank, .lb-ec-qbank { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px 0 104px; overflow-x: auto; scrollbar-width: none; }
+.lb-ec-bank::-webkit-scrollbar, .lb-ec-qbank::-webkit-scrollbar { display: none; }
+.lb-ec-bank { grid-row: 1; }
+.lb-ec-qbank { grid-row: 3; }
+.lb-ec-bank .lb-cap, .lb-ec-qbank .lb-cap { flex-shrink: 0; margin-right: 4px; white-space: nowrap; }
+.lb-ec-none { font-size: 12px; color: var(--subtle); white-space: nowrap; }
+.lb-ec-pin, .lb-ec-qb { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(22, 25, 31, .85); color: var(--body); font-size: 12.5px; white-space: nowrap; cursor: pointer; transition: border-color .2s, color .2s; }
+.lb-ec-pin { border-radius: 99px; }
+.lb-ec-qb { max-width: 340px; border-radius: 8px; }
+.lb-ec-qb > span { overflow: hidden; text-overflow: ellipsis; }
+.lb-ec-qb::before { content: ""; flex-shrink: 0; width: 8px; height: 8px; transform: rotate(45deg); border: 1.5px solid var(--muted); }
+.lb-ec-qb.ch { border-color: rgba(240, 188, 112, .5); }
+.lb-ec-qb.ch::before { border-color: var(--accent); }
+.lb-ec-pin:hover, .lb-ec-qb:hover { border-color: rgba(255, 255, 255, .3); color: var(--fg); }
+.lb-ec-pin[aria-pressed="true"], .lb-ec-qb[aria-pressed="true"] { border-color: rgba(240, 188, 112, .8); color: var(--accent-fg); background: rgba(58, 42, 20, .7); }
+
+/* Lignes des thèmes (repères à gauche) */
+.lb-ec-lanes { grid-column: 1; grid-row: 2; display: grid; grid-template-rows: 44px repeat(var(--n, 6), minmax(0, 1fr)); padding-right: 8px; }
+.lb-ec-lanes > div { display: flex; align-items: center; gap: 7px; min-height: 0; font-size: 11.5px; line-height: 1.25; font-weight: 600; color: var(--muted); border-top: 1px dashed rgba(255, 255, 255, .06); }
+.lb-ec-lanes > div:first-child { border: 0; }
+.lb-ec-lanes .lb-dot { width: 7px; height: 7px; }
+
+/* Sas et bassins (l'eau est dessinée dans le canevas, derrière) */
+.lb-ec-sas { grid-column: 2; grid-row: 2; position: relative; display: flex; flex-direction: column; min-height: 0; padding: 0 8px 10px; border-radius: 16px 0 0 16px; }
+.lb-ec-sas-b { margin-top: auto; display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; line-height: 1.3; color: var(--muted); text-shadow: 0 1px 6px #0c0e12; }
+.lb-ec-sas-b b { font-family: var(--serif); font-size: 26px; line-height: 1.1; font-weight: 600; color: var(--fg); }
+.lb-ec-sas-b small { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 11px; color: var(--subtle); }
+.lb-ec-gate { grid-row: 2; min-width: 0; }
+.lb-ec-bas { grid-row: 2; position: relative; display: grid; grid-template-rows: 44px repeat(var(--n, 6), minmax(0, 1fr)); min-width: 0; min-height: 0; padding: 0 8px; }
+.lb-ec-pair:last-child .lb-ec-bas { border-radius: 0 16px 16px 0; }
+.lb-ec-bh { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 12px 4px 6px; white-space: nowrap; }
+.lb-ec-bh b { font-size: 13px; font-weight: 600; color: var(--fg); }
+.lb-ec-bh small { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--subtle); }
+.lb-ec-bh .lv { margin-left: auto; font-size: 11.5px; color: var(--muted); }
+.lb-ec-ln { display: flex; flex-direction: column; gap: 4px; min-height: 0; padding: 5px 0 4px; overflow: hidden; border-top: 1px dashed rgba(255, 255, 255, .05); }
+
+/* Bateaux : une news, un bouton */
+.lb-ec-bt {
+  --c: #8e97a8;
+  position: relative; display: block; flex-shrink: 0; width: 100%; padding: 6px 9px 6px 13px; border: 1px solid rgba(255, 255, 255, .13); border-radius: 11px;
+  background: linear-gradient(180deg, rgba(30, 36, 44, .84), rgba(20, 24, 30, .88)); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  text-align: left; color: var(--fg); cursor: pointer; box-shadow: 0 6px 16px rgba(0, 0, 0, .35);
+  animation: lb-ec-bob 5s ease-in-out infinite; transition: border-color .2s, opacity .3s;
+}
+.lb-ec-bt:nth-child(2) { animation-delay: -2.5s; }
+.lb-ec-bt:nth-child(3) { animation-delay: -1.2s; }
+.lb-ec-bt::before { content: ""; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--c); opacity: .85; }
+.lb-ec-bt:hover, .lb-ec-bt.on { border-color: rgba(255, 255, 255, .34); }
+.lb-ec-bt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lb-ec-bt .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-family: var(--serif); font-size: 12.5px; line-height: 1.26; font-weight: 600; }
+.lb-ec-bt .m { display: flex; align-items: center; gap: 4px; margin-top: 3px; min-width: 0; font-size: 10.5px; color: var(--subtle); white-space: nowrap; overflow: hidden; }
+.lb-ec-bt .m .s { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lb-ec-bt .m > span:not(.s) { flex-shrink: 0; }
+.lb-ec-bt .nwl { margin-right: 2px; }
+.lb-ec-bt.nw { border-color: rgba(240, 188, 112, .55); }
+.lb-ec-bt.nw::before { background: var(--accent); opacity: 1; }
+.lb-ec-bt.pass { border-color: rgba(240, 188, 112, .85); box-shadow: 0 6px 16px rgba(0, 0, 0, .35), 0 0 18px rgba(240, 188, 112, .25); }
+.lb-ec-bt .mo { display: block; margin-top: 3px; font-size: 10.5px; color: var(--accent-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-ec-bt.dim { opacity: .28; }
+.lb-ec-more { flex-shrink: 0; align-self: flex-start; padding: 1px 4px; border: 0; border-radius: 6px; background: none; font-size: 11px; color: var(--subtle); text-align: left; cursor: pointer; }
+.lb-ec-more:hover { color: var(--fg); background: rgba(16, 18, 22, .7); }
+.lb-ec-more:focus-visible, .lb-ec-pin:focus-visible, .lb-ec-qb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes lb-ec-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+
+/* Panneau de droite */
+.lb-ec-pn { position: absolute; right: 16px; top: 16px; bottom: 16px; z-index: 15; width: 392px; display: flex; flex-direction: column; overflow: hidden; }
+.lb-ec-pn header { padding: 16px 18px 12px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
+.lb-ec-pn h2 { display: flex; align-items: center; gap: 8px; font-family: var(--serif); font-size: 20px; font-weight: 600; color: var(--fg); }
+.lb-ec-pn h2 svg { flex-shrink: 0; color: var(--subtle); }
+.lb-ec-pn header p { margin-top: 2px; font-size: 13px; color: var(--subtle); }
+.lb-ec-pn-b { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 8px 10px 16px; scrollbar-width: thin; scrollbar-color: #343c49 transparent; }
+.lb-ec-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; margin: 4px 6px 8px; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .06); }
+.lb-ec-seg button { height: 30px; padding: 0 11px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 13px; cursor: pointer; white-space: nowrap; }
+.lb-ec-seg button[aria-pressed="true"] { background: rgba(255, 255, 255, .09); color: var(--fg); }
+.lb-ec-rules { display: flex; flex-direction: column; gap: 14px; padding: 8px 8px 16px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.lb-ec-rules label { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; color: var(--fg); }
+.lb-ec-rules label > span { display: flex; justify-content: space-between; gap: 10px; }
+.lb-ec-rules label b { font-weight: 600; color: var(--accent-fg); }
+.lb-ec-rules small { font-size: 12px; color: var(--subtle); }
+.lb-ec-rules input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+@media (max-width: 1240px) {
+  .lb-ec-can { grid-template-columns: 84px 96px 18px minmax(0, 1fr) 18px minmax(0, 1fr) 18px minmax(0, 1fr); }
+  .lb-ec-bank, .lb-ec-qbank { padding-left: 84px; }
+  .lb-ec-bh small { display: none; }
+  .lb-ec-bt .m .s, .lb-ec-bt .m .sc { display: none; }
+}
+
+/* Téléphone : sas, portes et bassins empilés, panneau dessous */
+@media (max-width: 760px) {
+  .lb-ec { height: auto; }
+  .lb-ec-viz { position: relative; inset: auto; overflow: hidden; }
+  .lb-ec-can { position: relative; inset: auto; display: flex; flex-direction: column; padding: 4px 16px 6px; }
+  .lb-ec-bank, .lb-ec-qbank { flex-shrink: 0; padding: 8px 0; margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
+  .lb-ec-lanes { display: none; }
+  .lb-ec-sas { min-height: 96px; padding: 0 12px 12px; border-radius: 16px 16px 0 0; }
+  .lb-ec-sas-b { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 4px; }
+  .lb-ec-sas-b > span { flex: 1; min-width: 0; }
+  .lb-ec-sas-b small { width: auto; }
+  .lb-ec-gate { height: 30px; }
+  .lb-ec-bas { display: flex; flex-direction: column; padding: 0 12px 10px; }
+  .lb-ec-pair:last-child .lb-ec-bas { border-radius: 0 0 16px 16px; }
+  .lb-ec-bh small { display: inline; }
+  .lb-ec-bt .m .s, .lb-ec-bt .m .sc { display: inline; }
+  .lb-ec-ln { overflow: visible; gap: 6px; padding: 8px 0; }
+  .lb-ec-ln.empty { display: none; }
+  .lb-ec-ln::before { content: attr(data-l); font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .lb-ec-bt .t { font-size: 14.5px; }
+  .lb-ec-bt .m { font-size: 11.5px; }
+  .lb-ec-bt .mo { font-size: 11.5px; }
+  .lb-ec-more { font-size: 12.5px; padding: 6px 4px; }
+  .lb-ec-pn { position: relative; inset: auto; width: auto; margin: 12px 16px 24px; overflow: visible; }
+  .lb-ec-pn-b { overflow: visible; }
+}
+.lb-ec-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.lb-ec-sas .lb-ec-bh { flex-wrap: wrap; gap: 0 8px; }
