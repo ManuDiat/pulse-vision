@@ -424,6 +424,9 @@ export function SectionBody({ c, theme, onTheme }: { c: Ctx; theme?: string | nu
               <small>Collecte chaque heure à :39, tri à :59 ; la page se met à jour seule</small>
             </span>
           </div>
+          <Link className="lb-more" href="/statut">
+            État de la collecte et du tri sur la page Statut
+          </Link>
           <Link className="lb-more" href="/reglages">
             Sources, thèmes et sujets dans les Réglages du site
           </Link>

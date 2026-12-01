@@ -3,7 +3,7 @@ import "./labo.css";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ChevronDown, Compass, FlaskConical, LayoutDashboard, List, MessageCircleQuestion, Pin, SlidersHorizontal, Undo2 } from "lucide-react";
+import { Activity, Archive, ChevronDown, Compass, FlaskConical, LayoutDashboard, List, MessageCircleQuestion, Pin, SlidersHorizontal, Undo2 } from "lucide-react";
 import type { LaboData } from "@/lib/labo";
 import { DEFAULT_MODE, MODES, SECTIONS, isModeKey, type ModeKey, type SectionKey } from "./modes";
 import { Reader, SW, byNews, hm, type Ctx } from "./parts";
@@ -187,6 +187,10 @@ export function LaboApp({ data, initialMode, initialSection }: { data: LaboData;
               </div>
             )}
           </div>
+          <Link href="/statut" className="lb-btn ghost" title="État de la collecte et du tri">
+            <Activity size={16} strokeWidth={SW} aria-hidden="true" />
+            <span className="lb-hide-s">Statut</span>
+          </Link>
           <Link href="/accueil" className="lb-btn ghost" title="Revenir au site actuel">
             <Undo2 size={16} strokeWidth={SW} aria-hidden="true" />
             <span className="lb-hide-s">Site actuel</span>
