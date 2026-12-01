@@ -1,9 +1,10 @@
 name: Collecte des news
 
 on:
-  # Depuis le 2026-12-01, la collecte est lancée par ce planning (minute 39 UTC), et non plus par une
-  # tâche Claude qui démarrait une session chaque heure (consommation de l'abonnement d'Emmanuel).
+  # Depuis le 2026-12-01, chaque passage relance le suivant à la minute 39 (job « suivante » en bas), sans tâche
+  # Claude (qui consommait l'abonnement d'Emmanuel). Le pilote de la notation relance la chaîne si elle s'est arrêtée.
   workflow_dispatch: {}    # lancement manuel possible depuis l'onglet Actions
+  # Planning GitHub gardé au cas où il se mettrait à fonctionner (il ne s'est jamais déclenché sur ce dépôt).
   # Le job « garde » arrête un lancement planifié quand un lancement manuel a démarré il y a moins de 40 min.
   schedule:
     - cron: '39 * * * *'
@@ -154,3 +155,34 @@ jobs:
           EMBED_CACHE: /home/runner/.cache/pulse-embed
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+  # Relance (2026-12-01) : le planning GitHub (schedule) ne se déclenche jamais sur ce dépôt. Chaque passage
+  # programme donc le suivant : ce job attend la prochaine minute 39, puis relance ce workflow (le jeton GitHub a le
+  # droit de lancer un workflow_dispatch). Gratuit (dépôt public) et sans session Claude. Si un passage plus récent
+  # existe déjà (lancement à la main, secours), c'est lui qui porte la chaîne : on ne relance pas, pour ne pas la doubler.
+  suivante:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          now=$(date -u +%s)
+          target=$(date -u -d "$(date -u +%Y-%m-%dT%H):39:00Z" +%s)
+          # Au moins 10 minutes d'écart, sinon le créneau de l'heure suivante
+          while [ "$target" -lt $((now + 600)) ]; do target=$((target + 3600)); done
+          echo "Prochain passage à $(date -u -d @$target +%H:%M) UTC, attente de $(( (target - now) / 60 )) min."
+          sleep $((target - now))
+          created=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at)
+          newer=$(gh api "repos/$REPO/actions/workflows/collect.yml/runs?per_page=10" \
+            --jq "[.workflow_runs[] | select(.id != $RUN_ID) | select(.created_at > \"$created\")] | length" || echo 0)
+          if [ "${newer:-0}" -gt 0 ]; then
+            echo "Un passage plus récent existe déjà : il porte la chaîne, pas de relance."
+            exit 0
+          fi
+          gh api -X POST "repos/$REPO/actions/workflows/collect.yml/dispatches" -f ref=main
+          echo "Passage suivant lancé."
