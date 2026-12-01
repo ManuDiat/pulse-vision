@@ -21,10 +21,29 @@ const rpcCached = unstable_cache(
   { revalidate: SHORT_CACHE_SECONDS, tags: ["memoire-courte"] },
 );
 
-/** Appel d'une fonction de la base, gardé 2 minutes (même nom et mêmes paramètres = même résultat) */
-export async function cachedRpc<T>(name: string, args: Record<string, unknown> = {}): Promise<{ data: T | null; error: { message: string } | null }> {
+/**
+ * Calculs très lents (signaux précoces, ≈ 2 s) qui ne bougent qu'avec la collecte : gardés 10 minutes.
+ * Passé ce délai, la valeur gardée est servie tout de suite et recalculée en arrière-plan.
+ */
+export const LONG_CACHE_SECONDS = 600;
+const rpcCachedLong = unstable_cache(
+  async (name: string, args: Record<string, unknown>) => {
+    const { data, error } = await db().rpc(name, args);
+    if (error) throw new Error(error.message);
+    return (data ?? null) as unknown;
+  },
+  ["rpc-long-v1"],
+  { revalidate: LONG_CACHE_SECONDS, tags: ["memoire-courte"] },
+);
+
+/** Appel d'une fonction de la base, gardé 2 minutes (ou 10 avec long) ; même nom et mêmes paramètres = même résultat */
+export async function cachedRpc<T>(
+  name: string,
+  args: Record<string, unknown> = {},
+  opts: { long?: boolean } = {},
+): Promise<{ data: T | null; error: { message: string } | null }> {
   try {
-    return { data: (await rpcCached(name, args)) as T, error: null };
+    return { data: (await (opts.long ? rpcCachedLong : rpcCached)(name, args)) as T, error: null };
   } catch (e) {
     return { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
   }
