@@ -65,30 +65,6 @@ type Props = {
   onClose?: () => void;
 };
 
-/* ---------- Cran retenu par news, sur l'appareil ---------- */
-const LV_KEY = "pv_cran";
-const LV_MAX = 600;
-function storedLv(id: number): Lv | null {
-  try {
-    const v = (JSON.parse(localStorage.getItem(LV_KEY) ?? "{}") as Record<string, number>)[id];
-    return v === 1 || v === 2 || v === 3 ? v : null;
-  } catch {
-    return null;
-  }
-}
-function storeLv(id: number, lv: Lv) {
-  try {
-    const m = JSON.parse(localStorage.getItem(LV_KEY) ?? "{}") as Record<string, number>;
-    m[id] = lv;
-    const keys = Object.keys(m);
-    // Clés numériques rangées par id croissant : les plus anciennes news sortent d'abord
-    for (const k of keys.slice(0, Math.max(0, keys.length - LV_MAX))) delete m[k];
-    localStorage.setItem(LV_KEY, JSON.stringify(m));
-  } catch {
-    /* stockage indisponible : le cran ne dure que le temps de la page */
-  }
-}
-
 /** Une carte ouverte au cran Contexte ou Lecture compte comme lue (choix d'Emmanuel le 1/12) après ce délai */
 const READ_AFTER_MS = 3000;
 
@@ -131,21 +107,12 @@ export function CarteSite(props: Props) {
   // Lecture : la version longue, à défaut l'article lisible ici
   const canLecture = Boolean(longText) || canRead;
   const inPanel = Boolean(props.onClose);
-  // Chaque cran a son propre contenu (demande d'Emmanuel le 1/12) : on part du Résumé, sauf cran retenu sur l'appareil ;
-  // ouverte par-dessus, la carte part toujours du Résumé
-  const [lv, setLvState] = useState<Lv>(1);
-  useEffect(() => {
-    const s = storedLv(id);
-    // La carte ouverte par-dessus démarre toujours au Résumé (demande d'Emmanuel)
-    if (s && !inPanel) setLvState(s === 3 && !canLecture ? 2 : s);
-  }, [id, canLecture, inPanel]);
+  // Chaque cran a son propre contenu (demande d'Emmanuel le 1/12). Toute carte part du Résumé, partout et à chaque
+  // affichage : plus de cran retenu par news (décision d'Emmanuel le 1/12)
+  const [lv, setLv] = useState<Lv>(1);
   // Ouverture par-dessus (demande d'Emmanuel le 1/12) : un clic sur le titre
   const [open, setOpen] = useState(false);
   const closePanel = useCallback(() => setOpen(false), []);
-  const setLv = (v: Lv) => {
-    setLvState(v);
-    storeLv(id, v);
-  };
 
   // Mémoire figée à l'affichage : la lecture enregistrée pendant qu'on lit ne doit pas effacer l'encart
   const [mem] = useState(memory);
@@ -448,28 +415,8 @@ export function CarteSite(props: Props) {
 }
 
 /** Fenêtre par-dessus la page : panneau à droite sur ordinateur, plein écran sur téléphone ; Échap ou le fond la ferment */
-/** Place de la carte ouverte, à l'essai (Emmanuel hésite, 1/12) : au centre ou à droite, retenue sur l'appareil */
-type Place = "centre" | "droite";
-const PLACE_KEY = "pv_panneau";
-
 function CartePanel({ id, onClose, children }: { id: number; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
-  const [place, setPlaceState] = useState<Place>("droite");
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(PLACE_KEY) === "centre") setPlaceState("centre");
-    } catch {
-      /* stockage indisponible : à droite */
-    }
-  }, []);
-  const setPlace = (p: Place) => {
-    setPlaceState(p);
-    try {
-      localStorage.setItem(PLACE_KEY, p);
-    } catch {
-      /* choix non retenu */
-    }
-  };
   useEffect(() => {
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -498,26 +445,10 @@ function CartePanel({ id, onClose, children }: { id: number; onClose: () => void
         aria-label="Carte de la news"
         // data-cid : les crans et avis du panneau comptent pour le suivi des goûts comme sur la carte
         data-cid={id}
-        className={`absolute inset-0 w-full overflow-y-auto bg-card px-5 py-4 shadow-2xl sm:px-7 ${
-          place === "centre"
-            ? "sm:inset-auto sm:left-1/2 sm:top-[4vh] sm:max-h-[92vh] sm:w-[min(760px,92vw)] sm:-translate-x-1/2 sm:rounded-2xl sm:border sm:border-line-strong"
-            : "sm:left-auto sm:w-[min(720px,92vw)] sm:border-l sm:border-line-strong"
-        }`}
+        // Au centre sur ordinateur (choix d'Emmanuel le 1/12), plein écran sur téléphone
+        className="absolute inset-0 w-full overflow-y-auto bg-card px-5 py-4 shadow-2xl sm:inset-auto sm:left-1/2 sm:top-[4vh] sm:max-h-[92vh] sm:w-[min(760px,92vw)] sm:-translate-x-1/2 sm:rounded-2xl sm:border sm:border-line-strong sm:px-7"
       >
         <div className="mb-3 flex items-center justify-end gap-3">
-          <div role="group" aria-label="Place de la carte (à l'essai)" className="hidden items-center rounded-lg border border-line p-0.5 text-xs sm:inline-flex">
-            {(["centre", "droite"] as const).map((p) => (
-              <button
-                key={p}
-                type="button"
-                aria-pressed={place === p}
-                onClick={() => setPlace(p)}
-                className={`rounded-md px-2 py-1 ${place === p ? "bg-raised text-fg" : "text-muted hover:text-fg"}`}
-              >
-                {p === "centre" ? "Centre" : "Droite"}
-              </button>
-            ))}
-          </div>
           <button type="button" onClick={onClose} className={`${ICON_BTN} px-2 text-muted hover:bg-raised hover:text-fg`} data-autofocus>
             <IconClose size={18} />
             Fermer
