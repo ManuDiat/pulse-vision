@@ -1,5 +1,9 @@
 // Rapprochement des posts X seuls et des news par les mots de leurs titres (fonction pure, sans base).
-import { normalizeTitle, titleTokens } from "../lib/text";
+// Vague 2 (mesures du 01/12 sur 7 jours, 64 passages) : les titres français écrits par l'IA sont aussi comparés
+// lettre à lettre (trigrammes, comme pg_trgm). Cela retire les candidates sans rapport (−13 % de posts envoyés
+// à l'IA) et ajoute la news la plus proche quand elle est nettement proche, même si la règle de mots l'avait ratée.
+// Les empreintes de sens des posts X (texte brut du post) ont été essayées : trop bruitées, pas retenues.
+import { normalizeTitle, titleTokens, trigrams } from "../lib/text";
 
 /** Au plus 5 news proposées par post */
 const MAX_CANDIDATES = 5;
@@ -8,6 +12,16 @@ const BEFORE_MS = 72 * 3600_000;
 const AFTER_MS = 48 * 3600_000;
 /** Part (pondérée) des mots rares du titre le plus court retrouvée dans l'autre */
 const MIN_SCORE = 0.3;
+/**
+ * Titres français trop différents (similarité de trigrammes sous ce seuil) : la candidate des mots est retirée.
+ * Sur 7 jours, 49 candidates sous 0,10, toutes fausses à la relecture.
+ */
+export const MIN_TITLE_SIM = 0.1;
+/**
+ * La news dont le titre français est le plus proche de celui du post est proposée en plus si la similarité atteint
+ * ce seuil. Sur 7 jours : 23 posts de plus à 0,35 (environ 1 sur 3 juste) ; à 0,30, 51 de plus pour 1 sur 10.
+ */
+export const TITLE_SIM = 0.35;
 
 export type XRow = [id: number, title: string, titleFr: string, firstAt: string, checkedAt: string | null];
 export type NewsRow = [id: number, title: string, titleFr: string, firstAt: string, sourceCount: number, scoredAt: string];
@@ -27,24 +41,57 @@ export function matchPosts(xs: XRow[], newsRows: NewsRow[]) {
   const N = news.length + 1;
   const idf = (w: string) => Math.log(N / (1 + (df.get(w) ?? 0)));
   const weight = (s: Set<string>) => [...s].reduce((t, w) => t + idf(w), 0);
-  const weighted = news.map((n) => ({ ...n, weight: weight(n.w) }));
+  const weighted = news.map((n, i) => ({ ...n, i, weight: weight(n.w) }));
 
   const items: { id: number; post: string; title_fr: string; candidates: { id: number; title: string; title_fr: string; source_count: number }[] }[] = [];
+  // Trigrammes des titres français : index trigramme → news, pour ne compter que les trigrammes communs
+  const gramSize = new Int32Array(weighted.length);
+  const postings = new Map<string, number[]>();
+  weighted.forEach((n, i) => {
+    const g = trigrams(n.n[2] ?? "");
+    gramSize[i] = g.size;
+    for (const t of g) {
+      const list = postings.get(t);
+      if (list) list.push(i);
+      else postings.set(t, [i]);
+    }
+  });
+  const common = new Int32Array(weighted.length);
   for (const x of xs) {
     const mine = new Set([...words(x[1]), ...words(x[2])]);
     const myWeight = weight(mine);
+    const myGrams = trigrams(x[2] ?? "");
     const at = Date.parse(x[3]);
     const checked = x[4] ? Date.parse(x[4]) : -Infinity;
-    const found = weighted
-      .filter((n) => n.scored > checked && n.at >= at - BEFORE_MS && n.at <= at + AFTER_MS)
+    const inWindow = weighted.filter((n) => n.at >= at - BEFORE_MS && n.at <= at + AFTER_MS);
+    // Similarité des titres français (même calcul que trigramSimilarity, via l'index)
+    common.fill(0);
+    for (const t of myGrams) for (const i of postings.get(t) ?? []) common[i]++;
+    const sim = (n: (typeof weighted)[number]) => {
+      const c = common[n.i];
+      return c === 0 ? 0 : c / (myGrams.size + gramSize[n.i] - c);
+    };
+    const found = inWindow
+      .filter((n) => n.scored > checked)
       .map((n) => {
         const shared = [...mine].filter((w) => n.w.has(w));
         const score = shared.length < 2 ? 0 : weight(new Set(shared)) / Math.min(myWeight, n.weight);
         return { n, score };
       })
-      .filter((c) => c.score >= MIN_SCORE)
+      .filter((c) => c.score >= MIN_SCORE && sim(c.n) >= MIN_TITLE_SIM)
       .sort((a, b) => b.score - a.score)
       .slice(0, MAX_CANDIDATES);
+    // La news au titre le plus proche, parmi toutes celles de la fenêtre : proposée si elle est nouvelle pour ce post
+    let best: { n: (typeof weighted)[number]; s: number } | null = null;
+    for (const n of inWindow) {
+      const s = sim(n);
+      if (s >= TITLE_SIM && (!best || s > best.s)) best = { n, s };
+    }
+    const top = best?.n;
+    if (top && top.scored > checked && !found.some((c) => c.n === top)) {
+      if (found.length >= MAX_CANDIDATES) found.pop();
+      found.push({ n: top, score: 0 });
+    }
     if (found.length)
       items.push({
         id: x[0],
