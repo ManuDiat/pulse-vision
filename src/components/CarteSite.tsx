@@ -1,8 +1,9 @@
 "use client";
 /**
  * Carte adaptative, sur tout le site (choix d'Emmanuel le 1/12/2026, après le labo) : une seule carte à trois crans.
- * Résumé : titre, infos, résumé, confiance, durée de vie et scores. Contexte : « Pourquoi ça compte », ce qui a changé
- * depuis ta lecture, l'article lisible ici, la chronologie des sources. Lecture : la version longue et son sommaire.
+ * Chaque cran a son propre contenu (demande d'Emmanuel le 1/12) : Résumé = le résumé ; Contexte = tout le reste (Pourquoi
+ * ça compte, ce qui a changé depuis ta lecture, scores, sources) ; Lecture = le texte (version longue et sommaire, sinon
+ * l'article lisible ici). Titre, infos, confiance et durée de vie restent visibles à tous les crans.
  * Le cran choisi est retenu par news sur l'appareil. Rien n'est généré ici : aucune IA.
  * Le suivi des goûts lit les crans comme l'ancienne carte : Contexte = « expand », Lecture = « open_long_fr ».
  */
@@ -150,12 +151,16 @@ export function CarteSite(props: Props) {
   const switcher = canSwitch ? <LangSwitch fr={fr} onChange={setFr} label={title} english={Boolean(translatedFrom)} /> : null;
 
   const longText = longFr?.trim() || null;
-  // Cran de départ : la n°1 d'« À la une » et une news qui a changé depuis ta lecture s'ouvrent au Contexte
-  const [lv, setLvState] = useState<Lv>(size === "lg" || memory ? 2 : 1);
+  // Article déjà lu par la collecte, lisible ici (jamais pour une langue étrangère)
+  const canRead = Boolean(readId) && !translatedFrom;
+  // Lecture : la version longue, à défaut l'article lisible ici
+  const canLecture = Boolean(longText) || canRead;
+  // Chaque cran a son propre contenu (demande d'Emmanuel le 1/12) : on part du Résumé, sauf cran retenu sur l'appareil
+  const [lv, setLvState] = useState<Lv>(1);
   useEffect(() => {
     const s = storedLv(id);
-    if (s) setLvState(s === 3 && !longText ? 2 : s);
-  }, [id, longText]);
+    if (s) setLvState(s === 3 && !canLecture ? 2 : s);
+  }, [id, canLecture]);
   const setLv = (v: Lv) => {
     setLvState(v);
     storeLv(id, v);
@@ -173,17 +178,26 @@ export function CarteSite(props: Props) {
     return () => clearTimeout(tm);
   }, [lv, id]);
 
-  // Article déjà lu par la collecte, lisible ici (jamais pour une langue étrangère), chargé à la demande
-  const canRead = Boolean(readId) && !translatedFrom;
+  // Texte de l'article, chargé à la demande ; au cran Lecture sans version longue, il s'ouvre tout seul
   const [article, setArticle] = useState<ArticleText | null>(null);
   const [showArticle, setShowArticle] = useState(false);
   const [loading, startLoading] = useTransition();
   const articleId = useId();
+  const load = () => {
+    if (!article || article.status === "error") startLoading(async () => setArticle(await articleText(readId!).catch(() => ({ status: "error" }) as const)));
+  };
   const toggleArticle = () => {
     const next = !showArticle;
     setShowArticle(next);
-    if (next && (!article || article.status === "error")) startLoading(async () => setArticle(await articleText(readId!).catch(() => ({ status: "error" }) as const)));
+    if (next) load();
   };
+  useEffect(() => {
+    if (lv === 3 && !longText && canRead && !showArticle) {
+      setShowArticle(true);
+      load();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lv, longText, canRead]);
   const sourceUrl = (article?.status === "ok" && article.url) || href;
 
   const long = paras(longText);
@@ -193,7 +207,7 @@ export function CarteSite(props: Props) {
   const spTotal = sp.o + sp.p + sp.a + sp.x;
 
   const cran = (v: Lv, label: string, extra?: ReactNode) => {
-    const off = v === 3 && !longText;
+    const off = v === 3 && !canLecture;
     const active = lv === v;
     return (
       <button
@@ -201,10 +215,10 @@ export function CarteSite(props: Props) {
         disabled={off}
         onClick={() => setLv(v)}
         // Le suivi des goûts compte l'ouverture du Contexte et de la Lecture (un bouton déjà ouvert ne compte pas)
-        data-ev={v === 2 ? "expand" : v === 3 ? "open_long_fr" : undefined}
-        aria-expanded={v === 1 ? undefined : v === 2 ? lv >= 2 : lv === 3}
+        data-ev={v === 2 ? "expand" : v === 3 ? (longText ? "open_long_fr" : "open_article_text") : undefined}
+        aria-expanded={v === 1 ? undefined : lv === v}
         aria-pressed={active}
-        title={off ? "Pas de version longue pour cette news" : undefined}
+        title={off ? "Ni version longue ni article lisible ici pour cette news" : undefined}
         className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors motion-reduce:transition-none ${
           active ? "bg-accent font-semibold text-bg" : off ? "cursor-not-allowed text-subtle/60" : "text-muted hover:text-fg"
         }`}
@@ -215,13 +229,38 @@ export function CarteSite(props: Props) {
     );
   };
 
+  // Source et archive : aux crans Contexte et Lecture
+  const links = sourceUrl ? (
+    <div className="-ml-2 flex flex-wrap items-center gap-1">
+      <a href={sourceUrl} target="_blank" rel="noreferrer noopener" className={`${ICON_BTN} px-2 text-muted hover:bg-raised hover:text-fg`} title="Lire sur le site de la source">
+        <IconExternal size={16} className="shrink-0" />
+        Source
+      </a>
+      <a
+        href={`https://archive.ph/newest/${sourceUrl}`}
+        target="_blank"
+        rel="noreferrer noopener"
+        className={`${ICON_BTN} px-2 text-muted hover:bg-raised hover:text-fg`}
+        title="Ouvrir dans une archive (utile pour un article payant)"
+      >
+        <IconArchive size={16} className="shrink-0" />
+        Archive
+      </a>
+    </div>
+  ) : null;
+
   return (
     <div className="flex flex-col">
       {mem && signals.readWhen && (
-        <p className="m-0 mb-1.5 inline-flex items-center gap-1.5 text-sm font-semibold text-fresh">
+        <button
+          type="button"
+          onClick={() => setLv(2)}
+          title="Voir ce qui a changé (cran Contexte)"
+          className="mb-1.5 inline-flex items-center gap-1.5 self-start text-left text-sm font-semibold text-fresh underline-offset-4 hover:underline"
+        >
           <IconTimeline size={14} />
-          Depuis ta lecture · {signals.readWhen}
-        </p>
+          Depuis ta lecture · {signals.readWhen} · voir ce qui a changé
+        </button>
       )}
       <div className="flex items-start justify-between gap-6">
         <H className={`m-0 min-w-0 font-serif text-pretty ${TITLE[size]}`} lang={showsFrTitle || originalIsFrench ? "fr" : translatedFrom ? "en" : undefined}>
@@ -243,14 +282,7 @@ export function CarteSite(props: Props) {
         {switcher && <div className="order-first sm:hidden">{switcher}</div>}
       </div>
 
-      {shownText && !(showArticle && article?.status === "ok" && !isAiText) && (
-        <p className="m-0 mt-3 max-w-prose text-base/7 text-body" lang={textLang}>
-          {isAiText && <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-subtle">Résumé IA</span>}
-          {shownText}
-        </p>
-      )}
-
-      {/* Crans, confiance, durée de vie et scores : une rangée qui passe à la ligne sur téléphone */}
+      {/* Crans, puis en un coup d'œil la confiance et la durée de vie ; le contenu du cran choisi vient dessous */}
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3">
         <div role="group" aria-label="Niveau de lecture" className="inline-flex items-center rounded-lg border border-control/60 bg-bg p-0.5">
           {cran(1, "Résumé")}
@@ -278,13 +310,21 @@ export function CarteSite(props: Props) {
             <span className="block h-full rounded-full bg-muted" style={{ width: `${Math.round(signals.lifeRatio * 100)}%` }} />
           </span>
         </span>
-        <span className="inline-flex items-center gap-4">
-          <Ring v={props.relevance} label="Pour toi" />
-          <Ring v={props.popularity > 0 ? props.popularity : null} label={props.popularity > 0 ? "Popularité" : "pas encore reprise"} dim />
-        </span>
       </div>
 
-      {lv >= 2 && (
+      {/* Résumé : le résumé seul */}
+      {lv === 1 &&
+        (shownText ? (
+          <p className="m-0 mt-3 max-w-prose text-base/7 text-body" lang={textLang}>
+            {isAiText && <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-subtle">Résumé IA</span>}
+            {shownText}
+          </p>
+        ) : (
+          <p className="m-0 mt-3 text-sm text-subtle">Résumé en préparation au prochain tri.</p>
+        ))}
+
+      {/* Contexte : tout ce qui entoure la news, sans le résumé ni le texte */}
+      {lv === 2 && (
         <div className="mt-4 flex max-w-prose flex-col gap-3">
           {why && (
             <div className="rounded-xl border border-line-strong bg-raised/50 px-4 py-3" lang="fr">
@@ -299,7 +339,7 @@ export function CarteSite(props: Props) {
             <div className="rounded-xl border border-fresh/40 bg-fresh-soft/40 px-4 py-3">
               <h4 className="m-0 mb-1 inline-flex items-center gap-1.5 text-sm font-semibold text-fresh">
                 <IconTimeline size={14} />
-                Ce qui a changé
+                Ce qui a changé depuis ta lecture
               </h4>
               {mem.added.length > 0 && (
                 <p className="m-0 text-base/7 text-body">
@@ -322,9 +362,60 @@ export function CarteSite(props: Props) {
               </p>
             </div>
           )}
-          <p className="m-0 text-sm text-subtle">{signals.trustLine}</p>
-          <div className="-ml-2 flex flex-wrap items-center gap-1">
-            {canRead && (
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <span className="inline-flex items-center gap-4">
+              <Ring v={props.relevance} label="Pour toi" />
+              <Ring v={props.popularity > 0 ? props.popularity : null} label={props.popularity > 0 ? "Popularité" : "pas encore reprise"} dim />
+            </span>
+            <span className="text-sm text-subtle">{signals.trustLine}</span>
+          </div>
+          {links}
+          {props.sources}
+        </div>
+      )}
+
+      {/* Lecture : le texte seul (version longue et son sommaire, sinon l'article lisible ici) */}
+      {lv === 3 && (
+        <div className="mt-4 flex max-w-prose flex-col gap-3">
+          {long.length > 0 && (
+            <section lang="fr" aria-label="Version longue" className="flex flex-col gap-3 border-l-2 border-accent/40 pl-4 text-base/7 text-body">
+              <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                Version longue rédigée par l&apos;IA d&apos;après l&apos;article · {minutes(longText!)} min
+              </span>
+              {heads.length > 1 && (
+                <nav aria-label="Sommaire" className="rounded-xl border border-line px-4 py-2.5">
+                  <ol className="m-0 grid list-decimal gap-1 pl-5 text-sm text-subtle">
+                    {heads.map((h) => (
+                      <li key={h.at}>
+                        <button
+                          type="button"
+                          className="text-left text-body underline-offset-4 hover:text-fg hover:underline"
+                          onClick={() => document.getElementById(`${uid}-h${h.at}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                        >
+                          {h.t}
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </nav>
+              )}
+              {long.map((p, i) => {
+                const h = headAt.get(i);
+                return (
+                  <Fragment key={i}>
+                    {h && (
+                      <h5 id={`${uid}-h${i}`} className="m-0 mt-2 scroll-mt-20 text-base font-semibold text-fg">
+                        {h}
+                      </h5>
+                    )}
+                    <p className="m-0">{p}</p>
+                  </Fragment>
+                );
+              })}
+            </section>
+          )}
+          {canRead && longText && (
+            <div className="-ml-2">
               <button
                 type="button"
                 onClick={toggleArticle}
@@ -334,75 +425,13 @@ export function CarteSite(props: Props) {
                 className={`${ICON_BTN} px-2 font-medium ${showArticle ? "bg-raised text-fg" : "text-accent hover:bg-accent/10"}`}
               >
                 <IconLongRead size={16} className="shrink-0" />
-                {showArticle ? "Fermer l'article" : "Lire l'article ici"}
+                {showArticle ? "Fermer l'article d'origine" : "Lire aussi l'article d'origine ici"}
               </button>
-            )}
-            {sourceUrl && (
-              <>
-                <a
-                  href={sourceUrl}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className={`${ICON_BTN} px-2 text-muted hover:bg-raised hover:text-fg`}
-                  title="Lire sur le site de la source"
-                >
-                  <IconExternal size={16} className="shrink-0" />
-                  Source
-                </a>
-                <a
-                  href={`https://archive.ph/newest/${sourceUrl}`}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className={`${ICON_BTN} px-2 text-muted hover:bg-raised hover:text-fg`}
-                  title="Ouvrir dans une archive (utile pour un article payant)"
-                >
-                  <IconArchive size={16} className="shrink-0" />
-                  Archive
-                </a>
-              </>
-            )}
-          </div>
-          {showArticle && canRead && <ArticlePanel id={articleId} res={article} pending={loading} />}
-          {props.sources}
-        </div>
-      )}
-
-      {lv === 3 && long.length > 0 && (
-        <section lang="fr" aria-label="Version longue" className="mt-4 flex max-w-prose flex-col gap-3 border-l-2 border-accent/40 pl-4 text-base/7 text-body">
-          <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
-            Version longue rédigée par l&apos;IA d&apos;après l&apos;article · {minutes(longText!)} min
-          </span>
-          {heads.length > 1 && (
-            <nav aria-label="Sommaire" className="rounded-xl border border-line px-4 py-2.5">
-              <ol className="m-0 grid list-decimal gap-1 pl-5 text-sm text-subtle">
-                {heads.map((h) => (
-                  <li key={h.at}>
-                    <button
-                      type="button"
-                      className="text-left text-body underline-offset-4 hover:text-fg hover:underline"
-                      onClick={() => document.getElementById(`${uid}-h${h.at}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
-                    >
-                      {h.t}
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </nav>
+            </div>
           )}
-          {long.map((p, i) => {
-            const h = headAt.get(i);
-            return (
-              <Fragment key={i}>
-                {h && (
-                  <h5 id={`${uid}-h${i}`} className="m-0 mt-2 scroll-mt-20 text-base font-semibold text-fg">
-                    {h}
-                  </h5>
-                )}
-                <p className="m-0">{p}</p>
-              </Fragment>
-            );
-          })}
-        </section>
+          {showArticle && canRead && <ArticlePanel id={articleId} res={article} pending={loading} />}
+          {links}
+        </div>
       )}
 
       <div className="mt-4 flex flex-col gap-2">

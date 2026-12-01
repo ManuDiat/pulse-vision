@@ -610,3 +610,15 @@
   outline-offset: 2px;
   border-radius: 3px;
 }
+button.lb-ac-tag {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.lb-ac-tag:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
