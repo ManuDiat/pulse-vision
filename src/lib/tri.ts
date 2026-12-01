@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/supabase";
 import { requireAuth } from "@/lib/session";
 import { describe } from "@/components/NewsCard";
-import { LIGHT_SELECT, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
+import { LIGHT_SELECT, fetchPaged, foldDossiers, loadFull, rankRows, byPriority, type LightRow, type Ranked } from "@/lib/tiers";
 import { getCategories } from "@/lib/shared-reads";
 import { getReadLang } from "@/lib/readlang-server";
 import { colorOf } from "@/components/BubbleMap";
@@ -49,7 +49,7 @@ async function fullNews(supabase: ReturnType<typeof db>, chosen: Ranked[], theme
 
 /**
  * News proposées par la page Tri : visibles, notées, de la période choisie, sans avis déjà donné, une par dossier,
- * les plus récentes d'abord. Les TRI_FIRST premières sont chargées en entier, les autres à la demande pendant le tri.
+ * les plus importantes d'abord. Les TRI_FIRST premières sont chargées en entier, les autres à la demande pendant le tri.
  * Le tri lui-même retire celles déjà triées sur l'appareil et celles dont la durée de vie est écoulée.
  */
 export async function loadTri(hours: number = TRI_HOURS): Promise<TriData> {
@@ -77,7 +77,8 @@ export async function loadTri(hours: number = TRI_HOURS): Promise<TriData> {
   const usable = rowsRes.data.filter((r) => r.kind !== "depot");
   const ranked = await rankRows(supabase, usable, hours);
   const { heads } = foldDossiers(ranked.rows);
-  const all = heads.sort((a, b) => Date.parse(b.first_at) - Date.parse(a.first_at) || b.id - a.id);
+  // Les plus importantes pour toi d'abord (choix d'Emmanuel le 1/12) : même priorité que le Fil et le Briefing
+  const all = heads.sort(byPriority);
   const kindOf = new Map(usable.map((r) => [r.id, r.kind]));
   const rest: TriLight[] = all
     .slice(TRI_FIRST)
