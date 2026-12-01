@@ -164,7 +164,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
       {label} {n != null && <span className="text-subtle">{n}</span>}
     </a>
   ));
-  const anyNews = !!tiers && (tiers.une.length || tiers.pourToi.length || tiers.notables.length || tiers.brief.length);
+  const anyNews = !!tiers && tiers.une.length + tiers.pourToi.length + tiers.notables.length + tiers.brief.length > 0;
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-10 lg:flex-row lg:gap-14">
