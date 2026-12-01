@@ -23,6 +23,12 @@ export type StatutRun = {
   failedCount?: number;
   /** Collecte X : comptes reportés faute de temps */
   deferred?: number;
+  /** Collecte X : comptes non lus parce que le compte de lecture est en pause (refus ou verrouillage de X) */
+  paused?: number;
+  /** Collecte X : raison de la pause du compte de lecture (ex. « Compte X verrouillé par X ») */
+  xPause?: string;
+  /** Collecte X : comptes suivis par le compte de lecture (fil Abonnements) */
+  followed?: number;
   /** Étapes de fin en échec (nettoyage, tendances…) */
   stepErrors?: { step: string; message: string }[];
   error?: string;
