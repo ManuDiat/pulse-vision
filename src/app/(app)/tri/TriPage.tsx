@@ -99,7 +99,7 @@ export function TriPage({ data, hours, autoStart }: { data: TriData; hours: numb
       <header className="flex flex-col gap-3">
         <h1 className="m-0 font-serif text-4xl font-bold">Tri rapide</h1>
         <p className="m-0 max-w-prose text-muted">
-          Les news {hours === 168 ? "des 7 derniers jours" : `des dernières ${hours} h`} encore en vie, une à une, les plus récentes d&apos;abord. Glisse la carte ou utilise les
+          Les news {hours === 168 ? "des 7 derniers jours" : `des dernières ${hours} h`} encore en vie, une à une, les plus importantes pour toi d&apos;abord. Glisse la carte ou utilise les
           flèches : à droite pour la mettre dans « À lire », à gauche pour passer, en haut pour la revoir au prochain tri, en bas pour « Moins comme ça ». Chaque geste apprend tes
           goûts.
         </p>
@@ -142,7 +142,7 @@ export function TriPage({ data, hours, autoStart }: { data: TriData; hours: numb
       </section>
 
       {/* Le tri du labo garde ses propres styles (classes lb-*, sous .labo) */}
-      <div className="labo lb-embed">{open && <Quadrant c={ctx} onClose={() => setOpen(false)} remaining={left} />}</div>
+      <div className="labo lb-embed">{open && <Quadrant c={ctx} onClose={() => setOpen(false)} remaining={left} keepOrder />}</div>
       <CardPeek />
     </div>
   );

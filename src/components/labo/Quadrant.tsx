@@ -108,7 +108,7 @@ function VoteKeeper({ n }: { n: LaboNews }) {
 }
 
 /** remaining : total à trier quand toutes les news ne sont pas encore chargées (page Tri du site) */
-export function Quadrant({ c, onClose, remaining }: { c: Ctx; onClose: () => void; remaining?: number }) {
+export function Quadrant({ c, onClose, remaining, keepOrder = false }: { c: Ctx; onClose: () => void; remaining?: number; keepOrder?: boolean }) {
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [ready, setReady] = useState(false);
   const [history, setHistory] = useState<{ id: number; prev: Choice | undefined; verdict: number | null }[]>([]);
@@ -125,11 +125,13 @@ export function Quadrant({ c, onClose, remaining }: { c: Ctx; onClose: () => voi
 
   // File : news encore en vie, pas encore triées (« Plus tard » revient en fin de file), la plus récente d'abord
   const queue = useMemo(() => {
-    const live = c.d.news.filter((n) => !lifeOf(n, c.d.now).expired).sort((a, b) => b.firstAt - a.firstAt);
+    // keepOrder : l'ordre donné (page Tri du site : par importance), sinon la plus récente d'abord
+    const live = c.d.news.filter((n) => !lifeOf(n, c.d.now).expired);
+    if (!keepOrder) live.sort((a, b) => b.firstAt - a.firstAt);
     const fresh = live.filter((n) => !choices[n.id]);
     const later = live.filter((n) => choices[n.id]?.d === "tard" && !history.some((h) => h.id === n.id));
     return [...fresh, ...later];
-  }, [c.d.news, c.d.now, choices, history]);
+  }, [c.d.news, c.d.now, choices, history, keepOrder]);
   const byId = useMemo(() => new Map(c.d.news.map((n) => [n.id, n])), [c.d.news]);
   const pile = useMemo(
     () =>
