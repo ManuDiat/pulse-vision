@@ -74,7 +74,8 @@ export type StatutData = {
 export const DB_LIMIT_MB = 500;
 export const DB_WARN_MB = 400;
 
-export const SCHEDULE = { collect: 39, x: 43, secours: 55, notation: 59 } as const;
+/** Minutes de départ ; le secours est le cron « 54 * * * * » de collect.yml (le job embed suit la collecte) */
+export const SCHEDULE = { collect: 39, x: 43, secours: 54, notation: 59 } as const;
 
 /** Styles de la page (onglets, mémorisés dans ?style=). S1 à S4 et S7 viendront s'ajouter ici. */
 export const STYLE_IDS = ["s5", "s6"] as const;

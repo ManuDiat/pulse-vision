@@ -19,7 +19,7 @@ const NOTATION_PRESUMED = 15 * MIN;
 export type Level = "ok" | "warn" | "err" | "run" | "unknown";
 export type Seg = string | { b: string };
 export type Reserve = { key: string; text: string; meta?: string };
-export type Incident = { key: string; title: string; effect: string; since: number; facts: [string, string][]; steps: [number, string][] };
+export type Incident = { key: string; kind: StatutRun["kind"] | "miss" | "stale"; next: number; title: string; effect: string; since: number; facts: [string, string][]; steps: [number, string][] };
 export type Running = { kind: "collect" | "secours" | "notation"; start: number; presumed: boolean };
 export type HourState = {
   start: number;
@@ -110,17 +110,20 @@ export function nextAt(m: number, now: number) {
 }
 const plural = (n: number, one: string, many: string) => `${fr(n)} ${n > 1 ? many : one}`;
 /**
- * Collecte partie après :50 : rattrapage tardif. Qui l'a lancée (le secours de :55 ou un lancement à la main) n'est pas
+ * Collecte partie après :50 : rattrapage tardif. Qui l'a lancée (le secours de :54 ou un lancement à la main) n'est pas
  * encore enregistré dans runs (champ secours toujours null) : on dit « tardive », sans deviner. Si le champ est rempli
  * un jour, « secours » s'affichera.
  */
 export const isLate = (r: StatutRun) => r.secours === true || (r.secours !== false && minuteOf(r.start) >= 50);
 const lateWord = (r: StatutRun) => (r.secours === true ? "secours" : "tardive");
+/** Seuil d'incident partagé par le verdict et la bande */
+const missed = (expected: number, now: number) => now - expected > MISS_AFTER;
 const COUNT_WORDS = ["", "une", "deux", "trois", "quatre", "cinq"];
 
 /* ---------- Lecture ---------- */
 export function deriveModel(data: StatutData, now: number): Model {
-  const runs = data.runs ?? [];
+  // Ordre chronologique garanti ici : tous les « dernier passage » en dépendent
+  const runs = [...(data.runs ?? [])].sort((a, b) => a.start - b.start);
   const known = data.reads.runs;
   const of = (k: StatutRun["kind"]) => runs.filter((r) => r.kind === k);
   const collects = of("collect");
@@ -144,13 +147,14 @@ export function deriveModel(data: StatutData, now: number): Model {
   const lateBy = now - E;
   let pendingCollect: Model["pendingCollect"] = null;
   let running: Running | null = null;
-  const actualRun = last(runs.filter((r) => r.status === "running" && (r.kind === "collect" || r.kind === "notation")));
-  if (actualRun) running = { kind: actualRun.kind === "notation" ? "notation" : isLate(actualRun) ? "secours" : "collect", start: actualRun.start, presumed: false };
+  // Une ligne « en cours » ne compte que si aucun passage du même type n'a fini après son départ
+  const actualRun = last(runs.filter((r) => r.status === "running" && (r.kind === "collect" || r.kind === "notation") && !runs.some((o) => o.kind === r.kind && o.status !== "running" && o.start > r.start)));
+  if (actualRun) running = { kind: actualRun.kind === "notation" ? "notation" : actualRun.secours === true ? "secours" : "collect", start: actualRun.start, presumed: false };
   const S = E + (SCHEDULE.secours - SCHEDULE.collect) * MIN;
   if (known && !slotCollects.length) {
     if (lateBy < COLLECT_PRESUMED) running ??= { kind: "collect", start: E, presumed: true };
     else if (now >= S && now < S + 6 * MIN) running ??= { kind: "secours", start: S, presumed: true };
-    if (lateBy >= COLLECT_PRESUMED) pendingCollect = { expected: E, late: lateBy, level: lateBy > MISS_AFTER ? "err" : "warn" };
+    if (lateBy >= COLLECT_PRESUMED) pendingCollect = { expected: E, late: lateBy, level: missed(E, now) ? "err" : "warn" };
   }
   /* Tri attendu : passage commencé entre :49 et :24 */
   const N = lastAt(SCHEDULE.notation, now);
@@ -163,10 +167,13 @@ export function deriveModel(data: StatutData, now: number): Model {
   const failingSources = data.sources.failing ?? [];
   const failingCount = Math.max(data.sources.failingTotal ?? 0, failingSources.length);
   const activeSources = data.sources.active;
+  const secoursOpen = now < S + 6 * MIN;
   if (pendingCollect?.level === "err") {
     const sStr = hm(S);
     incidents.push({
       key: "miss-" + E,
+      kind: "miss",
+      next: nextAt(SCHEDULE.collect, now),
       title: `Collecte de ${hm(E)} manquée`,
       effect: lastOkCollect ? `aucune news fraîche depuis ${hm(lastOkCollect.start)}` : "aucune collecte réussie en 48 h",
       since: E,
@@ -174,12 +181,12 @@ export function deriveModel(data: StatutData, now: number): Model {
         ["Prévue", hm(E)],
         ["Retard", dur(lateBy)],
         ["Dernière collecte réussie", lastOkCollect ? hm(lastOkCollect.start) : "aucune en 48 h"],
-        ["Secours", now >= S + 6 * MIN ? `${sStr}, pas parti` : sStr],
+        ["Secours", !secoursOpen ? `${sStr}, aucun compte rendu` : now >= S ? `${sStr}, résultat pas encore connu` : sStr],
         ["Prochaine collecte", hm(nextAt(SCHEDULE.collect, now))],
       ],
       steps: [
         [E, "Collecte attendue, aucun compte rendu."],
-        [S, now >= S ? "Collecte de secours prévue, aucun compte rendu non plus." : "Collecte de secours prévue."],
+        [S, !secoursOpen ? "Collecte de secours prévue, aucun compte rendu non plus." : now >= S ? "Collecte de secours prévue, compte rendu attendu." : "Collecte de secours prévue."],
         [E + MISS_AFTER, "Incident ouvert : 20 minutes sans collecte."],
       ],
     });
@@ -189,8 +196,11 @@ export function deriveModel(data: StatutData, now: number): Model {
   for (const k of ["collect", "collect_x", "embed", "notation", "score", "regroup", "xlink"] as const) {
     const r = last(done(of(k)));
     if (r && r.status === "error" && recent(r)) {
+      const nx = nextAt(k === "notation" || k === "score" || k === "regroup" || k === "xlink" ? SCHEDULE.notation : k === "collect_x" ? SCHEDULE.x : SCHEDULE.collect, now);
       incidents.push({
         key: "err-" + r.id,
+        kind: k,
+        next: nx,
         title: `${errLabel[k]} de ${hm(r.start)} a échoué`,
         effect: r.error ? simplify(r.error) : "sans détail",
         since: r.start,
@@ -198,18 +208,21 @@ export function deriveModel(data: StatutData, now: number): Model {
           ["Début", hm(r.start)],
           ["Fin", r.end ? hm(r.end) : "aucune"],
           ...(k === "collect" && lastOkCollect ? ([["Dernière collecte réussie", hm(lastOkCollect.start)]] as [string, string][]) : []),
-          ["Prochain passage", hm(nextAt(k === "notation" || k === "score" || k === "regroup" || k === "xlink" ? SCHEDULE.notation : k === "collect_x" ? SCHEDULE.x : SCHEDULE.collect, now))],
+          ["Prochain passage", hm(nx)],
         ],
         steps: [[r.start, r.error ? `Erreur : ${r.error}` : "Passage en erreur."]],
       });
     }
   }
-  if (known && !pendingCollect && running?.kind !== "collect" && running?.kind !== "secours" && (!lastOkCollect || now - lastOkCollect.start > 80 * MIN) && !incidents.some((i) => i.key.startsWith("err-r"))) {
+  if (known && !pendingCollect && running?.kind !== "collect" && running?.kind !== "secours" && (!lastOkCollect || now - lastOkCollect.start > 80 * MIN) && !incidents.some((i) => i.kind === "collect")) {
     incidents.push({
       key: "stale",
+      kind: "stale",
+      next: nextAt(SCHEDULE.collect, now),
       title: lastOkCollect ? `Aucune collecte réussie depuis ${hm(lastOkCollect.start)}` : "Aucune collecte réussie en 48 h",
       effect: "les news ne se renouvellent plus",
-      since: lastOkCollect?.start ?? now - 48 * HOUR,
+      // Sans collecte réussie connue : depuis le premier passage observé (pas une durée inventée)
+      since: lastOkCollect?.start ?? runs[0]?.start ?? now,
       facts: [
         ["Dernière collecte réussie", lastOkCollect ? hm(lastOkCollect.start) : "aucune"],
         ["Prochaine collecte", hm(nextAt(SCHEDULE.collect, now))],
@@ -249,6 +262,7 @@ export function deriveModel(data: StatutData, now: number): Model {
   if (data.dbSizeMb !== null && data.dbSizeMb > DB_WARN_MB) reserves.push({ key: "db", text: `Base à ${fr(data.dbSizeMb)} Mo sur ${DB_LIMIT_MB}`, meta: "proche de la limite gratuite" });
   const ar = data.archive;
   if (ar && ar.attemptRejected && ar.attemptAt !== null && (ar.verifiedAt === null || ar.attemptAt > ar.verifiedAt)) reserves.push({ key: "arch", text: `Archive du ${dayFr(ar.attemptDay)} écartée`, meta: ar.attemptReason ?? `tentative de ${hm(ar.attemptAt)}` });
+  if (known && !data.reads.notations) reserves.push({ key: "nread", text: "Tri IA : état inconnu", meta: "lecture des passages de tri ratée" });
   if (data.queue !== null && data.queue > QUEUE_HIGH) reserves.push({ key: "queue", text: `File de tri élevée : ${fr(data.queue)} news en attente` });
 
   // Réserves de routine de la collecte (étape en échec, sources en erreur, comptes X reportés) : une seule ligne
@@ -266,7 +280,8 @@ export function deriveModel(data: StatutData, now: number): Model {
   /* Niveau */
   const base: Model["base"] = !known ? "unknown" : incidents.length ? "err" : reserves.length ? "warn" : "ok";
   // Un passage présumé (pas encore de compte rendu) ne masque pas un incident ; un passage réellement en cours, si
-  const showRun = !!running && (!running.presumed || !incidents.length);
+  // Un incident établi reste le verdict ; l'activité en cours s'affiche à côté (bande, cadran)
+  const showRun = !!running && !incidents.length;
   const level: Level = known && showRun ? "run" : base;
 
   /* Prochains départs */
@@ -303,10 +318,12 @@ export function deriveModel(data: StatutData, now: number): Model {
     if (i.key.startsWith("miss")) {
       detail = ["Rien n’est perdu, les flux gardent leurs articles. "];
       if (now < S) detail.push({ b: `Secours à ${hm(S)}` }, `, dans ${dur(S - now)}. `);
+      else if (secoursOpen) detail.push(`Secours de ${hm(S)} : aucun compte rendu reçu pour l’instant. `);
       else detail.push(`Le secours de ${hm(S)} n’a rien donné non plus. `, { b: `Prochaine collecte à ${hm(nextCollect)}` }, `, dans ${dur(nextCollect - now)}. `);
       detail.push(lastOkCollect ? `Dernière collecte réussie ${hm(lastOkCollect.start)}.` : "Aucune collecte réussie en 48 h.");
     } else {
-      detail = [i.effect.charAt(0).toUpperCase() + i.effect.slice(1) + ". ", "Prochaine collecte ", { b: hm(nextCollect) }, `, dans ${dur(nextCollect - now)}.`];
+      const what = i.kind === "notation" || i.kind === "score" || i.kind === "regroup" || i.kind === "xlink" ? "Prochain tri " : i.kind === "collect_x" ? "Prochaine collecte X " : "Prochaine collecte ";
+      detail = [i.effect.charAt(0).toUpperCase() + i.effect.slice(1) + ". ", what, { b: hm(i.next) }, `, dans ${dur(i.next - now)}.`];
     }
     if (incidents.length > 1) detail.push(` ${COUNT_WORDS[incidents.length - 1] ?? incidents.length - 1} autre${incidents.length > 2 ? "s" : ""} incident${incidents.length > 2 ? "s" : ""} plus bas.`);
   } else {
@@ -314,8 +331,8 @@ export function deriveModel(data: StatutData, now: number): Model {
     title = w ? `Tout tourne, ${COUNT_WORDS[w] ?? fr(w)} réserve${w > 1 ? "s" : ""}.` : "Tout tourne.";
     detail = [];
     if (lastOkCollect) {
-      detail.push("Dernier cycle complet : collecte ", { b: hm(lastOkCollect.start) }, isLate(lastOkCollect) ? ` (${lateWord(lastOkCollect)})` : "");
-      if (lastNotation?.end) detail.push(", tri ", { b: hm(lastNotation.end) });
+      detail.push("Dernière collecte ", { b: hm(lastOkCollect.start) }, isLate(lastOkCollect) ? ` (${lateWord(lastOkCollect)})` : "");
+      if (lastNotation?.end && lastNotation.status === "ok") detail.push(" · dernier tri terminé ", { b: hm(lastNotation.end) });
       else if (!data.reads.notations) detail.push(", tri inconnu");
       detail.push(". ");
     }
@@ -327,12 +344,16 @@ export function deriveModel(data: StatutData, now: number): Model {
   const H0 = hourStart(now);
   for (let k = 23; k >= 0; k--) {
     const H = H0 - k * HOUR;
-    const inH = collects.filter((r) => r.start >= H && r.start < H + HOUR);
+    // Même créneau que le verdict : la collecte de H:39 est celle partie entre H:30 et H+1:00
+    const e = H + SCHEDULE.collect * MIN;
+    const inH = collects.filter((r) => r.start >= e - 9 * MIN && r.start < e + 21 * MIN);
+    const fin = inH.filter((r) => r.status !== "running");
     let col: HourState["col"] = "none";
-    if (inH.some((r) => r.status === "error")) col = "err";
-    if (inH.some((r) => r.status !== "error")) col = inH.some((r) => !isLate(r) && r.status !== "error") ? "ok" : "sec";
+    if (fin.some((r) => r.status === "error")) col = "err";
+    if (fin.some((r) => r.status !== "error")) col = fin.some((r) => !isLate(r) && r.status !== "error") ? "ok" : "sec";
+    if (!fin.length && inH.length) col = "late";
     if (!inH.length && known) {
-      if (now >= H + (SCHEDULE.collect * MIN + MISS_AFTER)) col = "miss";
+      if (missed(e, now)) col = "miss";
       else if (now >= H + SCHEDULE.collect * MIN + COLLECT_PRESUMED) col = "late";
     }
     const nt = notations.filter((r) => r.start >= H + 30 * MIN && r.start < H + 90 * MIN && r.status !== "running");
@@ -345,7 +366,7 @@ export function deriveModel(data: StatutData, now: number): Model {
       n: inH.reduce((a, r) => a + (r.newItems ?? 0), 0),
       tri: nt.length ? (val > 0 ? "ok" : "empty") : "none",
       val,
-      x: xh.length ? (xh.some((r) => (r.deferred ?? 0) > 0) ? "lim" : "ok") : "none",
+      x: xh.length ? (xh.some((r) => (r.deferred ?? 0) > 0 || r.status === "error" || r.status === "partial") ? "lim" : "ok") : "none",
     });
   }
 
