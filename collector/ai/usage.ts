@@ -17,6 +17,9 @@ const PRICES: Record<string, [number, number, number, number, number]> = {
   "claude-sonnet-5-5": [2, 10, 0.1, 2.5, 4],
   "claude-haiku-5-5": [0.1, 0.5, 0.01, 0.125, 0.2],
 };
+/** Haiku 5.5 : tarif multiplié par 5 pour une requête de plus de 100 000 jetons d'entrée (cache compris). Oublié
+ *  jusqu'au 01/12 : le relevé du tri de 21 h UTC donnait 3,97 $ pour 6,16 $ réels. */
+const LONG_PROMPT: Record<string, { over: number; factor: number }> = { "claude-haiku-5-5": { over: 100_000, factor: 5 } };
 
 type Usage = {
   input_tokens?: number;
@@ -116,7 +119,9 @@ function measure(label: string) {
       unknown.add(name || "?");
       continue;
     }
-    cost += (row.input * p[0] + row.output * p[1] + row.read * p[2] + row.write5 * p[3] + row.write1h * p[4]) / 1e6;
+    const long = LONG_PROMPT[name];
+    const factor = long && row.input + row.read + row.write5 + row.write1h > long.over ? long.factor : 1;
+    cost += (factor * (row.input * p[0] + row.output * p[1] + row.read * p[2] + row.write5 * p[3] + row.write1h * p[4])) / 1e6;
   }
   const started = first || new Date().toISOString();
   // Étapes : nombre d'éléments et taille des fichiers lus (in) et écrits (out) par l'IA, lot par lot

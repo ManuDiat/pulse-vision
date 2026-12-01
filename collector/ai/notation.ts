@@ -8,8 +8,10 @@
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 
-/** Taille maximale d'une part : Haiku lit mal au-delà, Sonnet tient plus large */
-const HAIKU_MAX = 80_000;
+/** Taille maximale d'une part. Haiku : son tarif est multiplié par 5 au-delà de 100 000 jetons de contexte
+ *  (tri du 01/12 21 h UTC : 3 $ de Haiku). Un sous-agent part de ~41 000 jetons, une part de 80 Ko en ajoutait ~45 000
+ *  et la réponse autant : 45 Ko garde chaque sous-agent sous la barre. Sonnet n'a pas ce palier. */
+const HAIKU_MAX = 45_000;
 const SONNET_MAX = 150_000;
 /** Champs que Sonnet reprend ; les champs des paquets (acteurs, lieux…) restent ceux de Haiku */
 /** Sonnet juge seulement : la note, la nature, le masquage et la phrase « pourquoi ça compte ». Titres, résumés,
