@@ -13,7 +13,7 @@ import { at, dayOf, title } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { magnitudeOf } from "@/lib/magnitude";
-import { LIGHT_SELECT, byPriority, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
+import { LIGHT_SELECT, byPriority, chunks, fetchPaged, rankRows, readEditors, type LightRow, type Ranked } from "@/lib/tiers";
 import { TITLE_EXTRA, shownNewsTitle, type TitleFields } from "@/lib/readlang";
 import { VIEW_PERIODS, viewHref, type ViewBase, type ViewPeriod, type ViewRow, suivisOf } from "@/lib/viewdata";
 
@@ -103,12 +103,11 @@ export async function AmpleurRecurrenteView({ supabase, cats, base }: ViewProps)
   const editors = new Map<number, number>();
   const topicsOf = new Map<number, number[]>();
   for (const part of chunks(data.map((r) => r.id))) {
-    const [ed, tp] = await Promise.all([
-      fetchPaged<{ cluster_id: number; editors: number }>((from, to) => supabase.from("cluster_editors").select("cluster_id, editors").in("cluster_id", part).order("cluster_id").range(from, to), 100000),
+    const [edError, tp] = await Promise.all([
+      readEditors(supabase, part, editors),
       fetchPaged<{ cluster_id: number; topic_id: number }>((from, to) => supabase.from("cluster_topics").select("cluster_id, topic_id").in("cluster_id", part).order("cluster_id").order("topic_id").range(from, to), 100000),
     ]);
-    if (ed.error || tp.error) return <Failed />;
-    for (const e of ed.data) editors.set(e.cluster_id, e.editors);
+    if (edError || tp.error) return <Failed />;
     for (const t of tp.data) {
       const l = topicsOf.get(t.cluster_id);
       if (l) l.push(t.topic_id);

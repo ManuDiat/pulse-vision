@@ -1,7 +1,7 @@
 /** Affiché dès le clic, pendant que le serveur prépare la page (sinon l'écran restait figé sans signe de vie). */
 export default function Loading() {
   return (
-    <div role="status" aria-live="polite" className="mx-auto flex max-w-5xl flex-col gap-6">
+    <div role="status" aria-live="polite" data-pv-loading="" className="mx-auto flex max-w-5xl flex-col gap-6">
       <span className="sr-only">Chargement…</span>
       <div className="h-1 w-full overflow-hidden rounded-full bg-line/40" aria-hidden="true">
         <div className="h-full w-1/3 animate-pulse rounded-full bg-accent/60 motion-reduce:animate-none" />

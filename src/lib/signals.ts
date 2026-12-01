@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, type Cluster } from "@/components/NewsCard";
 import { loadFull } from "@/lib/tiers";
+import { cachedRpc } from "@/lib/cached";
 
 /**
  * Idée 18, signaux précoces (maquette validée le 29/11) : les news où un compte X ou un site a parlé avant
@@ -56,7 +57,8 @@ export async function loadSignals(
   hours: number,
   opts: { limit: number; minRate?: number },
 ): Promise<{ signals: Signal[]; total: number; fresh: number; error: string | null }> {
-  const { data, error } = await supabase.rpc("early_signals", {
+  // Calcul lent (≈ 1,8 s) et le même pour tout le monde : gardé 2 minutes (src/lib/cached.ts)
+  const { data, error } = await cachedRpc<SignalRow[]>("early_signals", {
     p_hours: Math.min(72, Math.max(1, Math.round(hours))),
     p_min_tracked: MIN_TRACKED,
     p_strong: STRONG,

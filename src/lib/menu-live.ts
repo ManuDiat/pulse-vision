@@ -1,6 +1,8 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { unstable_cache } from "next/cache";
 import { db } from "@/lib/supabase";
+import { SHORT_CACHE_SECONDS } from "@/lib/cached";
 import { fetchPaged } from "@/lib/tiers";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 
@@ -18,6 +20,33 @@ export type MenuLive = {
 
 const H = 3600_000;
 const BUCKETS = 6;
+
+type TopicRow = { first_at: string; first_seen_at: string; verdict: number | null; ai_hidden: string | null; ft: { topic_id: number }[] };
+
+/**
+ * Activité des sujets suivis sur 72 h, la même pour tout le monde : gardée 2 minutes (src/lib/cached.ts).
+ * Les avis sont lus avec chaque ligne et filtrés à chaque visite. Une lecture ratée n'est pas gardée.
+ */
+const topicRowsCached = unstable_cache(
+  async (): Promise<{ data: TopicRow[]; error: { message: string } | null }> => {
+    const supabase = db();
+    const res = await fetchPaged<TopicRow>(
+      (from, to) =>
+        supabase
+          .from("clusters")
+          .select("first_at, first_seen_at, verdict, ai_hidden, ft:cluster_topics!inner(topic_id)")
+          .gte("first_seen_at", new Date(Date.now() - 72 * H).toISOString())
+          .gt("source_count", 0)
+          .order("id", { ascending: false })
+          .range(from, to),
+      3000,
+    );
+    if (res.error) throw new Error(res.error.message);
+    return res;
+  },
+  ["menu-sujets-v1"],
+  { revalidate: SHORT_CACHE_SECONDS, tags: ["memoire-courte"] },
+);
 
 export async function getMenuLive(): Promise<MenuLive> {
   const now = Date.now();
@@ -42,25 +71,18 @@ export async function getMenuLive(): Promise<MenuLive> {
           .eq("x_only", false)
           .or(visible)
       : null,
-    fetchPaged<{ first_at: string; first_seen_at: string; ft: { topic_id: number }[] }>(
-      (from, to) =>
-        supabase
-          .from("clusters")
-          .select("first_at, first_seen_at, ft:cluster_topics!inner(topic_id)")
-          .gte("first_seen_at", since)
-          .gt("source_count", 0)
-          .or(visible)
-          .order("id", { ascending: false })
-          .range(from, to),
-      3000,
-    ),
+    topicRowsCached().catch((e: unknown) => ({ data: [] as TopicRow[], error: { message: e instanceof Error ? e.message : String(e) } })),
     supabase.from("runs").select("finished_at").eq("kind", "collect").not("finished_at", "is", null).order("id", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   const topics: Record<number, TopicLive> = {};
   if (!topicRows.error) {
     const start = now - 24 * H;
+    const sinceMs = Date.parse(since);
     for (const r of topicRows.data) {
+      // Mêmes exclusions que le fil : « Pas pour moi » et news masquées par l'IA, sauf « Intéressant »
+      if (r.verdict !== 1 && (r.verdict !== null || r.ai_hidden !== null)) continue;
+      if (Date.parse(r.first_seen_at) < sinceMs) continue;
       const at = new Date(r.first_at).getTime();
       const isFresh = prev !== null && new Date(r.first_seen_at).getTime() > prev;
       const b = at >= start ? Math.min(BUCKETS - 1, Math.floor((at - start) / ((24 * H) / BUCKETS))) : -1;
