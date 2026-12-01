@@ -12,7 +12,7 @@ import { usePathname, useSearchParams } from "next/navigation";
  */
 type Ev = { id: string; cluster_id: number; kind: string; session: string; page: string; rank: number | null; mode: string | null };
 
-function sessionId(): string {
+export function sessionId(): string {
   const fresh = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
   try {
     let s = sessionStorage.getItem("pv_nav");
@@ -33,6 +33,16 @@ const uuid = () =>
         const r = (Math.random() * 16) | 0;
         return (ch === "x" ? r : (r & 3) | 8).toString(16);
       });
+
+/** Un événement isolé, hors des cartes du site (ex. le tri rapide du labo) : envoyé tout de suite, sans attendre */
+export function logEvent(clusterId: number, kind: string, page: string, mode: string | null = null) {
+  try {
+    const body = JSON.stringify([{ id: uuid(), cluster_id: clusterId, kind, session: sessionId(), page, rank: null, mode }]);
+    void fetch("/api/interactions", { method: "POST", body, keepalive: true, credentials: "same-origin", headers: { "content-type": "text/plain;charset=UTF-8" } }).catch(() => {});
+  } catch {
+    /* hors ligne : le signal est perdu, rien de grave */
+  }
+}
 
 export function Tracker() {
   const pathname = usePathname();

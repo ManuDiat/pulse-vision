@@ -13,6 +13,7 @@ import { ReadLangSwitch } from "@/components/ReadLang";
 import { MODES, type ModeKey, type SectionKey } from "./modes";
 import { CardPrefSwitch, CarteAdaptive, useCardPref } from "./CarteAdaptive";
 import { lifeOf } from "./signaux";
+import { PileALire } from "./Quadrant";
 
 export const SW = 1.5;
 export const AMBER = "#f0bc70";
@@ -295,6 +296,7 @@ export function SectionBody({ c, theme, onTheme }: { c: Ctx; theme?: string | nu
               ))}
             </div>
           )}
+          <PileALire c={c} />
           <Feed items={items} c={c} perime />
         </>
       );

@@ -250,3 +250,7 @@
     transform: none;
   }
 }
+/* Pile « À lire » en haut du Fil du labo */
+.lb-pile {
+  margin: 4px 0 12px;
+}
