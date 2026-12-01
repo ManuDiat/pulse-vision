@@ -10,7 +10,8 @@ export const CATEGORY_COLOR: Record<string, string> = {
   llm: "#8fb8ff",
   recherche: "#c7a6ff",
   robotique: "#8fe3c8",
-  outils: "#f0bc70",
+  // Rose orchidée : l'ambre #f0bc70 est réservé aux nouveautés (choix d'Emmanuel le 1/12)
+  outils: "#e993d8",
   business: "#f59e8b",
   regulation: "#e5d38a",
 };

@@ -14,6 +14,9 @@ import { ModeConstellation } from "./ModeConstellation";
 import { ModeEcluses } from "./ModeEcluses";
 import { ModeMeridien } from "./ModeMeridien";
 import { ModeEchiquier } from "./ModeEchiquier";
+import { ModeRegie } from "./ModeRegie";
+import { ModeMetier } from "./ModeMetier";
+import { ModeChambre } from "./ModeChambre";
 
 /** Un composant par mode prêt ; les autres retombent sur le Stratigraphe */
 const MODE_VIEW: Partial<Record<ModeKey, (p: { c: Ctx }) => React.ReactNode>> = {
@@ -23,6 +26,9 @@ const MODE_VIEW: Partial<Record<ModeKey, (p: { c: Ctx }) => React.ReactNode>> = 
   ecluses: ModeEcluses,
   meridien: ModeMeridien,
   echiquier: ModeEchiquier,
+  regie: ModeRegie,
+  metier: ModeMetier,
+  chambre: ModeChambre,
 };
 
 const MODE_STORE = "pv_labo_mode";
