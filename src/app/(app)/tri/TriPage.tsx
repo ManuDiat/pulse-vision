@@ -1,7 +1,8 @@
 "use client";
 import "@/components/labo/labo.css";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { nextTriBatch } from "./actions";
 import { Quadrant } from "@/components/labo/Quadrant";
 import { lifeOf } from "@/components/labo/signaux";
 import type { Ctx } from "@/components/labo/parts";
@@ -34,13 +35,37 @@ export function TriPage({ data, hours, autoStart }: { data: TriData; hours: numb
     }
   }, [hours]);
   const choices = useTriChoices();
+  // Toute la période compte : un premier lot chargé en entier, le reste chargé par lots pendant le tri
+  const [news, setNews] = useState(data.news);
+  const [rest, setRest] = useState(data.rest);
+  const loading = useRef(false);
+  const todo = (n: { id: number; kind: string | null; magnitude: string | null; firstAt: number; latestAt: number }) =>
+    !lifeOf(n, data.now).expired && (!choices[n.id] || choices[n.id].d === "tard");
+  const loadedLeft = news.filter((n) => !lifeOf(n, data.now).expired && !choices[n.id]).length;
+  const restTodo = rest.filter(todo);
+  const left = news.filter(todo).length + restTodo.length;
+  useEffect(() => {
+    if (loading.current || loadedLeft >= 15 || !restTodo.length) return;
+    loading.current = true;
+    const ids = restTodo.slice(0, 100).map((n) => n.id);
+    nextTriBatch(ids, hours)
+      .then((more) => {
+        setNews((cur) => [...cur, ...more.filter((m) => !cur.some((x) => x.id === m.id))]);
+        setRest((cur) => cur.filter((x) => !ids.includes(x.id)));
+      })
+      .catch(() => {
+        /* lot non chargé : nouvel essai au prochain geste */
+      })
+      .finally(() => {
+        loading.current = false;
+      });
+  }, [loadedLeft, restTodo, hours]);
   // Le tri du labo attend le contexte du labo : seules les news, les thèmes, l'heure et l'ouverture d'une news servent
   const ctx = useMemo(
-    () => ({ d: { now: data.now, news: data.news, themes: data.themes } as unknown as LaboData, arrived: new Set<number>(), reading: null, open: peek }) as unknown as Ctx,
-    [data],
+    () => ({ d: { now: data.now, news, themes: data.themes } as unknown as LaboData, arrived: new Set<number>(), reading: null, open: peek }) as unknown as Ctx,
+    [data.now, data.themes, news],
   );
-  const byId = useMemo(() => new Map(data.news.map((n) => [n.id, n])), [data.news]);
-  const left = data.news.filter((n) => !lifeOf(n, data.now).expired && (!choices[n.id] || choices[n.id].d === "tard")).length;
+  const byId = useMemo(() => new Map(news.map((n) => [n.id, n])), [news]);
   const pile = (d: "lire" | "tard") =>
     Object.entries(choices)
       .filter(([id, v]) => v.d === d && (byId.has(Number(id)) || v.t))
@@ -117,7 +142,7 @@ export function TriPage({ data, hours, autoStart }: { data: TriData; hours: numb
       </section>
 
       {/* Le tri du labo garde ses propres styles (classes lb-*, sous .labo) */}
-      <div className="labo lb-embed">{open && <Quadrant c={ctx} onClose={() => setOpen(false)} />}</div>
+      <div className="labo lb-embed">{open && <Quadrant c={ctx} onClose={() => setOpen(false)} remaining={left} />}</div>
       <CardPeek />
     </div>
   );

@@ -10,5 +10,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ g
   const sp = await searchParams;
   const hours = triHours(sp.h);
   const data = await loadTri(hours);
-  return <TriPage data={data} hours={hours} autoStart={sp.go === "1"} />;
+  return <TriPage key={hours} data={data} hours={hours} autoStart={sp.go === "1"} />;
 }

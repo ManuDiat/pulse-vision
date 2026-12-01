@@ -107,7 +107,8 @@ function VoteKeeper({ n }: { n: LaboNews }) {
   return null;
 }
 
-export function Quadrant({ c, onClose }: { c: Ctx; onClose: () => void }) {
+/** remaining : total à trier quand toutes les news ne sont pas encore chargées (page Tri du site) */
+export function Quadrant({ c, onClose, remaining }: { c: Ctx; onClose: () => void; remaining?: number }) {
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [ready, setReady] = useState(false);
   const [history, setHistory] = useState<{ id: number; prev: Choice | undefined; verdict: number | null }[]>([]);
@@ -247,7 +248,7 @@ export function Quadrant({ c, onClose }: { c: Ctx; onClose: () => void }) {
       <div className="lb-qd lb-glass" ref={box} tabIndex={-1}>
         <div className="lb-qd-top">
           <b>Tri rapide</b>
-          <span>{cur ? `${queue.length} à trier` : "Tout est trié"}</span>
+          <span>{cur ? `${Math.max(queue.length, remaining ?? 0)} à trier` : "Tout est trié"}</span>
           <button type="button" className="lb-btn sm ghost" onClick={undo} disabled={!history.length} title="Annuler le dernier choix (Retour arrière)">
             <Undo2 size={15} strokeWidth={SW} aria-hidden="true" />
             Annuler
