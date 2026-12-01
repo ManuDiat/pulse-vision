@@ -9,6 +9,7 @@ import { ReadLangProvider } from "@/components/ReadLang";
 import { getReadLang } from "@/lib/readlang-server";
 import { CommandPalette, type PaletteItem } from "@/components/CommandPalette";
 import { VIEWS } from "@/lib/views";
+import { getMenuLive } from "@/lib/menu-live";
 
 const PAGES: [string, string][] = [
   ["Accueil", "/accueil"],
@@ -29,11 +30,12 @@ const PAGES: [string, string][] = [
 
 export default async function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   await requireAuth();
-  const [{ data: categories }, topics, { count: failing }, readLang] = await Promise.all([
+  const [{ data: categories }, topics, { count: failing }, readLang, live] = await Promise.all([
     getCategories(),
     getTopics(),
     countFailingSources(),
     getReadLang(),
+    getMenuLive(),
   ]);
 
   const palette: PaletteItem[] = [
@@ -48,9 +50,9 @@ export default async function AppLayout({ children }: Readonly<{ children: React
     <CommandPalette items={palette} />
     <div className="mx-auto flex max-w-7xl flex-col md:flex-row">
       <Suspense>
-        <SideNav categories={categories ?? []} topics={topics} failing={failing ?? 0} />
+        <SideNav categories={categories ?? []} topics={topics} failing={failing ?? 0} live={live} />
       </Suspense>
-      <main className="min-w-0 flex-1 px-4 pb-16 pt-6 md:px-10 md:pt-10">{children}</main>
+      <main className="min-w-0 flex-1 px-4 pb-28 pt-6 md:px-10 md:pb-16 md:pt-10">{children}</main>
       <Suspense>
         <Tracker />
       </Suspense>
