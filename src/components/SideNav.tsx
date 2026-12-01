@@ -358,9 +358,10 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
           {resteSection}
         </div>
         <div className="border-t border-line px-4 py-3">
+          <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-widest text-subtle">News étrangères en</p>
           <div className="flex items-center gap-1">
             <div className="min-w-0 flex-1">
-              <ReadLangSwitch compact />
+              <ReadLangSwitch compact words />
             </div>
             <button type="button" onClick={toggleCompact} title="Replier le menu (touche [)" aria-label="Replier le menu en icônes" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-subtle hover:bg-card/60 hover:text-fg">
               <IconCollapse size={18} />
@@ -449,7 +450,7 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
         </nav>
       )}
 
-      {/* Téléphone : barre du haut (marque, recherche, langue) */}
+      {/* Téléphone : barre du haut (marque, état, recherche) ; la langue est dans « Plus » */}
       <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-line bg-bg/90 px-3 py-2.5 backdrop-blur md:hidden">
         <Link href="/" aria-label="Pulse Vision, briefing" className="flex shrink-0 items-center gap-2 px-1 font-serif text-lg font-bold">
           <IconBrand size={22} className="text-accent" />
@@ -458,7 +459,6 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
         <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
         <div className="relative ml-auto flex items-center gap-1">
           <PaletteButton className="grid h-10 w-10 place-items-center rounded-lg text-muted hover:bg-card/60" />
-          <ReadLangSwitch compact />
         </div>
       </header>
 
@@ -513,6 +513,10 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
               </>
             ) : (
               <>
+                <div className="px-3 pt-1">
+                  <p className="pb-1.5 text-[11px] font-semibold uppercase tracking-widest text-subtle">News étrangères en</p>
+                  <ReadLangSwitch compact words />
+                </div>
                 {pinnedSection}
                 {rest.length > 0 && (
                   <>
