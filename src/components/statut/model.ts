@@ -251,6 +251,18 @@ export function deriveModel(data: StatutData, now: number): Model {
   if (ar && ar.attemptRejected && ar.attemptAt !== null && (ar.verifiedAt === null || ar.attemptAt > ar.verifiedAt)) reserves.push({ key: "arch", text: `Archive du ${dayFr(ar.attemptDay)} écartée`, meta: ar.attemptReason ?? `tentative de ${hm(ar.attemptAt)}` });
   if (data.queue !== null && data.queue > QUEUE_HIGH) reserves.push({ key: "queue", text: `File de tri élevée : ${fr(data.queue)} news en attente` });
 
+  // Réserves de routine de la collecte (étape en échec, sources en erreur, comptes X reportés) : une seule ligne
+  // quand il y en a plusieurs (choix d'Emmanuel le 1/12), le détail reste dans la ligne
+  const routine = (r: Reserve) => r.key.startsWith("step-") || r.key === "nofeed" || r.key === "src" || r.key === "xdef";
+  const minor = reserves.filter(routine);
+  if (minor.length > 1) {
+    const at = reserves.findIndex(routine);
+    const merged: Reserve = { key: "collect-routine", text: `Collecte : ${plural(minor.length, "point à surveiller", "points à surveiller")}`, meta: minor.map((r) => r.text.replace(/^Collecte : /, "")).join(" · ") };
+    const rest = reserves.filter((r) => !routine(r));
+    rest.splice(Math.min(at, rest.length), 0, merged);
+    reserves.splice(0, reserves.length, ...rest);
+  }
+
   /* Niveau */
   const base: Model["base"] = !known ? "unknown" : incidents.length ? "err" : reserves.length ? "warn" : "ok";
   // Un passage présumé (pas encore de compte rendu) ne masque pas un incident ; un passage réellement en cours, si

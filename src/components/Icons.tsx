@@ -53,6 +53,7 @@ import {
   ClipboardList,
   Undo2,
   CircleHelp,
+  Activity,
 } from "lucide-react";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
@@ -142,6 +143,7 @@ export const IconMilestone = lucide(Milestone);
 export const IconViews = lucide(LayoutGrid);
 /** Bilan du lundi (menu) */
 export const IconReport = lucide(ClipboardList);
+export const IconStatus = lucide(Activity);
 export const IconKeyDate = lucide(CalendarPlus);
 export const IconEdit = lucide(Pencil);
 export const IconTrendUp = lucide(TrendingUp);
