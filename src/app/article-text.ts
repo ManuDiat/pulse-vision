@@ -2,14 +2,32 @@
 import { requireAuth } from "@/lib/session";
 import { db } from "@/lib/supabase";
 import { mostlyNonLatin } from "@/lib/script";
+import { articleBody } from "@/lib/article-quality";
 
-export type ArticleText = { status: "ok"; paragraphs: string[]; source: string | null; url: string | null } | { status: "none" } | { status: "error" };
+export type ArticleText =
+  | {
+      status: "ok";
+      paragraphs: string[];
+      source: string | null;
+      url: string | null;
+    }
+  | { status: "none" }
+  | { status: "error" };
 
 type Row = {
   url: string | null;
   content: string | null;
   origin_name: string | null;
-  mentions: { sources: { name: string; kind: string; reliability: number; lang: string | null } | null }[] | null;
+  mentions:
+    | {
+        sources: {
+          name: string;
+          kind: string;
+          reliability: number;
+          lang: string | null;
+        } | null;
+      }[]
+    | null;
 };
 
 /**
@@ -25,25 +43,50 @@ export async function articleText(clusterId: number): Promise<ArticleText> {
     supabase.from("clusters").select("lang").eq("id", clusterId).maybeSingle(),
     supabase
       .from("articles")
-      .select("url, content, origin_name, mentions(sources(name, kind, reliability, lang))")
+      .select(
+        "url, content, origin_name, mentions(sources(name, kind, reliability, lang))",
+      )
       .eq("cluster_id", clusterId)
       .eq("content_status", "ok")
       .order("id"),
   ]);
   if (e1 || e2) return { status: "error" };
   if (!c || (c as { lang: string | null }).lang) return { status: "none" };
-  const score = (a: Row) => Math.max(-1, ...(a.mentions ?? []).filter((m) => m.sources && m.sources.kind !== "x").map((m) => m.sources!.reliability));
+  const score = (a: Row) =>
+    Math.max(
+      -1,
+      ...(a.mentions ?? [])
+        .filter((m) => m.sources && m.sources.kind !== "x")
+        .map((m) => m.sources!.reliability),
+    );
   // Presse seulement, la rédaction la plus fiable d'abord, puis le texte le plus long
   const usable = ((data ?? []) as unknown as Row[])
     .filter((a) => a.content && a.content.trim().length >= 200 && score(a) >= 0)
-    .filter((a) => !(a.mentions ?? []).some((m) => m.sources?.lang) && !mostlyNonLatin(a.content!))
-    .sort((a, b) => score(b) - score(a) || b.content!.length - a.content!.length);
-  const best = usable[0];
+    .filter(
+      (a) =>
+        !(a.mentions ?? []).some((m) => m.sources?.lang) &&
+        !mostlyNonLatin(a.content!),
+    )
+    .sort(
+      (a, b) => score(b) - score(a) || b.content!.length - a.content!.length,
+    );
+  // Le premier texte qui est vraiment le corps d'un article (ni menus du site, ni mur payant)
+  let best: Row | undefined;
+  let paragraphs: string[] = [];
+  for (const a of usable) {
+    const body = articleBody(a.content);
+    // Un texte à peine plus long que l'extrait n'apporte rien
+    if (body.ok && body.paragraphs.join(" ").length >= 800) {
+      best = a;
+      paragraphs = body.paragraphs;
+      break;
+    }
+  }
   if (!best) return { status: "none" };
-  const paragraphs = best
-    .content!.split(/\n\s*\n|\n/)
-    .map((p) => p.replace(/\s+/g, " ").trim())
-    .filter((p) => p.length > 0 && !/^(read more|lire la suite)\s*:?\s*https?:\/\//i.test(p));
-  const source = best.origin_name?.trim() || (best.mentions ?? []).find((m) => m.sources && m.sources.kind !== "x")?.sources?.name || null;
+  const source =
+    best.origin_name?.trim() ||
+    (best.mentions ?? []).find((m) => m.sources && m.sources.kind !== "x")
+      ?.sources?.name ||
+    null;
   return { status: "ok", paragraphs, source, url: best.url };
 }

@@ -54,18 +54,33 @@ function firstSentence(text: string, max = 200): string {
 }
 
 /** Contrôle segmenté VO | FR : deux radios natifs, navigation aux flèches, sélection visible. */
-function LangSwitch({ fr, onChange, label, english }: { fr: boolean; onChange: (fr: boolean) => void; label: string; english?: boolean }) {
+function LangSwitch({
+  fr,
+  onChange,
+  label,
+  english,
+}: {
+  fr: boolean;
+  onChange: (fr: boolean) => void;
+  label: string;
+  english?: boolean;
+}) {
   const name = useId();
   const seg = (active: boolean) =>
     `inline-flex min-h-9 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-md px-2.5 text-xs font-semibold tracking-wide transition-colors motion-reduce:transition-none ${
       active ? "bg-accent text-bg" : "text-muted hover:text-fg"
     } peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent`;
   return (
-    <fieldset data-ev-lang className="m-0 inline-flex shrink-0 items-center rounded-lg border border-control/60 bg-bg p-0.5">
+    <fieldset
+      data-ev-lang
+      className="m-0 inline-flex shrink-0 items-center rounded-lg border border-control/60 bg-bg p-0.5"
+    >
       <legend className="sr-only">Langue de lecture : {label}</legend>
       <IconLanguage size={16} className="mx-1.5 text-muted" />
       {[
-        english ? { value: false, short: "EN", long: "Traduction anglaise" } : { value: false, short: "VO", long: "Version originale" },
+        english
+          ? { value: false, short: "EN", long: "Traduction anglaise" }
+          : { value: false, short: "VO", long: "Version originale" },
         { value: true, short: "FR", long: "Français" },
       ].map((o) => (
         <label key={o.short} className="relative">
@@ -88,48 +103,131 @@ function LangSwitch({ fr, onChange, label, english }: { fr: boolean; onChange: (
 
 /** Titre, infos et texte d'un sujet, dans la langue d'origine avec bascule vers le français. */
 export function CardText(props: Props) {
-  const { href, title, excerpt, titleFr, summaryFr, originalIsFrench, translatedFrom, flag: flagCode, readId, size = "md", as: H = "h2", why, whyMode = "fr", longFr, compact, meta, children } =
-    props;
+  const {
+    href,
+    title,
+    excerpt,
+    titleFr,
+    summaryFr,
+    originalIsFrench,
+    translatedFrom,
+    flag: flagCode,
+    readId,
+    size = "md",
+    as: H = "h2",
+    why,
+    whyMode = "fr",
+    longFr,
+    compact,
+    meta,
+    children,
+  } = props;
   // Langue de lecture globale (menu) par défaut ; la bascule de la carte la change pour cette carte seulement
   const global = useReadLang();
   const [override, setFr] = useState<boolean | null>(null);
   const fr = override ?? global === "fr";
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
+  // Texte de l'article déjà lu par la collecte (anglais ou français), chargé au premier « Lire la suite »
+  const canRead = Boolean(readId) && !translatedFrom;
+  const [article, setArticle] = useState<ArticleText | null>(null);
+  const [loading, startLoading] = useTransition();
+  const articleId = useId();
   const textId = useId();
   const longId = useId();
-  const longMinutes = longFr ? Math.max(1, Math.round(longFr.split(/\s+/).length / 220)) : 0;
+  const longMinutes = longFr
+    ? Math.max(1, Math.round(longFr.split(/\s+/).length / 220))
+    : 0;
   const canSwitch = !originalIsFrench && Boolean(titleFr || summaryFr);
   const french = fr || originalIsFrench;
   const showsFrTitle = fr && Boolean(titleFr);
   const shownTitle = showsFrTitle ? titleFr! : title;
   // En VO : l'extrait de la source ; sans extrait (Hacker News, GitHub…), le résumé IA
   const shownText = french ? summaryFr || excerpt : excerpt || summaryFr;
-  const isAiText = Boolean(shownText) && (shownText === summaryFr || Boolean(translatedFrom));
-  const textLang = (french && isAiText) || originalIsFrench ? "fr" : translatedFrom ? "en" : undefined;
-  const showWhy = Boolean(why) && (whyMode === "always" || french);
+  const isAiText =
+    Boolean(shownText) && (shownText === summaryFr || Boolean(translatedFrom));
+  const textLang =
+    (french && isAiText) || originalIsFrench
+      ? "fr"
+      : translatedFrom
+        ? "en"
+        : undefined;
+  // « Pourquoi ça compte » n'existe qu'en français (le traduire coûterait de la notation) : en VO il reste
+  // affiché, marqué « en français », comme la version longue (choix proposé le 1er décembre)
+  void whyMode;
+  const showWhy = Boolean(why);
+  const frTag = french ? null : (
+    <span
+      className="mr-1.5 rounded border border-line-strong px-1 py-px align-[1px] text-[10px] font-semibold uppercase tracking-wider text-subtle"
+      title="Rédigé en français par l'IA"
+    >
+      FR
+    </span>
+  );
   // Aperçu : la première phrase ; « Lire la suite » ouvre le texte complet et le « Pourquoi ça compte »
   const preview = compact && shownText ? firstSentence(shownText) : shownText;
-  const hasMore = Boolean(compact) && ((shownText && preview !== shownText) || showWhy);
+  // « Lire la suite » ouvre tout : résumé, « Pourquoi ça compte », texte de l'article s'il est lisible ici,
+  // sinon les liens vers la source et vers une archive (articles payants)
+  const hasMore =
+    (Boolean(compact) && ((shownText && preview !== shownText) || showWhy)) ||
+    canRead ||
+    Boolean(href);
   const expanded = !compact || open;
+  const articleOk = open && article?.status === "ok";
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && canRead && (!article || article.status === "error"))
+      startLoading(async () =>
+        setArticle(
+          await articleText(readId!).catch(
+            () => ({ status: "error" }) as const,
+          ),
+        ),
+      );
+  };
   const flagLang = translatedFrom ?? flagCode;
   const flag = flagLang ? <LangFlag lang={flagLang} /> : null;
   const switcher =
     canSwitch || flag ? (
       <div className="flex items-center gap-2">
         {flag}
-        {canSwitch && <LangSwitch fr={fr} onChange={setFr} label={title} english={Boolean(translatedFrom)} />}
+        {canSwitch && (
+          <LangSwitch
+            fr={fr}
+            onChange={setFr}
+            label={title}
+            english={Boolean(translatedFrom)}
+          />
+        )}
       </div>
     ) : null;
 
   return (
     <div className="flex flex-col">
       <div className="flex items-start justify-between gap-6">
-        <H className={`m-0 min-w-0 font-serif text-pretty ${TITLE[size]}`} lang={showsFrTitle || originalIsFrench ? "fr" : translatedFrom ? "en" : undefined}>
+        <H
+          className={`m-0 min-w-0 font-serif text-pretty ${TITLE[size]}`}
+          lang={
+            showsFrTitle || originalIsFrench
+              ? "fr"
+              : translatedFrom
+                ? "en"
+                : undefined
+          }
+        >
           {href ? (
-            <a href={href} target="_blank" rel="noreferrer noopener" className="group/t text-fg decoration-accent/60 underline-offset-4 hover:underline">
+            <a
+              href={href}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="group/t text-fg decoration-accent/60 underline-offset-4 hover:underline"
+            >
               {shownTitle}
-              <IconExternal size={14} className="ml-1.5 inline-block -translate-y-px align-baseline text-subtle group-hover/t:text-accent" />
+              <IconExternal
+                size={14}
+                className="ml-1.5 inline-block -translate-y-px align-baseline text-subtle group-hover/t:text-accent"
+              />
               <span className="sr-only"> (nouvel onglet)</span>
             </a>
           ) : (
@@ -145,27 +243,46 @@ export function CardText(props: Props) {
           {switcher && <div className="order-first sm:hidden">{switcher}</div>}
         </div>
       )}
-      {preview && (
-        <p id={textId} className="m-0 mt-3 max-w-prose text-base/7 text-body" lang={textLang}>
+      {/* Une fois l'article ouvert, son début remplace l'extrait (même texte) ; un résumé IA reste */}
+      {preview && !(articleOk && !isAiText) && (
+        <p
+          id={textId}
+          className="m-0 mt-3 max-w-prose text-base/7 text-body"
+          lang={textLang}
+        >
           {isAiText && (
-            <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-subtle">Résumé IA</span>
+            <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-subtle">
+              Résumé IA
+            </span>
           )}
           {expanded ? shownText : preview}
         </p>
       )}
       {showWhy && expanded && (
         <p className="m-0 mt-2 max-w-prose text-base/7 text-body" lang="fr">
+          {frTag}
           <span className="font-semibold text-fg">Pourquoi ça compte : </span>
           {why}
         </p>
       )}
+      {open &&
+        (canRead ? (
+          <ArticlePanel
+            id={articleId}
+            res={article}
+            pending={loading}
+            href={href}
+          />
+        ) : (
+          href && <SourceLinks id={articleId} href={href} />
+        ))}
       {hasMore && (
         <button
           type="button"
-          onClick={() => setOpen(!open)}
-          data-ev="expand"
+          onClick={toggle}
+          data-ev={canRead ? "open_article_text" : "expand"}
           aria-expanded={open}
-          aria-controls={textId}
+          aria-controls={open ? articleId : textId}
           className="mt-1 inline-flex min-h-9 w-fit items-center gap-1 text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
         >
           {open ? "Réduire" : "Lire la suite"}
@@ -181,11 +298,20 @@ export function CardText(props: Props) {
             aria-controls={long ? longId : undefined}
             className="mt-1 inline-flex min-h-9 w-fit items-center gap-1 text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
           >
-            {long ? "Fermer la version longue" : `Lire la version longue en français (${longMinutes} min)`}
+            {!long && frTag}
+            {long
+              ? "Fermer la version longue"
+              : `Version longue (${longMinutes} min)`}
           </button>
           {long && (
-            <div id={longId} lang="fr" className="mt-2 flex max-w-prose flex-col gap-3 border-l-2 border-accent/40 pl-4 text-base/7 text-body">
-              <span className="text-xs font-semibold uppercase tracking-wider text-subtle">Version longue rédigée par l&apos;IA d&apos;après l&apos;article</span>
+            <div
+              id={longId}
+              lang="fr"
+              className="mt-2 flex max-w-prose flex-col gap-3 border-l-2 border-accent/40 pl-4 text-base/7 text-body"
+            >
+              <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+                Version longue rédigée par l&apos;IA d&apos;après l&apos;article
+              </span>
               {longFr
                 .split(/\n\s*\n/)
                 .map((p) => p.trim())
@@ -196,7 +322,12 @@ export function CardText(props: Props) {
                   </p>
                 ))}
               {href && (
-                <a href={href} target="_blank" rel="noreferrer noopener" className="w-fit text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="w-fit text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
+                >
                   Lire l&apos;article d&apos;origine
                   <span className="sr-only"> (nouvel onglet)</span>
                 </a>
@@ -205,67 +336,104 @@ export function CardText(props: Props) {
           )}
         </>
       )}
-      {readId && !translatedFrom && <ReadHere id={readId} href={href} />}
       {children && <div className={hasMore ? "mt-2" : "mt-4"}>{children}</div>}
     </div>
   );
 }
 
 /**
- * « Lire l'article ici » : le texte que la collecte a déjà lu, affiché sur place dans sa langue d'origine
- * (anglais ou français). Chargé seulement au premier clic ; aucun appel IA.
+ * Texte de l'article sous « Lire la suite » : celui que la collecte a déjà lu, dans sa langue d'origine
+ * (anglais ou français), sans menus ni mur payant. Aucun appel IA. Sans texte utilisable, rien de plus
+ * que l'extrait et le lien vers la source.
  */
-function ReadHere({ id, href }: { id: number; href: string | undefined }) {
-  const [open, setOpen] = useState(false);
-  const [res, setRes] = useState<ArticleText | null>(null);
-  const [pending, start] = useTransition();
-  const panelId = useId();
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    if (next && (!res || res.status === "error")) start(async () => setRes(await articleText(id).catch(() => ({ status: "error" }) as const)));
-  };
-  const words = res?.status === "ok" ? res.paragraphs.join(" ").split(/\s+/).length : 0;
+function ArticlePanel({
+  id,
+  res,
+  pending,
+  href,
+}: {
+  id: string;
+  res: ArticleText | null;
+  pending: boolean;
+  href: string | undefined;
+}) {
+  if (pending || !res)
+    return (
+      <span id={id} aria-busy="true" className="mt-3 text-sm text-muted">
+        Chargement de l&apos;article…
+      </span>
+    );
+  if (res.status === "error")
+    return (
+      <span id={id} className="mt-3 text-sm text-muted">
+        Le texte de l&apos;article n&apos;a pas pu être chargé. Réduis puis
+        rouvre pour réessayer.
+      </span>
+    );
+  if (res.status === "none")
+    return href ? (
+      <SourceLinks
+        id={id}
+        href={href}
+        note="Le texte complet n'est pas lisible ici (article payant ou page illisible)."
+      />
+    ) : null;
+  const words = res.paragraphs.join(" ").split(/\s+/).length;
   return (
-    <>
-      <button
-        type="button"
-        onClick={toggle}
-        data-ev="open_article_text"
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        className="mt-1 inline-flex min-h-9 w-fit items-center gap-1 text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent"
+    <div
+      id={id}
+      className="mt-3 flex max-w-prose flex-col gap-3 border-l-2 border-line-strong pl-4 text-base/7 text-body"
+    >
+      <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+        Article{res.source ? ` · ${res.source}` : ""} ·{" "}
+        {Math.max(1, Math.round(words / 220))} min
+      </span>
+      {res.paragraphs.map((p, i) => (
+        <p key={i} className="m-0 [overflow-wrap:anywhere]">
+          {p}
+        </p>
+      ))}
+      {(res.url || href) && <SourceLinks href={(res.url ?? href)!} />}
+    </div>
+  );
+}
+
+const LINK =
+  "text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent";
+
+/**
+ * Liens vers l'article : la source, et sa dernière copie sur archive.ph (choix d'Emmanuel, 1er décembre),
+ * pour un article payant. Ouverts dans un nouvel onglet ; le site ne va rien chercher dans l'archive.
+ */
+function SourceLinks({
+  id,
+  href,
+  note,
+}: {
+  id?: string;
+  href: string;
+  note?: string;
+}) {
+  return (
+    <p
+      id={id}
+      className="m-0 mt-3 flex max-w-prose flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted"
+    >
+      {note && <span className="w-full">{note}</span>}
+      <a href={href} target="_blank" rel="noreferrer noopener" className={LINK}>
+        Lire sur le site de la source
+        <span className="sr-only"> (nouvel onglet)</span>
+      </a>
+      <span aria-hidden="true">·</span>
+      <a
+        href={`https://archive.ph/newest/${href}`}
+        target="_blank"
+        rel="noreferrer noopener"
+        className={LINK}
       >
-        {open ? "Fermer l'article" : "Lire l'article ici"}
-      </button>
-      {open && (
-        <div id={panelId} aria-busy={pending} className="mt-2 flex max-w-prose flex-col gap-3 border-l-2 border-line-strong pl-4 text-base/7 text-body">
-          {pending || !res ? (
-            <span className="text-sm text-muted">Chargement du texte…</span>
-          ) : res.status === "ok" ? (
-            <>
-              <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
-                Texte de l&apos;article{res.source ? ` · ${res.source}` : ""} · {Math.max(1, Math.round(words / 220))} min
-              </span>
-              {res.paragraphs.map((p, i) => (
-                <p key={i} className="m-0 [overflow-wrap:anywhere]">
-                  {p}
-                </p>
-              ))}
-              {(res.url || href) && (
-                <a href={res.url ?? href} target="_blank" rel="noreferrer noopener" className="w-fit text-sm text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
-                  Ouvrir la source (texte parfois coupé ici)
-                  <span className="sr-only"> (nouvel onglet)</span>
-                </a>
-              )}
-            </>
-          ) : res.status === "none" ? (
-            <span className="text-sm text-muted">Pas de texte plus complet que l&apos;extrait pour cette news.</span>
-          ) : (
-            <span className="text-sm text-muted">Le texte n&apos;a pas pu être chargé. Réessaie en refermant puis rouvrant.</span>
-          )}
-        </div>
-      )}
-    </>
+        Ouvrir dans une archive
+        <span className="sr-only"> (archive.ph, nouvel onglet)</span>
+      </a>
+    </p>
   );
 }
