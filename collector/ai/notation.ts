@@ -82,10 +82,28 @@ function readResults(base: string, tag: "h" | "s"): { results: Map<number, Res>;
   return { results, missing };
 }
 
-/** Une news mérite la reprise par Sonnet : jugée importante par Haiku, masquée par lui, ou pas notée du tout */
+/**
+ * Une news mérite la reprise par Sonnet : jugée importante par Haiku, masquée comme promo ou spam, ou pas notée du tout.
+ * Un masquage « vide » n'est pas repris (passage du 01/12 13 h UTC : 188 reprises sur 300, trop cher).
+ */
 function needsReview(r: Res | undefined): boolean {
   if (!r) return true;
-  return (typeof r.fit === "number" && r.fit >= 2) || (r.hide !== null && r.hide !== undefined);
+  return (typeof r.fit === "number" && r.fit >= 2) || r.hide === "promo" || r.hide === "spam";
+}
+
+/** Texte raccourci pour Sonnet : il reprend la note et les textes, pas les champs détaillés (moitié moins à lire) */
+function slim(it: Item): Item {
+  const articles = Array.isArray(it.articles) ? (it.articles as Record<string, unknown>[]) : [];
+  let first = true;
+  return {
+    ...it,
+    articles: articles.map((a) => {
+      if (typeof a.content !== "string" || !a.content) return a;
+      const max = first ? 1500 : 300;
+      first = false;
+      return { ...a, content: a.content.slice(0, max) };
+    }),
+  };
 }
 
 /** Répare ce qui peut l'être sans relire la news ; renvoie null si l'entrée reste inutilisable */
@@ -140,9 +158,9 @@ function main() {
     const { results, missing } = readResults(base, "h");
     if (missing.length) console.log(`Parts Haiku sans résultat lisible : ${missing.join(", ")} (leurs news passent toutes à Sonnet).`);
     const items = lot.items.filter((i) => needsReview(results.get(i.id)));
-    console.log(`${results.size} news notées par Haiku ; ${items.length} à reprendre par Sonnet (importantes, masquées ou manquantes).`);
+    console.log(`${results.size} news notées par Haiku ; ${items.length} à reprendre par Sonnet (importantes, promo ou spam, manquantes).`);
     if (!items.length) return clean(base, "s");
-    writeParts(base, "s", ctx, chunk(ctx, items, SONNET_MAX));
+    writeParts(base, "s", ctx, chunk(ctx, items.map(slim), SONNET_MAX));
     return;
   }
 
