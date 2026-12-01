@@ -580,6 +580,7 @@ function signalsOf(c: Cluster, d: Info, now: number): CardSignals {
     spectre: { o: trust.officiel, p: trust.presse, a: trust.agregateur, x: trust.x },
     lifeText: lifeText(life),
     lifeRatio: life.ratio,
+    expired: life.expired,
     lifeTitle: `Durée de vie d'une ${life.kindLabel} : ${Math.round(life.total)} h, relancée à chaque reprise`,
     readWhen: c.memory ? readWhen(c.memory.readAt, now) : null,
   };
@@ -608,9 +609,15 @@ export function NewsCard({
 }) {
   const d = describe(c);
   if (d.awaitingTranslation) return null;
+  const signals = signalsOf(c, d, Date.now());
   return (
     <Dismissable clusterId={c.id}>
-      <article data-cid={c.id} className="border-b border-line py-6">
+      <article
+        data-cid={c.id}
+        data-expired={signals.expired || undefined}
+        style={{ "--pv-fade": signals.expired ? 0.45 : (0.55 + 0.45 * Math.min(1, signals.lifeRatio * 1.6)).toFixed(2) } as React.CSSProperties}
+        className="border-b border-line py-6"
+      >
         <CarteSite
           id={c.id}
           size={size}
@@ -631,7 +638,7 @@ export function NewsCard({
           popularity={c.popularity}
           verdict={c.verdict}
           verdictReason={c.verdict_reason}
-          signals={signalsOf(c, d, Date.now())}
+          signals={signals}
           meta={<MetaLine d={d} category={categoryName} isNew={isNew} topics={topicsOf(c, topics)} />}
           sources={<SourceDetails c={c} d={d} />}
           note={

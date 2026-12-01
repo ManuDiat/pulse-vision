@@ -17,6 +17,7 @@ import { toBubbles } from "@/lib/bubbles";
 import { viewHref } from "@/lib/viewdata";
 import { TierTitle } from "@/components/Magnitude";
 import { BriefList, Card, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
+import { Peremption } from "@/components/Peremption";
 import { LIGHT_SELECT, buildTiers, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
@@ -154,7 +155,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-10 lg:flex-row lg:gap-14">
-      <div className="flex min-w-0 max-w-3xl flex-1 flex-col gap-10">
+      <Peremption mode="fade" className="flex min-w-0 max-w-3xl flex-1 flex-col gap-10">
         <CollectAlerts s={status} />
 
         <header className="flex flex-col gap-3">
@@ -333,7 +334,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
             Fin du briefing. <Link href={filHref} className={link}>Toutes les news {period === "7j" ? "des 72 dernières heures" : scopeLabel} dans le fil</Link>
           </p>
         )}
-      </div>
+      </Peremption>
 
       {anyNews && (
         <aside className="hidden w-52 shrink-0 lg:block">
