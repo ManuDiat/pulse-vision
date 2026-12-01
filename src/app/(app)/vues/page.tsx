@@ -1,4 +1,5 @@
 import { getReadLang } from "@/lib/readlang-server";
+import { serverChrono } from "@/lib/server-chrono";
 import Link from "next/link";
 import { db } from "@/lib/supabase";
 import { colorOf } from "@/components/BubbleMap";
@@ -388,6 +389,8 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   if (!view || !Component) return <Index suivi={one(p.suivi)} tri={one(p.tri)} avis={one(p.avis)} usage={one(p.usage)} />;
 
   const supabase = db();
+  // Chrono serveur : jusqu'aux news de la période (les vues qui font leurs propres lectures les font ensuite)
+  const chrono = serverChrono("/vues", view.slug);
   const topicFilterable = !NOT_TOPIC_FILTERABLE.has(view.slug);
   // Lectures indépendantes en parallèle : chaque aller-retour vers la base compte dans le temps d'ouverture
   const [ratings, { data: categories }, topics, hiddenActors] = await Promise.all([
@@ -432,6 +435,7 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
         actorList.map((a) => a.test),
       )
     : { rows: [], dossiers: new Map(), error: null };
+  chrono.done();
   // Seuls des paramètres validés arrivent aux vues : identifiants entiers, choix dans une liste fermée
   const id = (v: string | undefined) => (v && /^\d{1,12}$/.test(v) ? v : undefined);
   const short = (v: string | undefined, re: RegExp) => (v && re.test(v) ? v : undefined);

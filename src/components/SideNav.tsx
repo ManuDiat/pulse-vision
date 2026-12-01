@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { HoverLink } from "./HoverLink";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { PaletteButton } from "./CommandPalette";
@@ -219,11 +220,11 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
     const n = count(m.href);
     return (
       <li key={m.href} className="group/row relative flex items-center">
-        <Link href={alert && !active ? "/reglages?filtre=erreur" : m.href} aria-current={active ? "page" : undefined} className={`${row(active)} pr-9`}>
+        <HoverLink href={alert && !active ? "/reglages?filtre=erreur" : m.href} aria-current={active ? "page" : undefined} className={`${row(active)} pr-9`}>
           <m.Icon size={18} className={active ? "text-accent" : ""} />
           <span className="truncate">{m.label}</span>
           {alert ? <Alert /> : <Fresh n={n} label="nouvelles depuis ta dernière visite" />}
-        </Link>
+        </HoverLink>
         <button
           type="button"
           onClick={() => togglePin(m.href)}
@@ -270,7 +271,7 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
         const b = live.topics[t.id]?.buckets ?? [];
         return (
           <li key={t.slug} className="flex">
-            <Link href={`/fil?sujet=${encodeURIComponent(t.slug)}`} aria-current={on ? "page" : undefined} className={row(on)}>
+            <HoverLink href={`/fil?sujet=${encodeURIComponent(t.slug)}`} aria-current={on ? "page" : undefined} className={row(on)}>
               <IconFollow className={on ? "text-accent" : "text-subtle"} />
               <span className="min-w-0 flex-1 truncate">{t.name}</span>
               {n > 0 && (
@@ -282,7 +283,7 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
               )}
               <span className="sr-only">{n} news en 24 h</span>
               {fresh > 0 && <Fresh n={fresh} label="nouvelles depuis ta dernière visite" />}
-            </Link>
+            </HoverLink>
           </li>
         );
       })}
@@ -305,10 +306,10 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
     <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
       {categories.map((c) => (
         <li key={c.slug} className="flex">
-          <Link href={`/fil?cat=${encodeURIComponent(c.slug)}`} aria-current={cat === c.slug ? "page" : undefined} className={row(cat === c.slug)}>
+          <HoverLink href={`/fil?cat=${encodeURIComponent(c.slug)}`} aria-current={cat === c.slug ? "page" : undefined} className={row(cat === c.slug)}>
             <CategoryIcon slug={c.slug} className={cat === c.slug ? "text-accent" : "text-subtle"} />
             <span className="truncate">{c.name}</span>
-          </Link>
+          </HoverLink>
         </li>
       ))}
     </ul>
@@ -386,11 +387,11 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
               const n = count(m.href);
               return (
                 <li key={m.href}>
-                  <Link href={m.href} aria-current={active ? "page" : undefined} title={m.label} className={`relative grid h-10 w-10 place-items-center rounded-lg ${active ? "bg-card text-accent" : "text-muted hover:bg-card/60 hover:text-fg"}`}>
+                  <HoverLink href={m.href} aria-current={active ? "page" : undefined} title={m.label} className={`relative grid h-10 w-10 place-items-center rounded-lg ${active ? "bg-card text-accent" : "text-muted hover:bg-card/60 hover:text-fg"}`}>
                     <m.Icon size={18} />
                     <span className="sr-only">{m.label}</span>
                     {n ? <RailDot n={n} /> : null}
-                  </Link>
+                  </HoverLink>
                 </li>
               );
             })}
@@ -465,11 +466,11 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
             const n = count(m.href);
             return (
               <li key={m.href}>
-                <Link href={m.href} aria-current={active ? "page" : undefined} className={`relative flex w-16 flex-col items-center gap-0.5 text-[10px] ${active ? "text-accent" : "text-subtle"}`}>
+                <HoverLink href={m.href} aria-current={active ? "page" : undefined} className={`relative flex w-16 flex-col items-center gap-0.5 text-[10px] ${active ? "text-accent" : "text-subtle"}`}>
                   <m.Icon size={20} />
                   <span className="max-w-full truncate">{m.short ?? m.label}</span>
                   {n ? <span className="absolute -top-1 right-2.5 grid h-4 min-w-4 place-items-center rounded-full bg-fresh px-1 text-[9px] font-bold text-bg">{n > 99 ? "99+" : n}</span> : null}
-                </Link>
+                </HoverLink>
               </li>
             );
           })}

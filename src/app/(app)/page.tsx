@@ -18,6 +18,7 @@ import { viewHref } from "@/lib/viewdata";
 import { TierTitle } from "@/components/Magnitude";
 import { BriefList, Card, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
 import { Peremption } from "@/components/Peremption";
+import { serverChrono } from "@/lib/server-chrono";
 import { LIGHT_SELECT, buildTiers, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +44,7 @@ const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : u
 
 export default async function Briefing({ searchParams }: { searchParams: Promise<Params> }) {
   const p = await searchParams;
+  const chrono = serverChrono("/");
   const asked = one(p.periode);
   const period: Period = asked && Object.hasOwn(PERIODS, asked) ? (asked as Period) : DEFAULT_PERIOD;
   const [periodLabel, hours] = PERIODS[period];
@@ -66,46 +68,57 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   };
 
   const loadMain = async () => {
-    const { data: light, error } = await fetchPaged<LightRow & { kind: string | null; scored_at: string | null }>((from, to) =>
+    const { data: light, error } = await chrono.time("p_lecture", fetchPaged<LightRow & { kind: string | null; scored_at: string | null }>((from, to) =>
       inWindow(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
         .eq("x_only", false)
         .order("first_at", { ascending: false })
         .order("id", { ascending: false })
         .range(from, to),
-    );
+    ));
     if (error) return { error, rows: [] as Ranked[], pending: 0, total: 0, names: new Map<number, string>() };
     // Les dépôts de code bruts restent dans le fil ; les news pas encore notées attendent leur résumé
     const usable = light.filter((c) => c.scored_at && c.kind !== "depot");
-    const ranked = await rankRows(supabase, usable, hours);
-    if (ranked.error) return { error: ranked.error, rows: [] as Ranked[], pending: 0, total: 0, names: new Map<number, string>() };
     const dossierIds = [...new Set(usable.map((c) => c.dossier_id).filter((d): d is number => d != null))];
     const names = new Map<number, string>();
-    // Un nom manquant n'empêche pas de grouper : on prend alors le titre de l'épisode principal
-    for (const part of chunks(dossierIds)) {
-      const { data: ds } = await supabase.from("dossiers").select("id, title_fr").in("id", part);
-      for (const d of (ds ?? []) as { id: number; title_fr: string }[]) names.set(d.id, d.title_fr);
-    }
+    // Noms des dossiers lus en même temps que le classement (rien ne les relie)
+    const [ranked] = await Promise.all([
+      chrono.time("p_classement", rankRows(supabase, usable, hours)),
+      chrono.time(
+        "p_dossiers",
+        Promise.all(
+          chunks(dossierIds).map(async (part) => {
+            // Un nom manquant n'empêche pas de grouper : on prend alors le titre de l'épisode principal
+            const { data: ds } = await supabase.from("dossiers").select("id, title_fr").in("id", part);
+            for (const d of (ds ?? []) as { id: number; title_fr: string }[]) names.set(d.id, d.title_fr);
+          }),
+        ),
+      ),
+    ]);
+    if (ranked.error) return { error: ranked.error, rows: [] as Ranked[], pending: 0, total: 0, names: new Map<number, string>() };
     return { error: null, rows: ranked.rows, pending: light.filter((c) => !c.scored_at).length, total: light.length, names };
   };
 
   const [main, gemsRes, status, topicList, trends, brief] = await Promise.all([
-    loadMain(),
+    chrono.time("principal", loadMain()),
     inWindow(supabase.from("clusters").select(CLUSTER_SELECT))
       .eq("x_only", true)
       .not("scored_at", "is", null)
       .order("relevance", { ascending: false, nullsFirst: false })
       .order("popularity", { ascending: false })
       .limit(GEMS_COUNT),
-    getCollectStatus(),
+    chrono.time("statut", getCollectStatus()),
     getTopics(),
-    getTrends(),
+    chrono.time("tendances", getTrends()),
     getBrief(),
   ]);
+  chrono.step("lectures");
   const tiersRes = main.error ? { tiers: null, error: main.error } : await buildTiers(supabase, main.rows, TIER_LIMITS);
+  chrono.step("etages");
   const tiers = tiersRes.tiers;
   const error = main.error ?? tiersRes.error;
   const shown = new Set(tiers ? [...tiers.une, ...tiers.pourToi, ...tiers.notables, ...tiers.brief].map((c) => c.id) : []);
   await withShown(main.rows as (Ranked & TitleFields)[]);
+  chrono.done();
   const bubbles = toBubbles(main.rows, main.names, shown, period === "7j" ? BUBBLES_MAX.week : BUBBLES_MAX.short, undefined, (id) =>
     viewHref({ periode: period, theme: theme?.slug }, "loupe", { news: id }),
   );

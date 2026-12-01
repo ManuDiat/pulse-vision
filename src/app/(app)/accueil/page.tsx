@@ -13,6 +13,7 @@ import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { BubbleMap, colorOf } from "@/components/BubbleMap";
 import { toBubbles } from "@/lib/bubbles";
 import { Dismissable } from "@/components/Dismissable";
+import { serverChrono } from "@/lib/server-chrono";
 import { LIGHT_SELECT, byPriority, chunks, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 import { parseExtra } from "@/components/ViewsStatut";
 import { viewHref } from "@/lib/viewdata";
@@ -145,6 +146,7 @@ async function loadRisingBlock(supabase: ReturnType<typeof db>): Promise<RisingI
 }
 
 export default async function Accueil() {
+  const chrono = serverChrono("/accueil");
   const supabase = db();
   const now = Date.now();
   const jar = await cookies();
@@ -241,10 +243,12 @@ export default async function Accueil() {
   const windowIds = new Set(usable.map((c) => c.id));
   const late = lateRes.data.filter((c) => c.kind !== "depot" && !windowIds.has(c.id));
   const moved = movedRes.data.filter((c) => c.kind !== "depot" && !lateIds.has(c.id));
+  chrono.step("lectures");
   const [rankedWindow, rankedMoved] = await Promise.all([
     rankRows(supabase, [...usable.filter((c) => c.scored_at), ...late], hours),
     rankRows(supabase, moved, hours),
   ]);
+  chrono.step("classement");
   const rankedFresh = { rows: rankedWindow.rows.filter((r) => Date.parse(r.first_at) >= sinceMs || lateIds.has(r.id)) };
 
   // Nouveau : pour toi (pertinence, « Intéressant », suivi) ou majeure ; une news par dossier
@@ -277,6 +281,7 @@ export default async function Accueil() {
     loadDossierNames(),
   ]);
 
+  chrono.step("news_completes");
   // Le « Ce qui est neuf » suit la langue de lecture du menu (anglais en VO)
   const readLang = await getReadLang();
   const rising = await risingPromise;
@@ -316,6 +321,7 @@ export default async function Accueil() {
 
   // Carte du jour (dayRows et names lus plus haut)
   await withShown(dayRows as (Ranked & TitleFields)[]);
+  chrono.done();
   const bubbles = toBubbles(dayRows, names, null, 7, (id) => viewHref({ periode: "24h" }, "loupe", { news: id }));
 
   // Échéances des 14 prochains jours (date au jour près), sans doublon
