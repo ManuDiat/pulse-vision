@@ -220,3 +220,16 @@ const TOPIC_VIEW_PATHS: Record<string, React.ReactNode> = {
 export function TopicViewIcon({ name, size = 18, className = "" }: { name: string; size?: number; className?: string }) {
   return <Svg size={size} className={className}>{TOPIC_VIEW_PATHS[name] ?? TOPIC_VIEW_PATHS.lines}</Svg>;
 }
+
+/** Vues « site vivant » (La Une, Une à la fois, Bureau des inconnues, Banc d'essai du tri, Écran mural ambiant) */
+export const IconVPlay = (p: P) => <Svg {...p}><path d="M7 4.5v15l12-7.5z" /></Svg>;
+export const IconVPause = (p: P) => <Svg {...p}><path d="M8 5v14m8-14v14" /></Svg>;
+export const IconVFullscreen = (p: P) => <Svg {...p}><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" /></Svg>;
+export const IconVSkip = (p: P) => <Svg {...p}><path d="M5 5l8 7-8 7M15 5v14" /></Svg>;
+export const IconVLock = (p: P) => <Svg {...p}><rect x="5" y="10.5" width="14" height="10" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></Svg>;
+export const IconVOpen = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8.5" strokeDasharray="3 2.6" /></Svg>;
+export const IconVHalf = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none" /></Svg>;
+export const IconVDone = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="m8.5 12 2.5 2.5 4.5-5" /></Svg>;
+export const IconVChevronLeft = (p: P) => <Svg {...p}><path d="m14.5 6-6 6 6 6" /></Svg>;
+export const IconVChevronRight = (p: P) => <Svg {...p}><path d="m9.5 6 6 6-6 6" /></Svg>;
+export const IconVSun = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2m0 15v2M4.6 4.6 6 6m12 12 1.4 1.4M2.5 12h2m15 0h2M4.6 19.4 6 18M18 6l1.4-1.4" /></Svg>;

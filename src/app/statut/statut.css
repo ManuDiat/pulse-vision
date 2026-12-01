@@ -42,7 +42,9 @@
   &[data-level="err"] .clock .beat { background: var(--coral); }
   &[data-level="unknown"] .clock .beat { background: var(--subtle); animation: none; }
   & .bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
-  & .tabs { display: flex; gap: 2px; min-width: 0; }
+  & .tabs { display: flex; gap: 2px; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  & .tabs::-webkit-scrollbar { display: none; }
+  & .tab { flex-shrink: 0; white-space: nowrap; }
   & .tab { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding: 8px 12px 10px; border: 0; background: none; cursor: pointer; color: var(--muted); border-radius: 8px 8px 0 0; text-align: left; }
   & .tab b { font-size: 12px; font-weight: 600; letter-spacing: .08em; color: var(--subtle); }
   & .tab span { font-family: var(--serif); font-size: 15px; font-weight: 600; line-height: 1.2; }

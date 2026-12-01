@@ -50,6 +50,8 @@ export const NOT_TOPIC_FILTERABLE = new Set([
   "feux", "source-sujet", "passerelles", "couverture", "essai-sujet",
   // Vues sur l'historique (29/11) : elles lisent toute la base, la courbe de 90 jours choisit son sujet elle-même
   "ampleur-recurrente", "il-y-a-un-mois", "mots-qui-montent", "sujets-jumeaux", "habitude",
+  // Site vivant (01/12) : les éditions de La Une et les questions permanentes ont leurs propres lectures
+  "la-une", "inconnues",
 ]);
 
 /**
@@ -69,10 +71,10 @@ export const needsViewRows = (slug: string) => !NOT_TOPIC_FILTERABLE.has(slug) |
 export const NO_PERIOD = new Set([
   "accord", "mon-journal", "par-date", "trous", "stabilite", "plancher", "persistants", "cohortes", "ampleur-recurrente", "il-y-a-un-mois",
   "courbe-90-jours", "mots-qui-montent", "sujets-jumeaux", "argent-theme", "compteur-milliards", "investisseurs", "jours-semaine", "couvertures",
-  "semaine-semaine", "mois",
+  "semaine-semaine", "mois", "la-une", "inconnues",
 ]);
 /** Vues qui ne lisent pas non plus le thème : le volet de filtres n'y est pas montré quand elles ne lisent pas non plus les sujets */
 export const NO_THEME = new Set([
   "accord", "mon-journal", "par-date", "trous", "stabilite", "persistants", "cohortes", "ampleur-recurrente", "il-y-a-un-mois", "courbe-90-jours",
-  "mots-qui-montent", "sujets-jumeaux", "couvertures", "semaine-semaine", "mois",
+  "mots-qui-montent", "sujets-jumeaux", "couvertures", "semaine-semaine", "mois", "la-une", "inconnues",
 ]);

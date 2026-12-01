@@ -8,7 +8,7 @@
 import { useRef, type ReactNode } from "react";
 import { COL, fitCanvas, hatch, IArchive, ICost, IBase, IQueue, ISources, IX, Pins, Reserves, rgba, sans, Soon, useCanvasLoop, Verdict } from "./common";
 import { dateTime, dayFr, dubaiHour, dur, fr, hm, MIN, QUEUE_HIGH, type Model, type NextRow } from "./model";
-import { DB_LIMIT_MB, DB_WARN_MB, SCHEDULE } from "@/lib/statut-types";
+import { DB_LIMIT_MB, DB_WARN_MB, NOTATION_EVERY, SCHEDULE } from "@/lib/statut-types";
 
 const pad = (n: number) => (n < 10 ? "0" : "") + n;
 
@@ -92,7 +92,6 @@ function Nexts({ m }: { m: Model }) {
   rows.push({ key: "col", t: m.next.collect, label: "Collecte horaire", note: `dans ${dur(m.next.collect - now)}`, cls: "" });
   const x = m.lastX;
   rows.push({ key: "x", t: m.next.collect + (SCHEDULE.x - SCHEDULE.collect) * MIN, label: "Comptes X", note: x && x.xPause ? "en pause, compte verrouillé" : x && x.seen !== undefined ? (x.deferred ? `${fr(Math.max(0, x.seen - x.deferred - (x.failedCount ?? 0)))} lus, ${fr(x.deferred)} reportés` : `${fr(x.seen)} comptes`) : "juste après la collecte", cls: "" });
-  rows.push({ key: "sec", t: m.next.secours, label: "Collecte de secours", note: m.next.secoursArmed && m.pendingCollect ? "armée" : "seulement si besoin", cls: m.next.secoursArmed && m.pendingCollect ? "run" : "" });
   rows.push({ key: "tri", t: m.next.notation, label: "Tri IA", note: m.queue !== null ? `file ${fr(m.queue)} news` : `dans ${dur(m.next.notation - now)}`, cls: "" });
   rows.sort((a, b) => a.t - b.t);
   return (
@@ -294,7 +293,7 @@ export function StyleChrono({ model }: { model: Model }) {
     }
     // repères prévus
     const armed = m.next.secoursArmed && !!m.pendingCollect;
-    const MK: [number, string][] = [[SCHEDULE.collect, "collecte"], [SCHEDULE.x, "X"], [SCHEDULE.secours, "secours"], [SCHEDULE.notation, "tri IA"]];
+    const MK: [number, string][] = [[SCHEDULE.collect, "collecte"], [SCHEDULE.x, "X"], [SCHEDULE.notation, "tri IA"]];
     MK.forEach(([mm, label]) => {
       const a = A(mm), r = R * 0.815, isSec = mm === SCHEDULE.secours, on = isSec && armed;
       const pul = on && !reduced ? 0.6 + 0.4 * Math.sin(ts / 300) : 1;
@@ -396,7 +395,7 @@ export function StyleChrono({ model }: { model: Model }) {
             <Core m={model} />
           </div>
           <p className="cap">
-            Anneau extérieur : les 24 dernières heures, une case par heure (hachures pour un passage manqué, liseré ambre pour une collecte partie après :50, trait ambre pour le tri). Cadran intérieur : l’heure en cours, repères prévus à :{SCHEDULE.collect}, :{SCHEDULE.x}, :{SCHEDULE.secours} et :{SCHEDULE.notation}, traces de ce qui a réellement tourné.
+            Anneau extérieur : les 24 dernières heures, une case par heure (hachures pour un passage manqué, liseré ambre pour une collecte partie après :50, trait ambre pour le tri). Cadran intérieur : l’heure en cours, repères prévus à :{SCHEDULE.collect} et :{SCHEDULE.x} (et :{SCHEDULE.notation} pour le tri IA, toutes les {NOTATION_EVERY} heures), traces de ce qui a réellement tourné.
           </p>
         </div>
         <div className="side6">
