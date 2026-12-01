@@ -12,6 +12,7 @@ import { FeedbackButtons } from "@/components/FeedbackButtons";
 import { ReadLangSwitch } from "@/components/ReadLang";
 import { MODES, type ModeKey, type SectionKey } from "./modes";
 import { CardPrefSwitch, CarteAdaptive, useCardPref } from "./CarteAdaptive";
+import { lifeOf } from "./signaux";
 
 export const SW = 1.5;
 export const AMBER = "#f0bc70";
@@ -56,11 +57,11 @@ export function Flag({ n }: { n: Pick<LaboNews, "flag"> }) {
 }
 
 /** Une ligne de news : point du thème, titre, méta ; un clic ouvre la lecture */
-export function Row({ n, c, noTheme = false }: { n: LaboNews; c: Ctx; noTheme?: boolean }) {
+export function Row({ n, c, noTheme = false, fade }: { n: LaboNews; c: Ctx; noTheme?: boolean; fade?: number }) {
   const t = themeOf(c.d, n.theme);
   const fresh = n.isNew || c.arrived.has(n.id);
   return (
-    <button type="button" className={`lb-row${fresh ? " nw" : ""}${c.reading === n.id ? " on" : ""}`} onClick={() => c.open(n.id)}>
+    <button type="button" className={`lb-row${fresh ? " nw" : ""}${c.reading === n.id ? " on" : ""}`} style={fade !== undefined ? { opacity: fade } : undefined} onClick={() => c.open(n.id)}>
       <span className="lb-dot" style={{ background: t.color }} aria-hidden="true" />
       <span className="lb-row-t">
         <b>{n.title}</b>
@@ -80,13 +81,26 @@ export function Row({ n, c, noTheme = false }: { n: LaboNews; c: Ctx; noTheme?: 
   );
 }
 
-export function Feed({ items, c, empty = "Rien ici pour le moment.", noTheme }: { items: LaboNews[]; c: Ctx; empty?: string; noTheme?: boolean }) {
+export function Feed({ items, c, empty = "Rien ici pour le moment.", noTheme, perime }: { items: LaboNews[]; c: Ctx; empty?: string; noTheme?: boolean; perime?: boolean }) {
+  const [cardPref] = useCardPref();
+  const [showGone, setShowGone] = useState(false);
+  // Péremption (carte adaptative) : une news pâlit à mesure que sa durée de vie s'écoule, puis sort du fil
+  const peremption = !!perime && cardPref === "adaptative";
+  const lives = useMemo(() => (peremption ? new Map(items.map((n) => [n.id, lifeOf(n, c.d.now)])) : null), [peremption, items, c.d.now]);
   if (!items.length) return <p className="lb-empty">{empty}</p>;
+  const gone = lives ? items.filter((n) => lives.get(n.id)!.expired && c.reading !== n.id) : [];
+  const shown = gone.length && !showGone ? items.filter((n) => !gone.includes(n)) : items;
   return (
     <div className="lb-feed">
-      {items.map((n) => (
-        <Row key={n.id} n={n} c={c} noTheme={noTheme} />
-      ))}
+      {shown.map((n) => {
+        const l = lives?.get(n.id);
+        return <Row key={n.id} n={n} c={c} noTheme={noTheme} fade={l ? (l.expired ? 0.4 : 0.55 + 0.45 * Math.min(1, l.ratio * 1.6)) : undefined} />;
+      })}
+      {gone.length > 0 && (
+        <button type="button" className="lb-gone" onClick={() => setShowGone((v) => !v)} aria-expanded={showGone}>
+          {showGone ? "Masquer les news sorties du fil" : `${gone.length} news sortie${gone.length > 1 ? "s" : ""} du fil (durée de vie écoulée)`}
+        </button>
+      )}
     </div>
   );
 }
@@ -281,7 +295,7 @@ export function SectionBody({ c, theme, onTheme }: { c: Ctx; theme?: string | nu
               ))}
             </div>
           )}
-          <Feed items={items} c={c} />
+          <Feed items={items} c={c} perime />
         </>
       );
     }

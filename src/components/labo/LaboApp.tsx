@@ -3,11 +3,12 @@ import "./labo.css";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, Archive, ChevronDown, Compass, FlaskConical, LayoutDashboard, List, MessageCircleQuestion, Pin, SlidersHorizontal, Undo2 } from "lucide-react";
+import { Activity, Archive, ChevronDown, Compass, FlaskConical, LayoutDashboard, List, MessageCircleQuestion, Pin, SlidersHorizontal, Undo2, Move } from "lucide-react";
 import type { LaboData } from "@/lib/labo";
 import { DEFAULT_MODE, MODES, SECTIONS, isModeKey, type ModeKey, type SectionKey } from "./modes";
 import { Reader, SW, byNews, hm, type Ctx } from "./parts";
 import { CardPrefSwitch } from "./CarteAdaptive";
+import { Quadrant } from "./Quadrant";
 import { ModeOptique } from "./ModeOptique";
 import { ModeStrates } from "./ModeStrates";
 import { ModeConstellation } from "./ModeConstellation";
@@ -60,6 +61,7 @@ export function LaboApp({ data, initialMode, initialSection }: { data: LaboData;
   const [section, setSection] = useState<SectionKey>(initialSection);
   const [reading, setReading] = useState<number | null>(null);
   const [menu, setMenu] = useState(false);
+  const [tri, setTri] = useState(false);
   const firstIds = useRef<Set<number> | null>(null);
   if (!firstIds.current) firstIds.current = new Set(data.news.map((n) => n.id));
   const arrived = useMemo(() => new Set(data.news.filter((n) => !firstIds.current!.has(n.id)).map((n) => n.id)), [data.news]);
@@ -181,6 +183,10 @@ export function LaboApp({ data, initialMode, initialSection }: { data: LaboData;
           })}
         </nav>
         <div className="lb-top-r">
+          <button type="button" className="lb-btn ghost" onClick={() => setTri(true)} title="Tri rapide : une news à la fois, quatre directions">
+            <Move size={16} strokeWidth={SW} aria-hidden="true" />
+            <span className="lb-hide-s">Trier</span>
+          </button>
           <div className="lb-menu">
             <button type="button" className="lb-btn" aria-expanded={menu} aria-haspopup="true" onClick={() => setMenu((m) => !m)}>
               <Compass size={16} strokeWidth={SW} aria-hidden="true" />
@@ -221,6 +227,7 @@ export function LaboApp({ data, initialMode, initialSection }: { data: LaboData;
         const View = MODE_VIEW[mode] ?? ModeStrates;
         return <View c={c} />;
       })()}</main>
+      {tri && <Quadrant c={c} onClose={() => setTri(false)} />}
       {overlay && (
         <div className="lb-rdw">
           <div className="lb-scrim" onClick={close} aria-hidden="true" />
