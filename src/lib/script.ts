@@ -11,3 +11,17 @@ export const mostlyNonLatin = (text: string) => {
   return letters.length > 0 && letters.filter((l) => !/\p{Script=Latin}/u.test(l)).length / letters.length >= 0.3;
 };
 
+
+/** Langue probable d'un texte écrit surtout dans une écriture non latine (null sinon) : sert quand ni la notation ni la source ne la donnent */
+export function scriptLang(text: string): string | null {
+  if (!mostlyNonLatin(text)) return null;
+  if (/[぀-ヿｦ-ﾟ]/.test(text)) return "ja";
+  if (/[가-힯]/.test(text)) return "ko";
+  if (/[㐀-鿿豈-﫿]/.test(text)) return "zh";
+  if (/[Ѐ-ӿ]/.test(text)) return "ru";
+  if (/[؀-ۿ]/.test(text)) return "ar";
+  if (/[֐-׿]/.test(text)) return "he";
+  if (/[฀-๿]/.test(text)) return "th";
+  if (/[Ͱ-Ͽ]/.test(text)) return "el";
+  return null;
+}
