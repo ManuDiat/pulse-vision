@@ -4,6 +4,8 @@
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { safeFetch } from "./http";
+import { articleBody } from "../../src/lib/article-quality";
+import { mostlyNonLatin } from "../../src/lib/script";
 
 export const MAX_CHARS = 12_000;
 /** Au-delà, la page est coupée avant l'analyse (mémoire et temps bornés) */
@@ -97,14 +99,21 @@ export function extractPage(html: string, url: string): { text: string | null; h
   } catch {
     /* sans importance */
   }
-  const article = new Readability(document as unknown as Document, { charThreshold: 300 }).parse();
-  const text = htmlToText(article?.content ?? null) ?? cleanText(article?.textContent ?? null);
-  return { text: text && text.length >= MIN_PAGE_CHARS ? text : null, hosts: linkHosts(article?.content ?? null, url) };
+  const article = new Readability(document as unknown as Document, {
+    charThreshold: 300,
+  }).parse();
+  const raw = htmlToText(article?.content ?? null) ?? cleanText(article?.textContent ?? null);
+  // Seulement le corps de l'article : rien si la page n'a rendu que ses menus ou un mur payant
+  // (pas pour les écritures sans espaces, chinois, japonais…, où l'on ne sait pas compter les mots)
+  const body = raw && mostlyNonLatin(raw) ? null : articleBody(raw);
+  const text = !body ? raw : body.ok ? cleanText(body.paragraphs.join("\n\n")) : null;
+  return {
+    text: text && text.length >= MIN_PAGE_CHARS ? text : null,
+    hosts: linkHosts(article?.content ?? null, url),
+  };
 }
 
-export type TextResult =
-  | { status: "ok"; text: string; source: "flux" | "page"; hosts?: string[] }
-  | { status: "vide" | "erreur" | "ignore"; error?: string; hosts?: string[] };
+export type TextResult = { status: "ok"; text: string; source: "flux" | "page"; hosts?: string[] } | { status: "vide" | "erreur" | "ignore"; error?: string; hosts?: string[] };
 
 /**
  * Texte complet d'un article : celui du flux s'il est assez long, sinon celui de la page.
@@ -119,11 +128,12 @@ async function articleTextOnly(url: string, feedText?: string | null): Promise<T
   const fromFeed = cleanText(feedText);
   if (fromFeed && fromFeed.length >= MIN_FEED_CHARS) return { status: "ok", text: fromFeed, source: "flux" };
   // À défaut de mieux, le début donné par le flux, s'il dit quelque chose
-  const fallback: TextResult | null =
-    fromFeed && fromFeed.length >= MIN_FALLBACK_CHARS ? { status: "ok", text: fromFeed, source: "flux" } : null;
+  const fallback: TextResult | null = fromFeed && fromFeed.length >= MIN_FALLBACK_CHARS ? { status: "ok", text: fromFeed, source: "flux" } : null;
   if (shouldSkip(url)) return fallback ?? { status: "ignore" };
   try {
-    const res = await safeFetch(url, { headers: { Accept: "text/html,application/xhtml+xml" } });
+    const res = await safeFetch(url, {
+      headers: { Accept: "text/html,application/xhtml+xml" },
+    });
     const type = res.headers.get("content-type") ?? "";
     if (type && !/text\/html|application\/xhtml\+xml/i.test(type)) return fallback ?? { status: "ignore" };
     const { text, hosts } = extractPage(res.text, url);
@@ -131,6 +141,11 @@ async function articleTextOnly(url: string, feedText?: string | null): Promise<T
     if (text && (!fallback || text.length >= (fromFeed?.length ?? 0))) return { status: "ok", text, source: "page", hosts };
     return fallback ?? { status: "vide" };
   } catch (e) {
-    return fallback ?? { status: "erreur", error: e instanceof Error ? e.message : String(e) };
+    return (
+      fallback ?? {
+        status: "erreur",
+        error: e instanceof Error ? e.message : String(e),
+      }
+    );
   }
 }
