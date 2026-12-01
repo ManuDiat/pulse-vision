@@ -20,6 +20,8 @@ const PAGES: [string, string][] = [
   ["Mes intéressants", "/archives?avis=interessant"],
   ["Dates clés", "/frise"],
   ["Bilans du lundi", "/bilans"],
+  ["Statut", "/statut"],
+  ["Labo", "/labo"],
   ["Réglages", "/reglages"],
   ["Mes sujets (Réglages)", "/reglages?onglet=sujets"],
   ["Acteurs repérés (Réglages)", "/reglages?onglet=sujets#acteurs"],

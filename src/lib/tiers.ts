@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { CLUSTER_SELECT, type Cluster } from "@/components/NewsCard";
 import { magnitudeOf, magnitudeWeight, type Magnitude } from "@/lib/magnitude";
 import { halfLifeFor, priorityOf, weightOf } from "@/lib/priority";
+import { getRising } from "@/lib/rising-server";
 
 export const LIGHT_SELECT = "id, relevance, popularity, first_at, scope, consequence, verdict, category, title_fr, dossier_id, press_reliability";
 export type LightRow = {
@@ -146,11 +147,15 @@ export async function tasteBonus(
 /** Charge en entier les news demandées, dans l'ordre donné */
 export async function loadFull(supabase: SupabaseClient, ids: number[]): Promise<{ byId: Map<number, Cluster>; error: { message: string } | null }> {
   const byId = new Map<number, Cluster>();
+  // Signal « Ça monte » : une lecture par requête (cache), lancée en parallèle des news
+  const rising = getRising();
   for (const part of chunks(ids, 120)) {
     const r = await supabase.from("clusters").select(CLUSTER_SELECT).in("id", part);
     if (r.error) return { byId, error: r.error };
     for (const c of (r.data ?? []) as unknown as Cluster[]) byId.set(c.id, c);
   }
+  const up = await rising;
+  for (const c of byId.values()) c.rising = up.get(c.id) ?? null;
   return { byId, error: null };
 }
 

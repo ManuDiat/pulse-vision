@@ -42,6 +42,7 @@ import {
   Globe,
   AtSign,
   FlaskConical,
+  FlaskRound,
   Users,
   Link as LinkIcon,
   RefreshCw,
@@ -144,6 +145,8 @@ export const IconViews = lucide(LayoutGrid);
 /** Bilan du lundi (menu) */
 export const IconReport = lucide(ClipboardList);
 export const IconStatus = lucide(Activity);
+/** Labo (modes d'accueil expérimentaux) */
+export const IconLab = lucide(FlaskRound);
 export const IconKeyDate = lucide(CalendarPlus);
 export const IconEdit = lucide(Pencil);
 export const IconTrendUp = lucide(TrendingUp);

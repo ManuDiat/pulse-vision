@@ -91,7 +91,7 @@ function Nexts({ m }: { m: Model }) {
   if (m.pendingCollect) rows.push({ key: "late", t: m.pendingCollect.expected, label: m.pendingCollect.level === "err" ? "Collecte manquée" : "Collecte en retard", note: `retard ${dur(m.pendingCollect.late)}`, cls: "late" });
   rows.push({ key: "col", t: m.next.collect, label: "Collecte horaire", note: `dans ${dur(m.next.collect - now)}`, cls: "" });
   const x = m.lastX;
-  rows.push({ key: "x", t: m.next.collect + (SCHEDULE.x - SCHEDULE.collect) * MIN, label: "Comptes X", note: x && x.seen !== undefined ? (x.deferred ? `${fr(Math.max(0, x.seen - x.deferred - (x.failedCount ?? 0)))} lus, ${fr(x.deferred)} reportés` : `${fr(x.seen)} comptes`) : "juste après la collecte", cls: "" });
+  rows.push({ key: "x", t: m.next.collect + (SCHEDULE.x - SCHEDULE.collect) * MIN, label: "Comptes X", note: x && x.xPause ? "en pause, compte verrouillé" : x && x.seen !== undefined ? (x.deferred ? `${fr(Math.max(0, x.seen - x.deferred - (x.failedCount ?? 0)))} lus, ${fr(x.deferred)} reportés` : `${fr(x.seen)} comptes`) : "juste après la collecte", cls: "" });
   rows.push({ key: "sec", t: m.next.secours, label: "Collecte de secours", note: m.next.secoursArmed && m.pendingCollect ? "armée" : "seulement si besoin", cls: m.next.secoursArmed && m.pendingCollect ? "run" : "" });
   rows.push({ key: "tri", t: m.next.notation, label: "Tri IA", note: m.queue !== null ? `file ${fr(m.queue)} news` : `dans ${dur(m.next.notation - now)}`, cls: "" });
   rows.sort((a, b) => a.t - b.t);
@@ -118,8 +118,8 @@ function Band({ m }: { m: Model }) {
   } else items.push({ key: "src", icon: <ISources size={14} />, label: "Sources", n: "—", d: "inconnu", s: "", gauge: null });
   const x = m.lastX;
   if (x && x.seen !== undefined) {
-    const def = x.deferred ?? 0, read = Math.max(0, x.seen - def - (x.failedCount ?? 0));
-    items.push({ key: "x", icon: <IX size={14} />, label: "X", n: <>{fr(read)} <small>/ {fr(x.seen)}</small></>, d: def ? `${fr(def)} comptes reportés` : "tous lus", s: def ? "warn" : "", gauge: <Gauge frac={read / Math.max(1, x.seen)} color={def ? COL.amber : COL.iceDim} /> });
+    const def = x.deferred ?? 0, read = Math.max(0, x.seen - def - (x.paused ?? 0) - (x.failedCount ?? 0));
+    items.push({ key: "x", icon: <IX size={14} />, label: "X", n: <>{fr(read)} <small>/ {fr(x.seen)}</small></>, d: x.xPause ? "en pause, compte verrouillé" : def ? `${fr(def)} comptes reportés` : "tous lus", s: x.xPause ? "err" : def ? "warn" : "", gauge: <Gauge frac={read / Math.max(1, x.seen)} color={def ? COL.amber : COL.iceDim} /> });
   } else items.push({ key: "x", icon: <IX size={14} />, label: "X", n: "—", d: m.known ? "aucun passage lu" : "inconnu", s: "", gauge: null });
   const mb = m.data.dbSizeMb;
   items.push(

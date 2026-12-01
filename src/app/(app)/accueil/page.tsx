@@ -19,6 +19,10 @@ import { viewHref } from "@/lib/viewdata";
 import { WEAK, loadSignals } from "@/lib/signals";
 import { SignalList } from "@/components/Signals";
 import { STATUS_LABEL, loadQuestions } from "@/lib/questions";
+import { getRising } from "@/lib/rising-server";
+import { risingLabel } from "@/lib/rising";
+import { shownTitle } from "@/lib/foreign";
+import { IconTrendUp } from "@/components/Icons";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +46,8 @@ const SHOWN_FIRST = 6;
 const MOVED_MIN_SOURCES = 2;
 const DEADLINE_DAYS = 14;
 const SIGNALS_SHOWN = 3;
+/** Bloc « Ça monte » : 5 news au plus, une par événement */
+const RISING_SHOWN = 5;
 /** Les échéances de news hors de tes goûts (un salon local, une journée de coworking) restent dans les vues */
 const DEADLINE_MIN_RELEVANCE = 45;
 
@@ -104,6 +110,38 @@ function FirstRow({ item, category, topics }: { item: Item; category?: string; t
       </details>
     </Dismissable>
   );
+}
+
+type RisingRow = { id: number; title: string; title_fr: string | null; title_en: string | null; lang: string | null; event_id: number | null };
+type RisingItem = { id: number; vo: string; fr: string | null; label: string };
+
+/** « Ça monte » (0064, sans IA) : news visibles, une par événement, titre étranger seulement traduit. Panne : bloc masqué. */
+async function loadRisingBlock(supabase: ReturnType<typeof db>): Promise<RisingItem[]> {
+  const up = await getRising();
+  if (!up.size) return [];
+  const { data, error } = await supabase
+    .from("clusters")
+    .select("id, title, title_fr, title_en, lang, event_id")
+    .in("id", [...up.keys()].slice(0, 60))
+    .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
+  if (error) return [];
+  const rows = new Map(((data ?? []) as RisingRow[]).map((r) => [r.id, r]));
+  const out: RisingItem[] = [];
+  const events = new Set<number>();
+  // Ordre de la fonction SQL : le plus de nouveaux médias d'abord
+  for (const r of up.values()) {
+    const c = rows.get(r.cluster_id);
+    if (!c) continue;
+    if (c.event_id != null) {
+      if (events.has(c.event_id)) continue;
+      events.add(c.event_id);
+    }
+    const shown = shownTitle(c.title, c.lang, { lang: c.lang, title_en: c.title_en });
+    if (!shown) continue;
+    out.push({ id: c.id, vo: shown.text, fr: c.title_fr, label: risingLabel(r) });
+    if (out.length >= RISING_SHOWN) break;
+  }
+  return out;
 }
 
 export default async function Accueil() {
@@ -185,6 +223,8 @@ export default async function Accueil() {
   const error = windowRes.error ?? movedRes.error ?? lateRes.error ?? extraRes.error;
   // Les émetteurs rarement repris restent dans la vue, pas à l'accueil
   const signals = signalRes.signals;
+  // « Ça monte » : même lecture (cache) que les badges des cartes
+  const risingPromise = loadRisingBlock(supabase);
   // Questions qui ont avancé depuis ta visite ; sinon le bloc rappelle seulement combien sont suivies
   const questions = questionRes.questions;
   const advanced = questions.filter((q) => q.progressAt !== null && q.progressAt > sinceMs);
@@ -239,6 +279,7 @@ export default async function Accueil() {
 
   // Le « Ce qui est neuf » suit la langue de lecture du menu (anglais en VO)
   const readLang = await getReadLang();
+  const rising = await risingPromise;
   const nouveau: Item[] = nouveauRanked
     .map((r) => byId.get(r.id))
     .filter((c): c is Cluster => !!c && !describe(c).awaitingTranslation)
@@ -375,6 +416,26 @@ export default async function Accueil() {
             </>
           )}
         </section>
+
+        {rising.length > 0 && (
+          <section aria-labelledby="h-monte" className="flex flex-col gap-2">
+            <h2 id="h-monte" className="m-0 inline-flex items-center gap-2 font-sans text-lg/7 font-semibold text-fg">
+              <IconTrendUp size={18} className="text-accent" />
+              Ça monte
+            </h2>
+            <p className="m-0 text-sm text-muted">De plus en plus de médias distincts reprennent ces news ces 3 dernières heures.</p>
+            <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+              {rising.map((r) => (
+                <li key={r.id} className="flex flex-col gap-0.5">
+                  <Link href={viewHref({ periode: "24h" }, "loupe", { news: r.id })} className="text-body hover:text-fg">
+                    <LangText vo={r.vo} fr={r.fr} />
+                  </Link>
+                  <span className="text-xs text-muted">{r.label}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {signals.length > 0 && (
           <section aria-labelledby="h-signaux" className="flex flex-col gap-2">

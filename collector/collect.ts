@@ -694,7 +694,18 @@ async function main() {
     if (stepFailed) console.log(`::warning title=Étapes de fin en échec::${Object.keys(stepErrors).join(", ")}`);
     // Le compte X connecté a été freiné ou refusé : les comptes restants sont reportés au passage suivant,
     // le job reste en succès, avec une alerte visible dans GitHub et le statut « partial » dans le journal
-    if (xPaused) console.log(`::warning title=Compte X en pause::${JSON.stringify(xAccountsReport())} ; comptes restants reportés au passage suivant`);
+    // Compte X en pause (refus, verrouillage) ou passage sans aucun post lu : le job passe en échec (rouge,
+    // e-mail de GitHub) pour qu'on prévienne Emmanuel aussitôt (demande du 1/12, après un verrouillage resté invisible)
+    const xSeen = ONLY_X
+      ? Object.values(report).reduce((a, v) => a + (+(/^\d+ nouveaux \/ (\d+)/.exec(String(v))?.[1] ?? 0)), 0)
+      : 0;
+    if (xPaused) {
+      console.log(`::error title=Compte X en pause::${JSON.stringify(xAccountsReport())} ; lecture arrêtée, se connecter sur x.com si le compte est verrouillé`);
+      process.exitCode = 1;
+    } else if (ONLY_X && !hasFatal && sourceCount > 0 && xSeen === 0) {
+      console.log(`::error title=Collecte X vide::aucun post lu sur ${sourceCount} comptes`);
+      process.exitCode = 1;
+    }
     if (status === "error") process.exitCode = 1;
   }
   if (hasFatal) throw fatal;
