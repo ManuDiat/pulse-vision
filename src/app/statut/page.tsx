@@ -1,5 +1,6 @@
 import { requireAuth } from "@/lib/session";
 import { loadStatut } from "@/lib/statut";
+import { loadChrono } from "@/lib/chrono-server";
 import { DEFAULT_STYLE, isStyleId } from "@/lib/statut-types";
 import { StatutApp } from "@/components/statut/StatutApp";
 
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function StatutPage({ searchParams }: { searchParams: Promise<{ style?: string | string[] }> }) {
   await requireAuth();
-  const [data, sp] = await Promise.all([loadStatut(), searchParams]);
+  const [data, sp, chrono] = await Promise.all([loadStatut(), searchParams, loadChrono()]);
   const style = isStyleId(sp.style) ? sp.style : DEFAULT_STYLE;
-  return <StatutApp data={data} initialStyle={style} />;
+  return <StatutApp data={data} initialStyle={style} chrono={chrono} />;
 }

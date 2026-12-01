@@ -19,6 +19,8 @@ import { Style2 } from "./Style2";
 import { Style3 } from "./Style3";
 import { Style4 } from "./Style4";
 import { Style7 } from "./Style7";
+import { ChronoPanel } from "./ChronoPanel";
+import type { ChronoSummary } from "@/lib/chrono";
 
 type StyleDef = { id: StyleId; code: string; name: string; Component: ComponentType<{ model: Model }> };
 
@@ -37,7 +39,7 @@ const REFRESH_MS = 60_000;
 
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: "Asia/Dubai", weekday: "long", day: "numeric", month: "long" });
 
-export function StatutApp({ data, initialStyle = DEFAULT_STYLE }: { data: StatutData; initialStyle?: StyleId }) {
+export function StatutApp({ data, initialStyle = DEFAULT_STYLE, chrono }: { data: StatutData; initialStyle?: StyleId; chrono?: ChronoSummary | null }) {
   const router = useRouter();
   const [style, setStyle] = useState<StyleId>(initialStyle);
   // Premier rendu à l'heure du serveur (pas d'écart à l'hydratation), puis l'horloge du navigateur chaque seconde
@@ -171,6 +173,7 @@ export function StatutApp({ data, initialStyle = DEFAULT_STYLE }: { data: Statut
           <Current model={model} />
         </section>
       </main>
+      <ChronoPanel chrono={chrono} />
       <p className="foot">
         Heures de Dubaï. Collecte prévue à :39 chaque heure (UTC et Dubaï ont les mêmes minutes), comptes X juste après, tri IA à :59 toutes les 4 heures. Les comptes rendus arrivent à la fin de chaque passage.
       </p>

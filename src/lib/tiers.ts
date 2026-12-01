@@ -49,6 +49,28 @@ export function forMeScore(c: { relevance: number | null; popularity: number; fi
   return 0.6 * (c.relevance ?? 60) + 0.25 * c.popularity + 0.15 * fresh;
 }
 
+/**
+ * Nombre de rédactions indépendantes de chaque news, rangé dans `into`.
+ * Lu dans clusters.editors, rempli à la collecte (migration 0069) : rapide. Pour une news dont la colonne
+ * est vide (ou si la colonne n'existe pas encore), secours par la vue cluster_editors, recalculée à la volée.
+ * Une liste de plus de 250 ids est découpée par l'appelant (taille d'URL).
+ */
+export async function readEditors(supabase: SupabaseClient, ids: number[], into: Map<number, number>): Promise<{ message: string } | null> {
+  if (!ids.length) return null;
+  const missing = new Set(ids);
+  const stored = await supabase.from("clusters").select("id, editors").in("id", ids);
+  if (!stored.error)
+    for (const r of (stored.data ?? []) as { id: number; editors: number | null }[])
+      if (r.editors != null) {
+        into.set(r.id, r.editors);
+        missing.delete(r.id);
+      }
+  if (!missing.size) return null;
+  const { data, error } = await supabase.from("cluster_editors").select("cluster_id, editors").in("cluster_id", [...missing]);
+  for (const r of (data ?? []) as { cluster_id: number; editors: number }[]) into.set(r.cluster_id, r.editors);
+  return error;
+}
+
 /** Ajoute l'ampleur, les poids et la priorité à des lignes légères. periodHours : la période regardée (fraîcheur). */
 export async function rankRows(supabase: SupabaseClient, light: LightRow[], periodHours = 24): Promise<{ rows: Ranked[]; error: { message: string } | null }> {
   const ids = light.map((c) => c.id);
@@ -60,14 +82,7 @@ export async function rankRows(supabase: SupabaseClient, light: LightRow[], peri
   const [aux, taste] = await Promise.all([
     Promise.all(
       chunks(ids).flatMap((part) => [
-        supabase
-          .from("cluster_editors")
-          .select("cluster_id, editors")
-          .in("cluster_id", part)
-          .then(({ data, error }) => {
-            for (const r of (data ?? []) as { cluster_id: number; editors: number }[]) editors.set(r.cluster_id, r.editors);
-            return error;
-          }),
+        readEditors(supabase, part, editors),
         supabase
           .from("cluster_topics")
           .select("cluster_id, topic_id")
