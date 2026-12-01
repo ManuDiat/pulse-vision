@@ -2,9 +2,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIE, verifySession } from "@/lib/auth";
 import { db } from "@/lib/supabase";
 
-const KINDS = new Set(["impression", "open_source", "open_long_fr", "expand", "date_cle", "lang_toggle", "dwell"]);
-/** Types arrivés avec la migration 0056 : si la base n'a pas encore sa contrainte élargie, ils sont mis de côté */
-const NEWER_KINDS = new Set(["dwell"]);
+const KINDS = new Set(["impression", "open_source", "open_long_fr", "expand", "date_cle", "lang_toggle", "dwell", "skip"]);
+/** Types arrivés avec les migrations 0056 (dwell) et 0070 (skip, « Passer » du tri rapide) : si la base n'a pas encore sa contrainte élargie, ils sont mis de côté */
+const NEWER_KINDS = new Set(["dwell", "skip"]);
 const MAX_BYTES = 100_000;
 const MAX_EVENTS = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

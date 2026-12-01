@@ -163,6 +163,8 @@ export function Quadrant({ c, onClose }: { c: Ctx; onClose: () => void }) {
         if (d === "moins") vote(n.id, -1, { title: n.title });
         // « Lire » : un petit signal positif pour les goûts, comme une carte ouverte
         if (d === "lire") logEvent(n.id, "expand", "labo/tri", "quadrant=lire");
+        // « Passer » : un léger « moins » pour la note de goût (migration 0070)
+        if (d === "passer") logEvent(n.id, "skip", "labo/tri", "quadrant=passer");
         setLeaving(null);
         setDrag(null);
       }, 180);

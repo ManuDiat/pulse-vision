@@ -392,18 +392,70 @@ async function UsageTab() {
   );
 }
 
+/** Seuil du bonus par thème en mode automatique (taste_bonus_auto, migration 0070) */
+const BONUS_GESTURES = 200;
+
+/**
+ * Mesure de prédiction semaine par semaine (taste_weekly, migration 0070) : la note « Toi » posée par l'IA, avant
+ * ton geste, rangeait-elle les news aimées ou lues devant celles passées ou rejetées ?
+ */
+function WeeklyCheck({ weeks }: { weeks: { week: string; pos: number; neg: number; pairs: number; toi: number | null }[] }) {
+  const th = "py-2 pr-4 font-medium";
+  const wk = (d: string) => `Sem. du ${new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
+  return (
+    <div className="max-w-2xl overflow-x-auto" tabIndex={0} role="region" aria-label="La notation devine-t-elle juste ?">
+      <h2 className="m-0 mb-1 text-lg font-semibold text-fg">La notation devine-t-elle juste ?</h2>
+      <p className="m-0 mb-3 max-w-prose text-sm text-muted">
+        Chaque semaine : les news que tu as aimées, ouvertes ou mises de côté pour les lire, face à celles que tu as passées ou rejetées. Pour
+        chaque paire, la note « Toi » donnée par l&apos;IA avant ton geste mettait-elle la bonne devant ? 50 % = hasard, 100 % = parfait.
+      </p>
+      {weeks.length === 0 ? (
+        <p className="m-0 text-sm text-subtle">Pas encore de gestes à comparer : il faut au moins une news aimée et une passée ou rejetée dans la même semaine.</p>
+      ) : (
+        <table className="w-full min-w-[480px] border-collapse text-sm">
+          <thead>
+            <tr className="border-b border-line text-left text-subtle">
+              <th scope="col" className={th}>Semaine</th>
+              <th scope="col" className={`${th} text-right`}>Aimées ou lues</th>
+              <th scope="col" className={`${th} text-right`}>Passées ou rejetées</th>
+              <th scope="col" className="py-2 text-right font-medium">Bien rangées</th>
+            </tr>
+          </thead>
+          <tbody>
+            {weeks.map((w) => (
+              <tr key={w.week} className="border-b border-line/60">
+                <th scope="row" className="py-2 pr-4 text-left font-normal text-fg">{wk(w.week)}</th>
+                <td className="py-2 pr-4 text-right tabular-nums text-muted">{w.pos}</td>
+                <td className="py-2 pr-4 text-right tabular-nums text-muted">{w.neg}</td>
+                <td className="py-2 text-right font-semibold tabular-nums text-fg">{w.toi === null ? "–" : `${Math.round(w.toi * 100)} %`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="m-0 mt-2 text-xs text-subtle">Un vote compte plus qu&apos;un geste ; une news aux signaux contraires la même semaine est mise de côté.</p>
+    </div>
+  );
+}
+
 /** Ce que la navigation apprend des goûts (migration 0036) : bonus par thème, à l'essai tant qu'il n'est pas activé */
 async function LearningTab() {
   const supabase = db();
-  const [aff, stats, flag, cats, toAnnotate] = await Promise.all([
+  const [aff, stats, flag, cats, toAnnotate, gest, weekly] = await Promise.all([
     supabase.rpc("taste_affinity"),
     supabase.rpc("taste_stats"),
     supabase.from("app_config").select("value").eq("key", "taste_bonus").maybeSingle(),
     supabase.from("categories").select("slug, name"),
     controlPending(supabase),
+    supabase.rpc("taste_gestures"),
+    supabase.rpc("taste_weekly"),
   ]);
   if (aff.error || stats.error) return <LoadError what="l'apprentissage" message={(aff.error ?? stats.error)!.message} />;
-  const active = (flag.data as { value?: string } | null)?.value === "on";
+  const mode = (flag.data as { value?: string } | null)?.value ?? "off";
+  // Mode automatique (migration 0070) : le bonus s'active seul à partir de 200 gestes sur 90 jours
+  const gestures = typeof gest.data === "number" ? gest.data : null;
+  const active = mode === "on" || (mode === "auto" && gestures !== null && gestures >= BONUS_GESTURES);
+  const weeks = (weekly.error ? [] : (weekly.data ?? [])) as { week: string; pos: number; neg: number; pairs: number; toi: number | null }[];
   const name = new Map(((cats.data ?? []) as { slug: string; name: string }[]).map((c) => [c.slug, c.name]));
   const rows = (aff.data ?? []) as { category: string; seen: number; opened: number; expected: number; bonus: number }[];
   const days = (stats.data ?? []) as { day: string; visits: number; seen: number; opened: number; top10_visits: number }[];
@@ -413,6 +465,7 @@ async function LearningTab() {
   return (
     <section className="flex flex-col gap-8">
       <TasteEmbed />
+      <WeeklyCheck weeks={weeks} />
       <div>
         <h2 className="m-0 mb-1 text-lg font-semibold text-fg">Tes goûts, d&apos;après ta navigation</h2>
         <p className="m-0 max-w-prose text-sm text-muted">
@@ -421,7 +474,11 @@ async function LearningTab() {
           Le bonus reste petit tant qu&apos;il y a peu de données, et reste entre −5 et +10 points sur « Toi ».
         </p>
         <p className={`m-0 mt-3 inline-flex rounded-lg border px-3 py-1.5 text-sm ${active ? "border-accent/50 text-accent-fg" : "border-line-strong text-muted"}`}>
-          {active ? "Bonus actif : il change l'ordre du Fil et du Briefing." : "Bonus à l'essai : calculé ici, il ne change pas encore l'ordre."}
+          {active
+            ? "Bonus actif : il change l'ordre du Fil et du Briefing."
+            : mode === "auto"
+              ? `Bonus automatique : il comptera dans l'ordre dès ${BONUS_GESTURES} gestes sur 90 jours (${gestures ?? "?"} pour l'instant).`
+              : "Bonus à l'essai : calculé ici, il ne change pas encore l'ordre."}
         </p>
         {toAnnotate ? (
           <p className="m-0 mt-3 text-sm text-muted">

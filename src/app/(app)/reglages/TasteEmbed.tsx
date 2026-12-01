@@ -11,6 +11,7 @@ type Report = {
   rejected_taste: number;
   rejected_other: number;
   implicit: number;
+  skipped?: number;
   ready: boolean;
   pairs: number;
   separation: number | null;
@@ -61,17 +62,18 @@ export async function TasteEmbed() {
         <h2 className="m-0 mb-1 text-lg font-semibold text-fg">Ce que le site pense que tu aimes</h2>
         <p className="m-0 max-w-prose text-sm text-muted">
           Chaque news reçoit une note de goût, de −1 à +1 : sa ressemblance par le sens aux news que tu as aimées (« Plus comme ça », et à
-          moitié celles que tu as ouvertes ou lues 20 secondes), moins sa ressemblance à celles que tu as rejetées pour le goût (« Moins comme
-          ça » sans raison, ou « Pas mon goût »). 0 = une news ordinaire. Calcul gratuit, sur les empreintes de sens, sans IA payante.
+          moitié celles que tu as ouvertes, lues 20 secondes ou mises en « Lire » au tri rapide), moins sa ressemblance à celles que tu as
+          rejetées pour le goût (« Moins comme ça » sans raison, ou « Pas mon goût »), et un peu à celles que tu as passées au tri rapide. 0 = une news ordinaire. Calcul gratuit, sur les empreintes de sens, sans IA payante.
         </p>
       </div>
-      <dl className="m-0 grid max-w-2xl grid-cols-2 gap-3 sm:grid-cols-4">
+      <dl className="m-0 grid max-w-2xl grid-cols-2 gap-3 sm:grid-cols-5">
         {(
           [
             ["Votes", String(votes)],
             ["Plus comme ça", String(r.liked)],
             ["Moins, pour le goût", String(r.rejected_taste)],
             ["Lectures sans vote", String(r.implicit)],
+            ["Passées au tri", String(r.skipped ?? 0)],
           ] as const
         ).map(([k, v]) => (
           <div key={k} className="rounded-lg bg-raised px-3 py-2">
