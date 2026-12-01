@@ -1,4 +1,5 @@
 import "server-only";
+import { nextNotationAt } from "@/components/statut/model";
 import { db } from "@/lib/supabase";
 import { requireAuth } from "@/lib/session";
 import { describe } from "@/components/NewsCard";
@@ -15,7 +16,17 @@ export const triHours = (v: string | undefined): number => ((TRI_WINDOWS as read
 
 /** Une news de la période pas encore chargée : juste de quoi savoir si elle est encore en vie */
 export type TriLight = { id: number; firstAt: number; latestAt: number; kind: string | null; magnitude: string | null };
-export type TriData = { now: number; news: LaboNews[]; rest: TriLight[]; themes: LaboTheme[]; error: string | null };
+export type TriData = {
+  now: number;
+  news: LaboNews[];
+  rest: TriLight[];
+  themes: LaboTheme[];
+  error: string | null;
+  /** News de la période pas encore notées : elles rejoignent le tri après le prochain passage (null si le compte a échoué) */
+  pending: number | null;
+  /** Départ du prochain tri IA (ms) */
+  nextAt: number;
+};
 
 /** Premier lot chargé en entier ; les suivants arrivent pendant le tri (loadTriBatch) */
 export const TRI_FIRST = 120;
@@ -57,7 +68,7 @@ export async function loadTri(hours: number = TRI_HOURS): Promise<TriData> {
   const supabase = db();
   const now = Date.now();
   const sinceIso = new Date(now - hours * 3600_000).toISOString();
-  const [rowsRes, themes] = await Promise.all([
+  const [rowsRes, themes, pendingRes] = await Promise.all([
     fetchPaged<Row>((from, to) =>
       supabase
         .from("clusters")
@@ -73,6 +84,16 @@ export async function loadTri(hours: number = TRI_HOURS): Promise<TriData> {
         .range(from, to),
     ),
     themesOf(),
+    // News pas encore notées : seulement comptées, elles n'ont ni note ni traduction pour le tri
+    supabase
+      .from("clusters")
+      .select("id", { count: "exact", head: true })
+      .gt("source_count", 0)
+      .eq("x_only", false)
+      .is("verdict", null)
+      .gte("first_at", sinceIso)
+      .is("scored_at", null)
+      .then((r) => r),
   ]);
   const usable = rowsRes.data.filter((r) => r.kind !== "depot");
   const ranked = await rankRows(supabase, usable, hours);
@@ -84,7 +105,15 @@ export async function loadTri(hours: number = TRI_HOURS): Promise<TriData> {
     .slice(TRI_FIRST)
     .map((r) => ({ id: r.id, firstAt: Date.parse(r.first_at), latestAt: Date.parse(r.first_at), kind: kindOf.get(r.id) ?? null, magnitude: r.m }));
   const { news, error } = await fullNews(supabase, all.slice(0, TRI_FIRST), themes, now);
-  return { now, news, rest, themes, error: rowsRes.error?.message ?? ranked.error?.message ?? error };
+  return {
+    now,
+    news,
+    rest,
+    themes,
+    error: rowsRes.error?.message ?? ranked.error?.message ?? error,
+    pending: pendingRes.error ? null : (pendingRes.count ?? 0),
+    nextAt: nextNotationAt(now),
+  };
 }
 
 /** Lot suivant du tri : les news demandées, chargées en entier (au plus 100) */

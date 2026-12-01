@@ -8,7 +8,10 @@ import { NewsCard, describe, type Cluster } from "@/components/NewsCard";
 import { countFailingSources, getCategories } from "@/lib/shared-reads";
 import { getTopics, topicMap, type TopicMap } from "@/lib/topics";
 import { IconChevron, IconEmpty, IconError } from "@/components/Icons";
-import { CollectAlerts, PipelineStatus, getCollectStatus, getPipelineStatus } from "@/components/CollectStatus";
+import { CollectAlerts, PipelineStatus, formatTime, getCollectStatus, getPipelineStatus } from "@/components/CollectStatus";
+import { loadPending } from "@/lib/pending";
+import { PendingBlock } from "@/components/PendingBlock";
+import type { CardCtx } from "@/components/TierCards";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { BubbleMap, colorOf } from "@/components/BubbleMap";
 import { toBubbles } from "@/lib/bubbles";
@@ -276,9 +279,11 @@ export default async function Accueil() {
     );
     return out;
   };
-  const [{ byId, error: fullError }, names] = await Promise.all([
+  const [{ byId, error: fullError }, names, waiting] = await Promise.all([
     loadFull(supabase, [...nouveauRanked, ...movedCandidates].map((r) => r.id)),
     loadDossierNames(),
+    // News arrivées depuis ta visite et pas encore triées : version brute, sans appel IA
+    loadPending(supabase, fresh),
   ]);
 
   chrono.step("news_completes");
@@ -360,6 +365,7 @@ export default async function Accueil() {
   const railBox = "flex flex-col gap-3 rounded-xl border border-line bg-card p-5";
   const failing = failingRes.error ? null : failingRes.count ?? 0;
   const nothingForMe = first.length === 0;
+  const pendingCtx: CardCtx = { cats: catName, topics: tMap };
   const plural = (n: number, s: string, p = `${s}s`) => `${n} ${n > 1 ? p : s}`;
 
   return (
@@ -422,6 +428,8 @@ export default async function Accueil() {
             </>
           )}
         </section>
+
+        {nothingForMe && <PendingBlock p={waiting} ctx={pendingCtx} moreHref={`/fil?periode=${filPeriod}&tri=recent`} />}
 
         {rising.length > 0 && (
           <section aria-labelledby="h-monte" className="flex flex-col gap-2">
@@ -488,6 +496,8 @@ export default async function Accueil() {
             </p>
           </section>
         )}
+
+        {!nothingForMe && <PendingBlock p={waiting} ctx={pendingCtx} moreHref={`/fil?periode=${filPeriod}&tri=recent`} />}
       </div>
 
       <aside className="flex w-full flex-col gap-5 lg:w-80 lg:shrink-0">
@@ -506,7 +516,15 @@ export default async function Accueil() {
           {/* Dernier passage réussi de chaque étape ; plus de 2 h sans passage : couleur d'alerte et horloge */}
           <PipelineStatus stages={pipeline} />
           <ul className="m-0 flex list-none flex-col gap-1.5 border-t border-line p-0 pt-3 text-sm text-body">
-            <li>{pending > 0 ? `${pending} news en attente du prochain tri` : "Tri à jour"}</li>
+            <li>
+              {pending > 0 ? (
+                <a href="#en-attente" className={link}>
+                  {pending} news en attente du prochain tri, à {formatTime(new Date(waiting.next))}
+                </a>
+              ) : (
+                "Tri à jour"
+              )}
+            </li>
             <li>
               {failing === null ? (
                 "État des sources indisponible"

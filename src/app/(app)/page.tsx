@@ -19,6 +19,8 @@ import { TierTitle } from "@/components/Magnitude";
 import { BriefList, Card, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
 import { Peremption } from "@/components/Peremption";
 import { serverChrono } from "@/lib/server-chrono";
+import { loadPending } from "@/lib/pending";
+import { PendingBlock } from "@/components/PendingBlock";
 import { LIGHT_SELECT, buildTiers, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
@@ -75,7 +77,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
         .order("id", { ascending: false })
         .range(from, to),
     ));
-    if (error) return { error, rows: [] as Ranked[], pending: 0, total: 0, names: new Map<number, string>() };
+    if (error) return { error, rows: [] as Ranked[], pending: 0, total: 0, light: [], names: new Map<number, string>() };
     // Les dépôts de code bruts restent dans le fil ; les news pas encore notées attendent leur résumé
     const usable = light.filter((c) => c.scored_at && c.kind !== "depot");
     const dossierIds = [...new Set(usable.map((c) => c.dossier_id).filter((d): d is number => d != null))];
@@ -94,8 +96,8 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
         ),
       ),
     ]);
-    if (ranked.error) return { error: ranked.error, rows: [] as Ranked[], pending: 0, total: 0, names: new Map<number, string>() };
-    return { error: null, rows: ranked.rows, pending: light.filter((c) => !c.scored_at).length, total: light.length, names };
+    if (ranked.error) return { error: ranked.error, rows: [] as Ranked[], pending: 0, total: 0, light, names: new Map<number, string>() };
+    return { error: null, rows: ranked.rows, pending: light.filter((c) => !c.scored_at).length, total: light.length, light, names };
   };
 
   const [main, gemsRes, status, topicList, trends, brief] = await Promise.all([
@@ -112,7 +114,11 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
     getBrief(),
   ]);
   chrono.step("lectures");
-  const tiersRes = main.error ? { tiers: null, error: main.error } : await buildTiers(supabase, main.rows, TIER_LIMITS);
+  // Étages des news notées, et en même temps les news en attente de tri (version brute, sans appel IA)
+  const [tiersRes, pending] = await Promise.all([
+    main.error ? { tiers: null, error: main.error } : buildTiers(supabase, main.rows, TIER_LIMITS),
+    chrono.time("en_attente", loadPending(supabase, main.light)),
+  ]);
   chrono.step("etages");
   const tiers = tiersRes.tiers;
   const error = main.error ?? tiersRes.error;
@@ -155,6 +161,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
     tiers?.pourToi.length && ["pour-toi", "Pour toi", tiers.pourToi.length],
     tiers?.notables.length && ["notables", "Notables", tiers.notables.length],
     tiers?.brief.length && ["bref", "En bref", tiers.briefTotal],
+    pending.total > 0 && ["en-attente", "En attente de tri", pending.total],
     gems.length > 0 && ["pepites", "Pépites X", gems.length],
     brief && !theme && ["bilan", "Bilan de la semaine", null],
     !theme && ["tendances", "Tendances de la semaine", null],
@@ -179,7 +186,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
               `${shownCount} news ${scopeLabel}${theme ? ` en ${theme.name}` : ""}`,
               newCount !== null && newCount > 0 ? `${newCount} depuis ta dernière visite` : null,
               status.lastAt ? `collecte de ${formatTime(status.lastAt)}` : null,
-              main.pending > 0 ? `${main.pending} résumé${main.pending > 1 ? "s" : ""} en préparation` : null,
+              pending.total > 0 ? `${pending.total} en attente de tri, prochain tri à ${formatTime(new Date(pending.next))}` : null,
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -210,14 +217,10 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
             Le briefing n&apos;a pas pu être chargé. <Link href={href({})} className="font-semibold underline underline-offset-4">Réessayer</Link>
           </div>
         )}
-        {!anyNews && !error && (
+        {!anyNews && !error && pending.total === 0 && (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
             <IconEmpty size={24} className="text-subtle" />
-            <p className="m-0">
-              {main.total === 0
-                ? `Aucune news publiée ${scopeLabel}${theme ? ` en ${theme.name}` : ""} pour l'instant.`
-                : `${main.pending} news en attente de résumé : elles apparaîtront ici après la prochaine notation.`}
-            </p>
+            <p className="m-0">Aucune news publiée {scopeLabel}{theme ? ` en ${theme.name}` : ""} pour l&apos;instant.</p>
             {period !== "7j" && (
               <Link href={href({ periode: period === "24h" ? "7j" : "24h" })} className={link}>
                 Élargir à {period === "24h" ? "7 jours" : "24 h"}
@@ -225,6 +228,8 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
             )}
           </div>
         )}
+
+        {!anyNews && !error && <PendingBlock p={pending} ctx={ctx} moreHref={`${filHref}&tri=recent`} />}
 
         {anyNews && (
           <details className="group rounded-xl border border-line lg:hidden">
@@ -308,6 +313,8 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
             )}
           </section>
         )}
+
+        {anyNews && <PendingBlock p={pending} ctx={ctx} moreHref={`${filHref}&tri=recent`} />}
 
         {gems.length > 0 && (
           <section id="pepites" aria-labelledby="h-gems" className="flex scroll-mt-24 flex-col gap-2">
