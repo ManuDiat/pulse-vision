@@ -130,11 +130,12 @@ export function CarteSite(props: Props) {
   const canLecture = Boolean(longText) || canRead;
   const inPanel = Boolean(props.onClose);
   // Chaque cran a son propre contenu (demande d'Emmanuel le 1/12) : on part du Résumé, sauf cran retenu sur l'appareil ;
-  // ouverte par-dessus, la carte part au moins du Contexte
-  const [lv, setLvState] = useState<Lv>(inPanel ? 2 : 1);
+  // ouverte par-dessus, la carte part toujours du Résumé
+  const [lv, setLvState] = useState<Lv>(1);
   useEffect(() => {
     const s = storedLv(id);
-    if (s) setLvState(s === 3 && !canLecture ? 2 : inPanel ? (Math.max(2, s) as Lv) : s);
+    // La carte ouverte par-dessus démarre toujours au Résumé (demande d'Emmanuel)
+    if (s && !inPanel) setLvState(s === 3 && !canLecture ? 2 : s);
   }, [id, canLecture, inPanel]);
   // Ouverture par-dessus (demande d'Emmanuel le 1/12) : un clic sur le titre
   const [open, setOpen] = useState(false);
