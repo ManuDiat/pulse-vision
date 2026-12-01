@@ -11,6 +11,7 @@ import { LangFlag } from "@/components/Flags";
 import { FeedbackButtons } from "@/components/FeedbackButtons";
 import { ReadLangSwitch } from "@/components/ReadLang";
 import { MODES, type ModeKey, type SectionKey } from "./modes";
+import { CardPrefSwitch, CarteAdaptive, useCardPref } from "./CarteAdaptive";
 
 export const SW = 1.5;
 export const AMBER = "#f0bc70";
@@ -94,6 +95,7 @@ const MAG: Record<string, string> = { majeure: "Majeure", notable: "Notable", mi
 
 /** Panneau de lecture commun : en volet (la plupart des modes) ou dans un plan du mode (Optique) */
 export function Reader({ n, c, back = "Retour", kicker }: { n: LaboNews; c: Ctx; back?: string; kicker?: ReactNode }) {
+  const [cardPref] = useCardPref();
   const [tab, setTab] = useState<"sum" | "long">("sum");
   const t = themeOf(c.d, n.theme);
   const near = useMemo(
@@ -104,6 +106,8 @@ export function Reader({ n, c, back = "Retour", kicker }: { n: LaboNews; c: Ctx;
         .slice(0, 3),
     [c.d.news, n],
   );
+  // Carte adaptative (à l'essai dans le labo, choix dans le menu des modes ou les Réglages)
+  if (cardPref === "adaptative") return <CarteAdaptive n={n} c={c} back={back} />;
   const q = c.d.questions.find((x) => x.hits.includes(n.id));
   const topics = c.d.topics.filter((x) => n.topicIds.includes(x.id));
   const paras = (tab === "long" && n.long ? n.long : n.summary ?? "")
@@ -404,6 +408,13 @@ export function SectionBody({ c, theme, onTheme }: { c: Ctx; theme?: string | nu
                 <small>{m.line}</small>
               </button>
             ))}
+          </div>
+          <div className="lb-set-row">
+            <span>
+              Carte de news
+              <small>Adaptative : trois crans, fil de tes suivis, origine et reprises</small>
+            </span>
+            <CardPrefSwitch />
           </div>
           <div className="lb-set-row">
             <span>
