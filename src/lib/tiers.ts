@@ -8,6 +8,8 @@ import { CLUSTER_SELECT, type Cluster } from "@/components/NewsCard";
 import { magnitudeOf, magnitudeWeight, type Magnitude } from "@/lib/magnitude";
 import { halfLifeFor, priorityOf, weightOf } from "@/lib/priority";
 import { getRising } from "@/lib/rising-server";
+import { getReadLang } from "@/lib/readlang-server";
+import { loadMemories } from "@/lib/memory";
 
 export const LIGHT_SELECT = "id, relevance, popularity, first_at, scope, consequence, verdict, category, title_fr, dossier_id, press_reliability";
 export type LightRow = {
@@ -156,6 +158,16 @@ export async function loadFull(supabase: SupabaseClient, ids: number[]): Promise
   }
   const up = await rising;
   for (const c of byId.values()) c.rising = up.get(c.id) ?? null;
+  // Mémoire de la carte : ce qui a changé depuis la dernière lecture (rien si la lecture échoue)
+  try {
+    const mems = await loadMemories(supabase, [...byId.values()], await getReadLang());
+    for (const [id, m] of mems) {
+      const c = byId.get(id);
+      if (c) c.memory = m.memory;
+    }
+  } catch {
+    /* hors requête (pas de cookie) ou table absente : cartes sans Mémoire */
+  }
   return { byId, error: null };
 }
 

@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
 import { requireAuth } from "@/lib/session";
 import { describe, type Cluster } from "@/components/NewsCard";
-import { LIGHT_SELECT, byPriority, chunks, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
+import { LIGHT_SELECT, byPriority, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 import { getCategories } from "@/lib/shared-reads";
 import { getTopics } from "@/lib/topics";
 import { loadQuestions } from "@/lib/questions";
@@ -13,8 +13,8 @@ import { shownSummary, type ReadLang } from "@/lib/readlang";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 import { colorOf } from "@/components/BubbleMap";
 import { mostlyNonLatin } from "@/lib/script";
-import { LANG_NAME } from "@/components/Flags";
 import type { Magnitude } from "@/lib/magnitude";
+import { outletName, type CardMemory } from "@/lib/memory";
 
 /**
  * Données du labo (/labo, validé par Emmanuel le 1/12/2026) : une seule lecture, sérialisable, partagée par
@@ -44,7 +44,7 @@ export type LaboArticle = {
   host: string | null;
 };
 /** Ce qui a changé depuis la dernière lecture (encart Mémoire de la carte adaptative), sans IA */
-export type LaboMemory = { readAt: number; added: string[]; newSources: string[]; popFrom: number; popTo: number; longChanged: boolean };
+export type LaboMemory = CardMemory;
 export type LaboNews = {
   id: number;
   title: string;
@@ -190,7 +190,6 @@ export async function loadLabo(): Promise<LaboData> {
     if (d.awaitingTranslation) continue;
     news.push(toNews(c, r, d, readLang, since, known, pubs));
   }
-  await Promise.all([addMemories(supabase, news, byId, readLang), addHeads(supabase, news)]);
 
   // Sujets suivis : volume de la semaine et courbe par jour
   const topicRows = new Map<number, Ranked[]>();
@@ -224,16 +223,6 @@ export async function loadLabo(): Promise<LaboData> {
     lastScore: scoreRes.data?.finished_at ? Date.parse(scoreRes.data.finished_at) : null,
     error,
   };
-}
-
-/** Nom de média lisible : jamais un nom en écriture non latine (règle du 28/11), on dit alors « média japonais » */
-function outletName(name: string | null | undefined, lang: string | null | undefined): string | null {
-  if (!name) return null;
-  // On garde la seule partie latine (« IT之家 ITHome » → « ITHome ») ; sinon « Média japonais »
-  const latin = name.replace(/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]+/gu, " ").replace(/\s+/g, " ").trim();
-  if (!mostlyNonLatin(name) && latin === name) return name;
-  if (/\p{Script=Latin}{3,}/u.test(latin)) return latin;
-  return `Média ${(lang && LANG_NAME[lang]) || "étranger"}`;
 }
 
 /** Agrégateurs et hébergeurs de flux : la rédaction n'est pas le site du flux (même liste que source_publisher en base) */
@@ -283,7 +272,7 @@ function toNews(c: Cluster, r: Ranked, d: ReturnType<typeof describe>, mode: Rea
     summary,
     // La version longue n'existe qu'en français (règle du 28/11)
     long: c.long_fr ?? null,
-    longHeads: null,
+    longHeads: c.long_heads?.length ? c.long_heads : null,
     why: c.why_fr,
     theme: c.category && known.has(c.category) ? c.category : "autre",
     score: Math.round(r.heft),
@@ -304,8 +293,8 @@ function toNews(c: Cluster, r: Ranked, d: ReturnType<typeof describe>, mode: Rea
     isNew: firstAt >= since,
     articles,
     kind: c.kind ?? null,
-    readAt: null,
-    memory: null,
+    readAt: c.memory?.readAt ?? null,
+    memory: c.memory ?? null,
   };
 }
 
@@ -314,81 +303,3 @@ const hostOf = (u: string): string | null => {
   return m ? bareHost(m[1]) : null;
 };
 
-/* ---------- Mémoire : ce que la carte montrait à la lecture (table cluster_reads, migration lectures) ---------- */
-
-/** Empreinte courte d'un texte (FNV-1a), pour savoir si la version longue a changé */
-function textHash(t: string | null | undefined): string | null {
-  if (!t) return null;
-  let h = 0x811c9dc5;
-  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193) >>> 0;
-  return `${t.length}-${h.toString(36)}`;
-}
-/** Médias de la news (hors X), noms lisibles, sans doublon */
-function outletsOf(c: Cluster): string[] {
-  const out = new Set<string>();
-  for (const a of c.articles) {
-    const src = a.mentions.find((m) => m.sources && m.sources.kind !== "x")?.sources;
-    if (!src) continue;
-    const name = outletName(a.origin_name || src.name, src.lang ?? null);
-    if (name) out.add(name);
-  }
-  return [...out];
-}
-export type ReadSnapshot = { lang: ReadLang; summary: string | null; why: string | null; long_hash: string | null; sources: string[]; popularity: number };
-/** L'état servi d'une news, tel qu'il est gardé à la lecture */
-export function snapshotOf(c: Cluster, mode: ReadLang): ReadSnapshot {
-  return {
-    lang: mode,
-    summary: shownSummary(c, mode, describe(c).excerpt),
-    why: c.why_fr ?? null,
-    long_hash: textHash(c.long_fr),
-    sources: outletsOf(c),
-    popularity: Math.round(c.popularity ?? 0),
-  };
-}
-const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const sentences = (t: string | null) => (t ?? "").split(/(?<=[.!?…])\s+/).map((x) => x.trim()).filter(Boolean);
-
-/** Intertitres des versions longues, lus à part : si la colonne manque encore, la carte s'en passe */
-async function addHeads(supabase: ReturnType<typeof db>, news: LaboNews[]) {
-  const withLong = news.filter((n) => n.long);
-  const byNews = new Map(withLong.map((n) => [n.id, n]));
-  for (const ids of chunks(withLong.map((n) => n.id))) {
-    const { data, error } = await supabase.from("clusters").select("id, long_heads").in("id", ids).not("long_heads", "is", null);
-    if (error) return;
-    for (const r of (data ?? []) as { id: number; long_heads: unknown }[]) {
-      const n = byNews.get(r.id);
-      if (!n || !Array.isArray(r.long_heads)) continue;
-      const heads = r.long_heads.filter((h): h is { at: number; t: string } => Number.isInteger(h?.at) && typeof h?.t === "string" && h.t.trim() !== "");
-      if (heads.length) n.longHeads = heads;
-    }
-  }
-}
-
-async function addMemories(supabase: ReturnType<typeof db>, news: LaboNews[], byId: Map<number, Cluster>, mode: ReadLang) {
-  if (!news.length) return;
-  type ReadRow = ReadSnapshot & { cluster_id: number; read_at: string };
-  const rows: ReadRow[] = [];
-  for (const ids of chunks(news.map((n) => n.id))) {
-    const { data, error } = await supabase.from("cluster_reads").select("cluster_id, read_at, lang, summary, why, long_hash, sources, popularity").in("cluster_id", ids);
-    // Table absente ou lecture refusée : la carte fonctionne sans Mémoire
-    if (error) return;
-    rows.push(...((data ?? []) as ReadRow[]));
-  }
-  const reads = new Map(rows.map((r) => [r.cluster_id, r]));
-  for (const n of news) {
-    const r = reads.get(n.id);
-    const c = byId.get(n.id);
-    if (!r || !c) continue;
-    n.readAt = Date.parse(r.read_at);
-    const now = snapshotOf(c, mode);
-    // Phrases ajoutées : seulement dans la même langue de lecture, sinon tout paraîtrait nouveau
-    const old = new Set(sentences(r.summary).map(norm));
-    const added = r.lang === mode ? sentences(now.summary).filter((x) => !old.has(norm(x))) : [];
-    const before = new Set(r.sources ?? []);
-    const newSources = now.sources.filter((x) => !before.has(x));
-    const longChanged = Boolean(now.long_hash) && now.long_hash !== r.long_hash;
-    if (added.length || newSources.length || longChanged)
-      n.memory = { readAt: n.readAt, added, newSources, popFrom: r.popularity ?? 0, popTo: now.popularity, longChanged };
-  }
-}

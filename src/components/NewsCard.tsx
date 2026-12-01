@@ -1,11 +1,10 @@
 import { LangFlag, nativeFlag } from "./Flags";
-import { CardText } from "./CardText";
+import { CarteSite, type CardSignals } from "./CarteSite";
+import { lifeOf, lifeText, trustOf } from "./labo/signaux";
 import { Dismissable } from "./Dismissable";
-import { FeedbackButtons } from "./FeedbackButtons";
-import { ScoreBars } from "./ScoreBars";
 import { isFrench } from "@/lib/lang";
 import Link from "next/link";
-import { IconAccount, IconArticle, IconChevron, IconClock, IconFollow, IconHot, IconKeyDate, IconNew, IconSocial, IconSources, IconTrendUp } from "./Icons";
+import { IconAccount, IconArticle, IconChevron, IconClock, IconFollow, IconHot, IconNew, IconSocial, IconSources, IconTrendUp } from "./Icons";
 import { risingLabel, type Rising } from "@/lib/rising";
 import type { TopicMap } from "@/lib/topics";
 import type { ReactNode } from "react";
@@ -37,10 +36,15 @@ function outletOf(a: Article, s: NonNullable<Mention["sources"]>): { key: string
 
 /** Colonnes à lire pour afficher une carte. */
 export const CLUSTER_SELECT =
-  "id, title, title_full, title_fr, summary_fr, title_en, summary_en, lang, why_fr, long_fr, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, origin_host, origin_name, content_status, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind, url, lang)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
+  "id, title, title_full, title_fr, summary_fr, title_en, summary_en, lang, why_fr, long_fr, long_heads, category, relevance, popularity, pickups, source_count, published_at, first_seen_at, latest_at, scored_at, verdict, verdict_reason, kind, ai_hidden, x_count, x_views, x_only, articles(id, url, title, excerpt, published_at, origin_host, origin_name, content_status, mentions(discussion_url, points, comments, first_seen_at, sources(name, reliability, kind, url, lang)), x_posts(views, likes, reposts, quotes, posted_at)), cluster_topics(topic_id)";
 
 type XStats = { views: number | null; likes: number; reposts: number; quotes: number; posted_at?: string | null };
 export type Article = { id: number; url: string; title: string; excerpt: string | null; published_at: string | null; origin_host?: string | null; origin_name?: string | null; content_status?: string | null; mentions: Mention[]; x_posts?: XStats[] };
+
+/** Intertitre d'une version longue : n° du paragraphe qu'il ouvre (0 = premier) */
+export type LongHead = { at: number; t: string };
+/** Ce qui a changé depuis la dernière lecture (encart Mémoire de la carte), sans IA */
+export type CardMemory = { readAt: number; added: string[]; newSources: string[]; popFrom: number; popTo: number; longChanged: boolean };
 
 export type Cluster = {
   id: number;
@@ -59,6 +63,10 @@ export type Cluster = {
   why_fr: string | null;
   /** Version longue en français (300 à 500 mots), pour les news qui ont du poids */
   long_fr?: string | null;
+  /** Intertitres de la version longue (sommaire de la carte), pour les versions écrites depuis le 1/12 */
+  long_heads?: LongHead[] | null;
+  /** Mémoire : posée par loadFull quand la news a changé depuis la dernière lecture */
+  memory?: CardMemory | null;
   category: string | null;
   relevance: number | null;
   popularity: number;
@@ -530,43 +538,55 @@ export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
 
 const HIDDEN_LABEL: Record<string, string> = { promo: "promo ou bon plan", spam: "copie ou spam probable", vide: "rien à lire", source_retiree: "source retirée" };
 
-/** Bas de carte commun : scores, sources et avis, sur une ligne quand la place le permet. */
-export function CardFooter({ c, d, details = true }: { c: Cluster; d: Info; details?: boolean }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <ScoreBars relevance={c.relevance} popularity={c.popularity} pickups={c.pickups} firstAt={c.published_at ?? c.first_seen_at} />
-        <FeedbackButtons clusterId={c.id} verdict={c.verdict} reason={c.verdict_reason}>
-            <Link
-              href={`/frise?ajout=${c.id}#ajout`}
-              data-ev="date_cle"
-              title="Garder cette news dans la frise des dates clés"
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-sm text-muted transition-colors hover:border-control hover:text-fg motion-reduce:transition-none"
-            >
-              <IconKeyDate size={16} />
-              Date clé
-            </Link>
-          </FeedbackButtons>
-      </div>
-      {c.ai_hidden && c.verdict !== 1 && (
-        <p className="m-0 text-sm text-subtle">
-          Écartée par l&apos;IA : {HIDDEN_LABEL[c.ai_hidden] ?? c.ai_hidden}. Clique « Plus comme ça » si elle mérite sa place.
-        </p>
-      )}
-      {details && <SourceDetails c={c} d={d} />}
-    </div>
-  );
-}
-
 /** Sujets suivis d'une news, dans l'ordre des sujets. */
 export function topicsOf(c: Cluster, map?: TopicMap) {
   if (!map) return [];
   return (c.cluster_topics ?? []).map((x) => map.get(x.topic_id)).filter((t): t is NonNullable<typeof t> => !!t);
 }
 
+const TZ_LOCAL = "Asia/Dubai";
+/** « aujourd'hui à 09:05 », « hier à 21:10 » ou « lun. 30 nov. » (heure locale d'Emmanuel) */
+function readWhen(ms: number, now: number): string {
+  const day = (x: number) => new Date(x).toLocaleDateString("sv-SE", { timeZone: TZ_LOCAL });
+  const hm = new Date(ms).toLocaleTimeString("fr-FR", { timeZone: TZ_LOCAL, hour: "2-digit", minute: "2-digit" });
+  if (day(ms) === day(now)) return `aujourd'hui à ${hm}`;
+  if (day(ms) === day(now - 86_400_000)) return `hier à ${hm}`;
+  return new Date(ms).toLocaleDateString("fr-FR", { timeZone: TZ_LOCAL, weekday: "short", day: "numeric", month: "short" });
+}
+
+const hostOf = (u: string | null | undefined): string | null => {
+  const m = /^https?:\/\/([^/:?#]+)/i.exec(u ?? "");
+  return m ? m[1].toLowerCase().replace(/^www\./, "") : null;
+};
+
+/** Confiance (qui en parle) et durée de vie (Péremption) de la carte, sans IA */
+function signalsOf(c: Cluster, d: Info, now: number): CardSignals {
+  const articles: { host: string | null; source: string }[] = [];
+  for (const a of c.articles) {
+    const m = a.mentions.find((x) => x.sources && x.sources.kind !== "x");
+    if (!m?.sources) continue;
+    const o = outletOf(a, m.sources);
+    articles.push({ host: a.origin_host ? a.origin_host.toLowerCase().replace(/^www\./, "") : o.key.startsWith("site:") ? o.key.slice(5) : hostOf(a.url), source: o.key });
+  }
+  const xCount = Math.max(c.x_count ?? 0, d.xPosts.length);
+  const trust = trustOf({ articles, xCount });
+  const firstAt = Date.parse(c.published_at ?? c.first_seen_at);
+  const life = lifeOf({ kind: c.kind, magnitude: "notable", firstAt, latestAt: Date.parse(c.latest_at) }, now);
+  return {
+    stamp: trust.stamp,
+    trustLine: trust.line,
+    spectre: { o: trust.officiel, p: trust.presse, a: trust.agregateur, x: trust.x },
+    lifeText: lifeText(life),
+    lifeRatio: life.ratio,
+    lifeTitle: `Durée de vie d'une ${life.kindLabel} : ${Math.round(life.total)} h, relancée à chaque reprise`,
+    readWhen: c.memory ? readWhen(c.memory.readAt, now) : null,
+  };
+}
+
 /**
- * LA carte de news du site : la même partout (Fil, Briefing, Archives, sujets suivis, vues).
- * `size="lg"` : la news n°1 d'« À la une », texte complet d'emblée ; sinon carte compacte avec « Lire la suite ».
+ * LA carte de news du site : la même partout (Fil, Briefing, Archives, sujets suivis, vues). Depuis le 1/12/2026,
+ * c'est la carte adaptative (CarteSite) : crans Résumé, Contexte, Lecture. `size="lg"` : la news n°1 d'« À la une »,
+ * ouverte d'emblée au cran Contexte.
  * `children` : ce qui suit la carte (autres épisodes de l'affaire…).
  */
 export function NewsCard({
@@ -588,29 +608,41 @@ export function NewsCard({
   if (d.awaitingTranslation) return null;
   return (
     <Dismissable clusterId={c.id}>
-    <article data-cid={c.id} className="border-b border-line py-6">
-      <CardText
-        href={d.href}
-        title={d.title}
-        excerpt={d.excerpt}
-        titleFr={c.title_fr}
-        summaryFr={c.summary_fr}
-        originalIsFrench={d.originalIsFrench}
-        translatedFrom={d.foreignLang}
-        flag={d.flag}
-        readId={d.readable ? c.id : undefined}
-        why={c.why_fr}
-        longFr={c.long_fr}
-        whyMode="fr"
-        size={size}
-        as={size === "lg" ? "h3" : "h2"}
-        compact={size !== "lg"}
-        meta={<MetaLine d={d} category={categoryName} isNew={isNew} topics={topicsOf(c, topics)} />}
-      >
-        <CardFooter c={c} d={d} />
-        {children}
-      </CardText>
-    </article>
+      <article data-cid={c.id} className="border-b border-line py-6">
+        <CarteSite
+          id={c.id}
+          size={size}
+          as={size === "lg" ? "h3" : "h2"}
+          href={d.href}
+          title={d.title}
+          excerpt={d.excerpt}
+          titleFr={c.title_fr}
+          summaryFr={c.summary_fr}
+          originalIsFrench={d.originalIsFrench}
+          translatedFrom={d.foreignLang}
+          readId={d.readable ? c.id : undefined}
+          why={c.why_fr}
+          longFr={c.long_fr ?? null}
+          longHeads={c.long_heads ?? null}
+          memory={c.memory ?? null}
+          relevance={c.relevance}
+          popularity={c.popularity}
+          verdict={c.verdict}
+          verdictReason={c.verdict_reason}
+          signals={signalsOf(c, d, Date.now())}
+          meta={<MetaLine d={d} category={categoryName} isNew={isNew} topics={topicsOf(c, topics)} />}
+          sources={<SourceDetails c={c} d={d} />}
+          note={
+            c.ai_hidden && c.verdict !== 1 ? (
+              <p className="m-0 text-sm text-subtle">
+                Écartée par l&apos;IA : {HIDDEN_LABEL[c.ai_hidden] ?? c.ai_hidden}. Clique « Plus comme ça » si elle mérite sa place.
+              </p>
+            ) : null
+          }
+        >
+          {children}
+        </CarteSite>
+      </article>
     </Dismissable>
   );
 }

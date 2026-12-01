@@ -8,7 +8,7 @@ import { db } from "@/lib/supabase";
 import { requireAuth } from "@/lib/session";
 import { loadFull } from "@/lib/tiers";
 import { getReadLang } from "@/lib/readlang-server";
-import { snapshotOf } from "@/lib/labo";
+import { snapshotOf } from "@/lib/memory";
 
 export async function recordRead(id: number): Promise<{ ok: boolean }> {
   await requireAuth();

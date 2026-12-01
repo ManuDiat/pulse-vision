@@ -1,0 +1,425 @@
+"use client";
+/**
+ * Carte adaptative, sur tout le site (choix d'Emmanuel le 1/12/2026, après le labo) : une seule carte à trois crans.
+ * Résumé : titre, infos, résumé, confiance, durée de vie et scores. Contexte : « Pourquoi ça compte », ce qui a changé
+ * depuis ta lecture, l'article lisible ici, la chronologie des sources. Lecture : la version longue et son sommaire.
+ * Le cran choisi est retenu par news sur l'appareil. Rien n'est généré ici : aucune IA.
+ * Le suivi des goûts lit les crans comme l'ancienne carte : Contexte = « expand », Lecture = « open_long_fr ».
+ */
+import { Fragment, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import { ArticlePanel, ICON_BTN, LangSwitch } from "./CardText";
+import { FeedbackButtons } from "./FeedbackButtons";
+import Link from "next/link";
+import { IconArchive, IconClock, IconExternal, IconInfo, IconKeyDate, IconLongRead, IconSources, IconTimeline } from "./Icons";
+import { useReadLang } from "./ReadLang";
+import { articleText, type ArticleText } from "@/app/article-text";
+import { recordRead } from "@/app/labo-read";
+import type { CardMemory, LongHead } from "./NewsCard";
+
+type Lv = 1 | 2 | 3;
+
+/** Confiance et durée de vie, calculées à l'affichage côté serveur (pas d'écart d'heure entre serveur et navigateur) */
+export type CardSignals = {
+  stamp: "Officiel" | "Rapporté" | "Rumeur";
+  trustLine: string;
+  spectre: { o: number; p: number; a: number; x: number };
+  lifeText: string;
+  lifeRatio: number;
+  lifeTitle: string;
+  /** « hier à 21:10 » : moment de la dernière lecture, si la news a changé depuis */
+  readWhen: string | null;
+};
+
+type Props = {
+  id: number;
+  size: "lg" | "md";
+  as: "h2" | "h3";
+  href: string | undefined;
+  title: string;
+  excerpt: string | null;
+  titleFr: string | null;
+  summaryFr: string | null;
+  originalIsFrench: boolean;
+  translatedFrom: string | null;
+  readId?: number;
+  why: string | null;
+  longFr: string | null;
+  longHeads: LongHead[] | null;
+  memory: CardMemory | null;
+  relevance: number | null;
+  popularity: number;
+  verdict: number | null;
+  verdictReason: string | null;
+  signals: CardSignals;
+  meta: ReactNode;
+  /** Chronologie des sources (cran Contexte) */
+  sources: ReactNode;
+  /** Note sous les avis (news écartée par l'IA) */
+  note?: ReactNode;
+  /** Ce qui suit la carte (autres épisodes de l'affaire…) */
+  children?: ReactNode;
+};
+
+/* ---------- Cran retenu par news, sur l'appareil ---------- */
+const LV_KEY = "pv_cran";
+const LV_MAX = 600;
+function storedLv(id: number): Lv | null {
+  try {
+    const v = (JSON.parse(localStorage.getItem(LV_KEY) ?? "{}") as Record<string, number>)[id];
+    return v === 1 || v === 2 || v === 3 ? v : null;
+  } catch {
+    return null;
+  }
+}
+function storeLv(id: number, lv: Lv) {
+  try {
+    const m = JSON.parse(localStorage.getItem(LV_KEY) ?? "{}") as Record<string, number>;
+    m[id] = lv;
+    const keys = Object.keys(m);
+    // Clés numériques rangées par id croissant : les plus anciennes news sortent d'abord
+    for (const k of keys.slice(0, Math.max(0, keys.length - LV_MAX))) delete m[k];
+    localStorage.setItem(LV_KEY, JSON.stringify(m));
+  } catch {
+    /* stockage indisponible : le cran ne dure que le temps de la page */
+  }
+}
+
+/** Une carte ouverte au cran Contexte ou Lecture compte comme lue (choix d'Emmanuel le 1/12) après ce délai */
+const READ_AFTER_MS = 3000;
+
+const TITLE = { lg: "text-3xl/9 md:text-4xl/10 font-bold", md: "text-2xl/8 font-semibold" };
+const paras = (t: string | null) =>
+  (t ?? "")
+    .split(/\n{2,}|\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+const minutes = (t: string) => Math.max(1, Math.round(t.split(/\s+/).length / 220));
+const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+
+function Ring({ v, label, dim }: { v: number | null; label: string; dim?: boolean }) {
+  const C = 2 * Math.PI * 15;
+  const pct = v == null ? 0 : Math.max(0, Math.min(100, v));
+  return (
+    <span className="inline-flex items-center gap-2" title={v == null ? `${label} : non évaluée` : `${label} : ${v}/100`}>
+      <svg viewBox="0 0 36 36" className="h-8 w-8 shrink-0" aria-hidden="true">
+        <circle cx="18" cy="18" r="15" fill="none" stroke="var(--color-line-strong)" strokeWidth="3.5" strokeDasharray={v == null ? "3 3" : undefined} />
+        {v != null && (
+          <circle
+            cx="18"
+            cy="18"
+            r="15"
+            fill="none"
+            stroke={dim ? "var(--color-subtle)" : "var(--color-accent)"}
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            strokeDasharray={C}
+            strokeDashoffset={C * (1 - pct / 100)}
+            transform="rotate(-90 18 18)"
+          />
+        )}
+      </svg>
+      <span className="flex flex-col leading-tight">
+        <b className="text-sm font-semibold tabular-nums text-fg">{v == null ? "–" : v}</b>
+        <span className="text-xs text-muted">{label}</span>
+      </span>
+    </span>
+  );
+}
+
+const STAMP = {
+  Officiel: "border-fresh text-fresh",
+  Rapporté: "border-line-strong text-fg",
+  Rumeur: "border-dashed border-accent text-accent",
+} as const;
+
+export function CarteSite(props: Props) {
+  const { id, size, as: H, href, title, excerpt, titleFr, summaryFr, originalIsFrench, translatedFrom, readId, why, longFr, longHeads, memory, signals } = props;
+  const uid = useId();
+  // Langue de lecture globale (menu) par défaut ; la bascule de la carte la change pour cette carte seulement
+  const global = useReadLang();
+  const [override, setFr] = useState<boolean | null>(null);
+  const fr = override ?? global === "fr";
+  const canSwitch = !originalIsFrench && Boolean(titleFr || summaryFr);
+  const french = fr || originalIsFrench;
+  const showsFrTitle = fr && Boolean(titleFr);
+  const shownTitle = showsFrTitle ? titleFr! : title;
+  // En anglais : l'extrait de la source ; sans extrait (Hacker News, GitHub…), le résumé IA
+  const shownText = french ? summaryFr || excerpt : excerpt || summaryFr;
+  const isAiText = Boolean(shownText) && (shownText === summaryFr || Boolean(translatedFrom));
+  const textLang = (french && isAiText) || originalIsFrench ? "fr" : translatedFrom ? "en" : undefined;
+  const switcher = canSwitch ? <LangSwitch fr={fr} onChange={setFr} label={title} english={Boolean(translatedFrom)} /> : null;
+
+  const longText = longFr?.trim() || null;
+  // Cran de départ : la n°1 d'« À la une » et une news qui a changé depuis ta lecture s'ouvrent au Contexte
+  const [lv, setLvState] = useState<Lv>(size === "lg" || memory ? 2 : 1);
+  useEffect(() => {
+    const s = storedLv(id);
+    if (s) setLvState(s === 3 && !longText ? 2 : s);
+  }, [id, longText]);
+  const setLv = (v: Lv) => {
+    setLvState(v);
+    storeLv(id, v);
+  };
+
+  // Mémoire figée à l'affichage : la lecture enregistrée pendant qu'on lit ne doit pas effacer l'encart
+  const [mem] = useState(memory);
+  const recorded = useRef(false);
+  useEffect(() => {
+    if (lv < 2 || recorded.current) return;
+    const tm = setTimeout(() => {
+      recorded.current = true;
+      void recordRead(id).catch(() => {});
+    }, READ_AFTER_MS);
+    return () => clearTimeout(tm);
+  }, [lv, id]);
+
+  // Article déjà lu par la collecte, lisible ici (jamais pour une langue étrangère), chargé à la demande
+  const canRead = Boolean(readId) && !translatedFrom;
+  const [article, setArticle] = useState<ArticleText | null>(null);
+  const [showArticle, setShowArticle] = useState(false);
+  const [loading, startLoading] = useTransition();
+  const articleId = useId();
+  const toggleArticle = () => {
+    const next = !showArticle;
+    setShowArticle(next);
+    if (next && (!article || article.status === "error")) startLoading(async () => setArticle(await articleText(readId!).catch(() => ({ status: "error" }) as const)));
+  };
+  const sourceUrl = (article?.status === "ok" && article.url) || href;
+
+  const long = paras(longText);
+  const heads = (longHeads ?? []).filter((h) => h.at > 0 && h.at < long.length);
+  const headAt = new Map(heads.map((h) => [h.at, h.t]));
+  const sp = signals.spectre;
+  const spTotal = sp.o + sp.p + sp.a + sp.x;
+
+  const cran = (v: Lv, label: string, extra?: ReactNode) => {
+    const off = v === 3 && !longText;
+    const active = lv === v;
+    return (
+      <button
+        type="button"
+        disabled={off}
+        onClick={() => setLv(v)}
+        // Le suivi des goûts compte l'ouverture du Contexte et de la Lecture (un bouton déjà ouvert ne compte pas)
+        data-ev={v === 2 ? "expand" : v === 3 ? "open_long_fr" : undefined}
+        aria-expanded={v === 1 ? undefined : v === 2 ? lv >= 2 : lv === 3}
+        aria-pressed={active}
+        title={off ? "Pas de version longue pour cette news" : undefined}
+        className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors motion-reduce:transition-none ${
+          active ? "bg-accent font-semibold text-bg" : off ? "cursor-not-allowed text-subtle/60" : "text-muted hover:text-fg"
+        }`}
+      >
+        {label}
+        {extra}
+      </button>
+    );
+  };
+
+  return (
+    <div className="flex flex-col">
+      {mem && signals.readWhen && (
+        <p className="m-0 mb-1.5 inline-flex items-center gap-1.5 text-sm font-semibold text-fresh">
+          <IconTimeline size={14} />
+          Depuis ta lecture · {signals.readWhen}
+        </p>
+      )}
+      <div className="flex items-start justify-between gap-6">
+        <H className={`m-0 min-w-0 font-serif text-pretty ${TITLE[size]}`} lang={showsFrTitle || originalIsFrench ? "fr" : translatedFrom ? "en" : undefined}>
+          {href ? (
+            <a href={href} target="_blank" rel="noreferrer noopener" className="group/t text-fg decoration-accent/60 underline-offset-4 hover:underline">
+              {shownTitle}
+              <IconExternal size={14} className="ml-1.5 inline-block -translate-y-px align-baseline text-subtle group-hover/t:text-accent" />
+              <span className="sr-only"> (nouvel onglet)</span>
+            </a>
+          ) : (
+            shownTitle
+          )}
+        </H>
+        {switcher && <div className="hidden shrink-0 sm:block">{switcher}</div>}
+      </div>
+      <div className="mt-2 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+        <div className="min-w-0">{props.meta}</div>
+        {/* Sur téléphone, Anglais | Français a sa propre rangée sous le titre */}
+        {switcher && <div className="order-first sm:hidden">{switcher}</div>}
+      </div>
+
+      {shownText && !(showArticle && article?.status === "ok" && !isAiText) && (
+        <p className="m-0 mt-3 max-w-prose text-base/7 text-body" lang={textLang}>
+          {isAiText && <span className="mr-2 text-xs font-semibold uppercase tracking-wider text-subtle">Résumé IA</span>}
+          {shownText}
+        </p>
+      )}
+
+      {/* Crans, confiance, durée de vie et scores : une rangée qui passe à la ligne sur téléphone */}
+      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div role="group" aria-label="Niveau de lecture" className="inline-flex items-center rounded-lg border border-control/60 bg-bg p-0.5">
+          {cran(1, "Résumé")}
+          {cran(2, "Contexte")}
+          {cran(3, "Lecture", longText ? <small className={`text-xs ${lv === 3 ? "text-bg/80" : "text-subtle"}`}>{minutes(longText)} min</small> : null)}
+        </div>
+        <span className="inline-flex items-center gap-2" title={signals.trustLine}>
+          <span className={`inline-flex items-center gap-1.5 rounded-md border-[1.5px] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${STAMP[signals.stamp]}`}>
+            <IconSources size={13} />
+            {signals.stamp}
+          </span>
+          {spTotal > 0 && (
+            <span className="flex h-2 w-20 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+              {sp.o > 0 && <i className="block h-full bg-fresh" style={{ flex: sp.o }} />}
+              {sp.p > 0 && <i className="block h-full bg-fg/80" style={{ flex: sp.p }} />}
+              {sp.a > 0 && <i className="block h-full bg-control" style={{ flex: sp.a }} />}
+              {sp.x > 0 && <i className="block h-full bg-accent" style={{ flex: Math.sqrt(sp.x) }} />}
+            </span>
+          )}
+        </span>
+        <span className="inline-flex items-center gap-2 text-sm text-muted" title={signals.lifeTitle}>
+          <IconClock size={14} className="text-subtle" />
+          {signals.lifeText}
+          <span className="h-1 w-12 overflow-hidden rounded-full bg-line-strong" aria-hidden="true">
+            <span className="block h-full rounded-full bg-muted" style={{ width: `${Math.round(signals.lifeRatio * 100)}%` }} />
+          </span>
+        </span>
+        <span className="inline-flex items-center gap-4">
+          <Ring v={props.relevance} label="Pour toi" />
+          <Ring v={props.popularity > 0 ? props.popularity : null} label={props.popularity > 0 ? "Popularité" : "pas encore reprise"} dim />
+        </span>
+      </div>
+
+      {lv >= 2 && (
+        <div className="mt-4 flex max-w-prose flex-col gap-3">
+          {why && (
+            <div className="rounded-xl border border-line-strong bg-raised/50 px-4 py-3" lang="fr">
+              <h4 className="m-0 mb-1 inline-flex items-center gap-1.5 text-sm font-semibold text-fg">
+                <IconInfo size={14} className="text-accent" />
+                Pourquoi ça compte
+              </h4>
+              <p className="m-0 text-base/7 text-body">{why}</p>
+            </div>
+          )}
+          {mem && (
+            <div className="rounded-xl border border-fresh/40 bg-fresh-soft/40 px-4 py-3">
+              <h4 className="m-0 mb-1 inline-flex items-center gap-1.5 text-sm font-semibold text-fresh">
+                <IconTimeline size={14} />
+                Ce qui a changé
+              </h4>
+              {mem.added.length > 0 && (
+                <p className="m-0 text-base/7 text-body">
+                  {mem.added.map((x, i) => (
+                    <ins key={i} className="rounded-sm bg-fresh/15 px-0.5 text-fg no-underline">
+                      {x}{" "}
+                    </ins>
+                  ))}
+                </p>
+              )}
+              <p className="m-0 mt-1 text-sm text-subtle">
+                {[
+                  mem.newSources.length > 0 &&
+                    `${plural(mem.newSources.length, "source ajoutée", "sources ajoutées")} (${mem.newSources.slice(0, 3).join(", ")}${mem.newSources.length > 3 ? "…" : ""})`,
+                  mem.popTo !== mem.popFrom && `popularité ${mem.popFrom} → ${mem.popTo}`,
+                  mem.longChanged && "version longue mise à jour",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </div>
+          )}
+          <p className="m-0 text-sm text-subtle">{signals.trustLine}</p>
+          <div className="-ml-2 flex flex-wrap items-center gap-1">
+            {canRead && (
+              <button
+                type="button"
+                onClick={toggleArticle}
+                data-ev="open_article_text"
+                aria-expanded={showArticle}
+                aria-controls={articleId}
+                className={`${ICON_BTN} px-2 font-medium ${showArticle ? "bg-raised text-fg" : "text-accent hover:bg-accent/10"}`}
+              >
+                <IconLongRead size={16} className="shrink-0" />
+                {showArticle ? "Fermer l'article" : "Lire l'article ici"}
+              </button>
+            )}
+            {sourceUrl && (
+              <>
+                <a
+                  href={sourceUrl}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className={`${ICON_BTN} px-2 text-muted hover:bg-raised hover:text-fg`}
+                  title="Lire sur le site de la source"
+                >
+                  <IconExternal size={16} className="shrink-0" />
+                  Source
+                </a>
+                <a
+                  href={`https://archive.ph/newest/${sourceUrl}`}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className={`${ICON_BTN} px-2 text-muted hover:bg-raised hover:text-fg`}
+                  title="Ouvrir dans une archive (utile pour un article payant)"
+                >
+                  <IconArchive size={16} className="shrink-0" />
+                  Archive
+                </a>
+              </>
+            )}
+          </div>
+          {showArticle && canRead && <ArticlePanel id={articleId} res={article} pending={loading} />}
+          {props.sources}
+        </div>
+      )}
+
+      {lv === 3 && long.length > 0 && (
+        <section lang="fr" aria-label="Version longue" className="mt-4 flex max-w-prose flex-col gap-3 border-l-2 border-accent/40 pl-4 text-base/7 text-body">
+          <span className="text-xs font-semibold uppercase tracking-wider text-subtle">
+            Version longue rédigée par l&apos;IA d&apos;après l&apos;article · {minutes(longText!)} min
+          </span>
+          {heads.length > 1 && (
+            <nav aria-label="Sommaire" className="rounded-xl border border-line px-4 py-2.5">
+              <ol className="m-0 grid list-decimal gap-1 pl-5 text-sm text-subtle">
+                {heads.map((h) => (
+                  <li key={h.at}>
+                    <button
+                      type="button"
+                      className="text-left text-body underline-offset-4 hover:text-fg hover:underline"
+                      onClick={() => document.getElementById(`${uid}-h${h.at}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                    >
+                      {h.t}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          )}
+          {long.map((p, i) => {
+            const h = headAt.get(i);
+            return (
+              <Fragment key={i}>
+                {h && (
+                  <h5 id={`${uid}-h${i}`} className="m-0 mt-2 scroll-mt-20 text-base font-semibold text-fg">
+                    {h}
+                  </h5>
+                )}
+                <p className="m-0">{p}</p>
+              </Fragment>
+            );
+          })}
+        </section>
+      )}
+
+      <div className="mt-4 flex flex-col gap-2">
+        <FeedbackButtons clusterId={id} verdict={props.verdict} reason={props.verdictReason}>
+          <Link
+            href={`/frise?ajout=${id}#ajout`}
+            data-ev="date_cle"
+            title="Garder cette news dans la frise des dates clés"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-sm text-muted transition-colors hover:border-control hover:text-fg motion-reduce:transition-none"
+          >
+            <IconKeyDate size={16} />
+            Date clé
+          </Link>
+        </FeedbackButtons>
+        {props.note}
+      </div>
+      {props.children && <div className="mt-2">{props.children}</div>}
+    </div>
+  );
+}
