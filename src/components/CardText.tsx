@@ -53,7 +53,7 @@ function firstSentence(text: string, max = 200): string {
 }
 
 /** Contrôle segmenté Anglais | Français : deux radios natifs, navigation aux flèches, sélection visible. */
-function LangSwitch({ fr, onChange, label, english }: { fr: boolean; onChange: (fr: boolean) => void; label: string; english?: boolean }) {
+export function LangSwitch({ fr, onChange, label, english }: { fr: boolean; onChange: (fr: boolean) => void; label: string; english?: boolean }) {
   const name = useId();
   const seg = (active: boolean) =>
     `inline-flex min-h-9 min-w-11 cursor-pointer items-center justify-center gap-1 rounded-md px-2.5 text-xs font-semibold tracking-wide transition-colors motion-reduce:transition-none ${
@@ -274,7 +274,7 @@ export function CardText(props: Props) {
  * (anglais ou français), sans menus ni mur payant. Aucun appel IA. Sans texte utilisable, rien de plus
  * que l'extrait et le lien vers la source.
  */
-function ArticlePanel({ id, res, pending }: { id: string; res: ArticleText | null; pending: boolean }) {
+export function ArticlePanel({ id, res, pending }: { id: string; res: ArticleText | null; pending: boolean }) {
   if (pending || !res)
     return (
       <span id={id} aria-busy="true" className="mt-3 text-sm text-muted">
@@ -309,5 +309,5 @@ function ArticlePanel({ id, res, pending }: { id: string; res: ArticleText | nul
 }
 
 /** Gabarit des actions de lecture en icônes : cible de 36 px, sans bordure, fond au survol */
-const ICON_BTN =
+export const ICON_BTN =
   "inline-flex min-h-9 min-w-9 items-center justify-center gap-1.5 rounded-md text-sm transition-colors motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";

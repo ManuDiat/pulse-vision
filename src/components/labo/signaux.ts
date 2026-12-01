@@ -2,7 +2,6 @@
  * Péremption et Confiance de la carte adaptative (pistes choisies par Emmanuel le 1/12/2026). Calculs purs, sans IA,
  * à partir de ce que le labo charge déjà : genre de la news, ampleur, date de la dernière reprise, domaines des articles.
  */
-import type { LaboNews } from "@/lib/labo";
 
 /* ---------- Péremption ---------- */
 
@@ -15,8 +14,8 @@ export type Life = { total: number; left: number; ratio: number; expired: boolea
 
 const KIND_LABEL: Record<string, string> = { annonce: "annonce", etude: "étude", tutoriel: "tutoriel", outil: "outil", opinion: "opinion", autre: "news" };
 
-export function lifeOf(n: Pick<LaboNews, "kind" | "magnitude" | "firstAt" | "latestAt">, now: number): Life {
-  const total = (LIFE_BY_KIND[n.kind ?? ""] ?? DEFAULT_LIFE) * (MAG_FACTOR[n.magnitude] ?? 1);
+export function lifeOf(n: { kind: string | null; magnitude: string | null; firstAt: number; latestAt: number }, now: number): Life {
+  const total = (LIFE_BY_KIND[n.kind ?? ""] ?? DEFAULT_LIFE) * (MAG_FACTOR[n.magnitude ?? ""] ?? 1);
   // Une nouvelle reprise relance le compteur
   const from = Math.max(n.firstAt, Number.isFinite(n.latestAt) ? n.latestAt : 0);
   const age = Math.max(0, (now - from) / 3600_000);
@@ -39,7 +38,7 @@ export const classOf = (host: string | null): SourceClass => (!host ? "presse" :
 
 export type Trust = { stamp: "Officiel" | "Rapporté" | "Rumeur"; line: string; officiel: number; presse: number; agregateur: number; x: number };
 
-export function trustOf(n: Pick<LaboNews, "articles" | "xCount">): Trust {
+export function trustOf(n: { articles: { host: string | null; source: string }[]; xCount: number }): Trust {
   const seen = new Set<string>();
   const counts = { officiel: 0, presse: 0, agregateur: 0 };
   for (const a of n.articles) {
