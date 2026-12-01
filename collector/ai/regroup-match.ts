@@ -1,7 +1,11 @@
 // Choix des doublons possibles pour la passe de rattrapage (fonction pure, sans base, testable).
 import { makeIdf, nearest, textWords, titleWords, type Doc } from "./similar";
+import { symmetricNeighbours, withFrenchNeighbours, type FrNeighbour } from "./voisines-fr";
 
-/** Au plus 5 news proposées par news examinée, et 150 news à départager par passage (le reste attend le suivant). */
+/**
+ * Au plus 5 news proposées par news examinée (mots et sens au seuil), plus 3 voisines françaises par rang
+ * (voisines-fr.ts, migration 0066), et 150 news à départager par passage (le reste attend le suivant).
+ */
 const MAX_CANDIDATES = 5;
 export const MAX_ITEMS = 150;
 /** La base refuse de fusionner deux news séparées de plus de 5 jours. */
@@ -26,13 +30,27 @@ const cand = (r: RegroupRow): Cand => ({ id: r[0], title_fr: r[2], summary_fr: r
  * Chaque news jamais examinée est comparée à toutes les autres. Entre deux news jamais examinées,
  * seule la plus récente (id le plus grand) propose l'autre : une paire n'est posée qu'une fois.
  * `deferred` : news jamais examinées laissées pour le passage suivant (au-delà de MAX_ITEMS).
- * `sem` : voisines par le sens (empreintes, similarité ≥ 0,93, calculées par la base), proposées en premier,
- * puis complétées par les voisines par les mots. Mêmes règles pour les deux voies.
+ * `sem` : voisines par le sens (empreintes, similarité ≥ 0,93, ou 0,937 entre deux empreintes françaises,
+ * calculées par la base), proposées en premier, puis complétées par les voisines par les mots. Mêmes règles pour
+ * les deux voies.
+ * `semFr` : voisines françaises par rang (3 au plus par news, similarité ≥ 0,88), AJOUTÉES après ces 5 places,
+ * sans doublon et avec les mêmes règles (une news jamais examinée peut ainsi être envoyée pour elles seules).
+ * `frRecheck` : news déjà examinées dont l'empreinte française est arrivée APRÈS l'examen (le cas courant : la passe
+ * suit la notation, l'empreinte française est calculée au passage suivant du job embed). Elles sont relues une
+ * fois, avec leurs seules voisines françaises (les mots ont déjà été vus), après les news jamais examinées.
+ * Entre deux news relues, seule celle d'id le plus grand propose l'autre. `recheck` : celles relues ce passage-ci
+ * (à marquer examinées si rien n'est proposé) ; les autres attendent le passage suivant.
  */
 /** Au plus 4 voisines par le sens, le reste des places va aux voisines par les mots */
 const MAX_SENSE = 4;
 
-export function pairsToCheck(rows: RegroupRow[], sem: Record<string, number[]> = {}, semSkipped: number[] = []): { items: RegroupItem[]; deferred: Set<number> } {
+export function pairsToCheck(
+  rows: RegroupRow[],
+  sem: Record<string, number[]> = {},
+  semSkipped: number[] = [],
+  semFr: Record<string, FrNeighbour[]> = {},
+  frRecheck: number[] = [],
+): { items: RegroupItem[]; deferred: Set<number>; recheck: number[] } {
   // Voisinage par le sens rendu symétrique : si A voit B, B voit A (l'index ne le garantit pas)
   const sense = new Map<number, Set<number>>();
   const link = (a: number, b: number) => (sense.get(a) ?? sense.set(a, new Set()).get(a)!).add(b);
@@ -40,6 +58,7 @@ export function pairsToCheck(rows: RegroupRow[], sem: Record<string, number[]> =
     link(Number(k), id);
     link(id, Number(k));
   }
+  const frSense = symmetricNeighbours(semFr);
   const docs = new Map<number, { r: RegroupRow; doc: Doc; at: number }>();
   for (const r of rows)
     docs.set(r[0], { r, at: Date.parse(r[4]), doc: { id: r[0], titles: [titleWords(r[1]), titleWords(r[2])], text: textWords(r[1], r[2], r[3]) } });
@@ -60,7 +79,8 @@ export function pairsToCheck(rows: RegroupRow[], sem: Record<string, number[]> =
     };
     const bySense = [...(sense.get(r[0]) ?? [])].filter(allowed).slice(0, MAX_SENSE);
     const byWords = nearest(me.doc, pool, idf, MAX_CANDIDATES, (d) => allowed(d.id), true).map((d) => d.id);
-    const near = [...new Set([...bySense, ...byWords])].slice(0, MAX_CANDIDATES).map((id) => docs.get(id)!.doc);
+    const base = [...new Set([...bySense, ...byWords])].slice(0, MAX_CANDIDATES);
+    const near = withFrenchNeighbours(base, frSense.get(r[0]), allowed).map((id) => docs.get(id)!.doc);
     if (!near.length) continue;
     if (items.length >= MAX_ITEMS) {
       deferred.add(r[0]);
@@ -68,5 +88,21 @@ export function pairsToCheck(rows: RegroupRow[], sem: Record<string, number[]> =
     }
     items.push({ ...cand(r), candidates: near.map((d) => cand(docs.get(d.id)!.r)) });
   }
-  return { items, deferred };
+  // Relecture par les voisines françaises des news déjà examinées
+  const again = new Set(frRecheck.filter((id) => docs.get(id)?.r[5]));
+  const recheck: number[] = [];
+  const later = [...again].map((id) => docs.get(id)!).sort((a, b) => b.at - a.at);
+  for (const me of later) {
+    const id0 = me.r[0];
+    const allowed = (id: number) => {
+      const o = docs.get(id);
+      if (!o || id === id0 || Math.abs(o.at - me.at) > MAX_GAP_MS || !o.r[5]) return false;
+      return !again.has(id) || id < id0;
+    };
+    const near = withFrenchNeighbours([], frSense.get(id0), allowed);
+    if (near.length && items.length >= MAX_ITEMS) continue;
+    recheck.push(id0);
+    if (near.length) items.push({ ...cand(me.r), candidates: near.map((id) => cand(docs.get(id)!.r)) });
+  }
+  return { items, deferred, recheck };
 }

@@ -27,8 +27,11 @@ const MAX_PER_RUN = Number(process.env.EMBED_MAX ?? 3000);
 /**
  * Seuil des liens de sens (idée 18, migration 0046) : deux news de groupes différents au-dessus de ce seuil
  * sont traitées comme le même événement. Mesuré le 29/11 sur les 3 000 premières empreintes : au-dessus de 0,94, presque toujours le même événement ; entre 0,90 et 0,94, souvent un sujet voisin seulement.
+ * Depuis 0066, le seuil est choisi PAR LA BASE pour chaque paire (embedding_seuil) : 0,94 entre textes d'origine,
+ * 0,951 entre deux empreintes françaises (même volume, en restant strict : ces liens se créent sans IA).
+ * EMBED_LINK_MIN force un seuil unique pour un essai ; sinon null.
  */
-export const LINK_MIN = Number(process.env.EMBED_LINK_MIN ?? 0.94);
+export const LINK_MIN: number | null = process.env.EMBED_LINK_MIN ? Number(process.env.EMBED_LINK_MIN) : null;
 /**
  * Questions permanentes (idée 14, migration 0051) : présélection des news proches d'une question. Essai du 29/11
  * sur 6 questions : au-dessus de 0,80 on garde les vraies réponses mais aussi beaucoup de news « IA » génériques,
