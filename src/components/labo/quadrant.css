@@ -15,6 +15,7 @@
   width: min(720px, 100%);
   max-height: calc(100dvh - 32px);
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 16px 18px 14px;
   outline: none;
 }
@@ -38,6 +39,8 @@
   place-items: center;
   height: 400px;
   touch-action: none;
+  /* La carte glissée ne doit jamais agrandir la boîte ni la faire défiler (retour d'Emmanuel le 1/12) */
+  overflow: hidden;
 }
 .lb-qd-lab {
   all: unset;
