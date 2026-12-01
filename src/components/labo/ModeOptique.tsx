@@ -330,7 +330,7 @@ export function ModeOptique({ c }: { c: Ctx }) {
             <span className="n">{evNews ? `${evNews.articles.length} alignés` : ""}</span>
           </header>
           <div className="lb-pl-b">
-            {d.pending > 0 && (
+            {d.pending !== null && d.pending > 0 && (
               <div className="lb-ar raw">
                 <Clock size={14} strokeWidth={SW} aria-hidden="true" />
                 <span>

@@ -345,7 +345,7 @@ export function ModeStrates({ c }: { c: Ctx }) {
         ctx.roundRect(b.x, b.y, b.w, b.h, 10);
         ctx.fill();
         ctx.stroke();
-        const lvl = Math.min(1, d.pending / 400);
+        const lvl = Math.min(1, (d.pending ?? 0) / 400);
         if (lvl > 0) {
           const lh = (b.h - 8) * lvl;
           const g = ctx.createLinearGradient(0, b.y + b.h - lh, 0, b.y + b.h);
@@ -595,7 +595,7 @@ export function ModeStrates({ c }: { c: Ctx }) {
             </button>
           ))}
           <div className="lb-str-bac" ref={bacEl}>
-            <b>{d.pending}</b>
+            <b>{d.pending ?? "?"}</b>
             en attente
             <br />
             <span>tri à :59</span>
@@ -637,8 +637,8 @@ export function ModeStrates({ c }: { c: Ctx }) {
                   <span>{d.knownVisit ? "depuis ta visite" : "sur 24 h"}</span>
                 </div>
                 <div>
-                  <b>{d.pending}</b>
-                  <span>en attente du tri</span>
+                  <b>{d.pending ?? "?"}</b>
+                  <span>{d.pending === null ? "attente inconnue" : "en attente du tri"}</span>
                 </div>
               </div>
               <p className="lb-cap lb-pad">Ce qui affleure, par colonne</p>

@@ -51,7 +51,8 @@ export type StatutData = {
   runs: StatutRun[] | null;
   /** Lectures réussies : une lecture ratée donne un état « inconnu », jamais une fausse alerte */
   reads: { runs: boolean; notations: boolean; sources: boolean; queue: boolean; dbSize: boolean; archive: boolean };
-  sources: { active: number | null; failing: FailingSource[] | null };
+  /** failing : les 50 premières ; failingTotal : le compte exact (null si la lecture a échoué) */
+  sources: { active: number | null; failing: FailingSource[] | null; failingTotal: number | null };
   /** News en attente de tri (non notées, 72 dernières heures) */
   queue: number | null;
   /** Taille de la base en Mo (fonction db_size_bytes, 1 Mo = 1 000 000 octets comme dans Réglages) ; null si illisible */

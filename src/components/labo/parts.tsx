@@ -358,7 +358,7 @@ export function SectionBody({ c, theme, onTheme }: { c: Ctx; theme?: string | nu
       );
     }
     case "archives": {
-      const mx = Math.max(...d.days.map((x) => x.count), 1);
+      const mx = Math.max(...d.days.map((x) => x.count ?? 0), 1);
       const sel = d.days[day];
       const start = Date.parse(`${sel.day}T00:00:00+04:00`);
       const items = news.filter((n) => n.firstAt >= start && n.firstAt < start + 24 * 3600_000).sort((a, b) => b.score - a.score);
@@ -366,10 +366,10 @@ export function SectionBody({ c, theme, onTheme }: { c: Ctx; theme?: string | nu
         <>
           <div className="lb-days" role="group" aria-label="Jours">
             {d.days.map((x, i) => (
-              <button key={x.day} type="button" className="lb-day" aria-pressed={i === day} onClick={() => setDay(i)} title={`${plural(x.count, "news")} le ${dayLabel(x.day)}`}>
-                <span className="bar" style={{ height: 6 + (x.count / mx) * 44 }} />
+              <button key={x.day} type="button" className="lb-day" aria-pressed={i === day} onClick={() => setDay(i)} title={x.count === null ? `Compte inconnu le ${dayLabel(x.day)}` : `${plural(x.count, "news")} le ${dayLabel(x.day)}`}>
+                <span className="bar" style={{ height: 6 + ((x.count ?? 0) / mx) * 44 }} />
                 <span>{i === 0 ? "Auj." : dayLabel(x.day).split(" ").slice(1, 2).join(" ")}</span>
-                <b>{x.count}</b>
+                <b>{x.count ?? "?"}</b>
               </button>
             ))}
           </div>

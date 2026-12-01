@@ -129,7 +129,7 @@ function Vitals({ m }: { m: Model }) {
     const src = m.sources;
     if (!src.known || src.active === null) tiles.push(<Tile key="src" icon={<ISources />} label="Sources" when="actives" {...UNKNOWN} />);
     else {
-      const err = src.failing.length;
+      const err = src.failingCount;
       const dots = [];
       for (let i = 0; i < src.active; i++) dots.push(<i key={i} className={i >= src.active - err ? "e" : ""} />);
       tiles.push(

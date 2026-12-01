@@ -145,11 +145,11 @@ export function LaboApp({ data, initialMode, initialSection }: { data: LaboData;
           </span>
           <span>
             <b>Pulse Vision</b>
-            <small className={data.pending > 0 ? "busy" : ""}>
+            <small className={(data.pending ?? 0) > 0 ? "busy" : ""}>
               <span className="lb-beat" aria-hidden="true" />
               {data.lastCollect ? `Collecte ${hm(data.lastCollect)}` : "Collecte inconnue"}
               {data.lastScore ? ` · tri ${hm(data.lastScore)}` : ""}
-              {data.pending > 0 ? ` · ${data.pending} en attente` : ""}
+              {data.pending === null ? " · attente inconnue" : data.pending > 0 ? ` · ${data.pending} en attente` : ""}
             </small>
           </span>
         </Link>

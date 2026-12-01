@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "./supabase";
+import { mostlyNonLatin } from "./script";
 import type { FailingSource, StatutData, StatutRun, StepKind } from "./statut-types";
 
 /**
@@ -44,6 +45,7 @@ export type RawStatut = {
   notations: RawNotation[] | null;
   activeSources: number | null;
   failing: RawFailing[] | null;
+  failingTotal: number | null;
   queue: number | null;
   dbBytes: number | null;
   /** undefined : lecture ratée ; null : aucune ligne */
@@ -54,7 +56,7 @@ export type RawStatut = {
 const RUN_COLS =
   "id,kind,status,started_at,finished_at,failures:summary->failures,reportes:summary->reportes_temps,step_errors:summary->step_errors,error:summary->>error,scored:summary->scored,merged:summary->merged,done:summary->done,links:summary->links";
 
-const NOTHING: RawStatut = { runs: null, runSources: null, notations: null, activeSources: null, failing: null, queue: null, dbBytes: null, archiveDay: undefined, archiveAttempt: undefined };
+const NOTHING: RawStatut = { runs: null, runSources: null, notations: null, activeSources: null, failing: null, failingTotal: null, queue: null, dbBytes: null, archiveDay: undefined, archiveAttempt: undefined };
 
 export async function loadStatut(): Promise<StatutData> {
   const now = Date.now();
@@ -72,12 +74,13 @@ async function readAll(now: number): Promise<StatutData> {
   const sinceSources = new Date(now - SOURCES_WINDOW_HOURS * HOUR).toISOString();
   const since72 = new Date(now - 72 * HOUR).toISOString();
   const supabase = db();
-  const [runs, runSources, notations, active, failing, queue, size, aDay, aTry] = await Promise.all([
-    supabase.from("runs").select(RUN_COLS).gte("started_at", since).order("started_at", { ascending: true }).limit(2000),
-    supabase.from("runs").select("id,sources:summary->sources").in("kind", ["collect", "collect_x"]).gte("started_at", sinceSources).limit(200),
-    supabase.from("scoring_runs").select("id,started_at,finished_at,cost_usd").eq("label", "notation").gte("started_at", since).order("started_at", { ascending: true }).limit(500),
+  const [runs, runSources, notations, active, failing, failingTotal, queue, size, aDay, aTry] = await Promise.all([
+    supabase.from("runs").select(RUN_COLS).gte("started_at", since).order("started_at", { ascending: false }).order("id", { ascending: false }).limit(2000),
+    supabase.from("runs").select("id,sources:summary->sources").in("kind", ["collect", "collect_x"]).gte("started_at", sinceSources).order("started_at", { ascending: false }).order("id", { ascending: false }).limit(200),
+    supabase.from("scoring_runs").select("id,started_at,finished_at,cost_usd").eq("label", "notation").gte("started_at", since).order("started_at", { ascending: false }).order("id", { ascending: false }).limit(500),
     supabase.from("sources").select("id", { count: "exact", head: true }).eq("active", true),
     supabase.from("sources").select("name,kind,last_error,consecutive_errors,last_fetched_at").eq("active", true).eq("last_status", "error").order("consecutive_errors", { ascending: false }).limit(50),
+    supabase.from("sources").select("id", { count: "exact", head: true }).eq("active", true).eq("last_status", "error"),
     supabase.from("clusters").select("id", { count: "exact", head: true }).is("scored_at", null).gte("first_seen_at", since72),
     supabase.rpc("db_size_bytes"),
     supabase.from("archive_days").select("day,bytes,verified_at").order("verified_at", { ascending: false }).limit(1).maybeSingle(),
@@ -90,6 +93,7 @@ async function readAll(now: number): Promise<StatutData> {
       notations: notations.error ? null : ((notations.data ?? []) as RawNotation[]),
       activeSources: active.error ? null : active.count,
       failing: failing.error ? null : ((failing.data ?? []) as RawFailing[]),
+      failingTotal: failingTotal.error ? null : failingTotal.count,
       queue: queue.error ? null : queue.count,
       dbBytes: size.error ? null : (num(size.data) ?? null),
       archiveDay: aDay.error ? undefined : ((aDay.data as RawArchiveDay | null) ?? null),
@@ -103,6 +107,25 @@ const KINDS: StepKind[] = ["collect", "collect_x", "embed", "score", "xlink", "r
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(+v) ? +v : undefined);
 const time = (s: string | null | undefined) => (s ? Date.parse(s) : NaN);
 
+/**
+ * Textes bruts (noms de sources, messages d'erreur) rendus sûrs pour l'affichage : jamais d'écriture non latine
+ * (règle du 28/11), ni d'emoji, ni d'adresse complète (une URL peut porter un jeton) : on garde le seul domaine.
+ */
+function safeName(name: string, kind?: string): string {
+  if (!mostlyNonLatin(name)) return name.replace(/\p{Extended_Pictographic}/gu, "").trim() || "Source";
+  return kind === "x" ? "Compte X étranger" : "Source étrangère";
+}
+function safeMessage(msg: string, max: number): string {
+  return msg
+    .replace(/https?:\/\/([^\s/?#"']+)[^\s"']*/gi, "$1")
+    .replace(/\b(token|key|apikey|api_key|secret|password|auth)=\S+/gi, "$1=…")
+    .replace(/\p{Extended_Pictographic}/gu, "")
+    .replace(/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]+/gu, "…")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
 /** Lit le compte rendu par source : « N nouveaux / M », « inchangé », « reporté (…) » ou un message d'erreur */
 function readSources(map: Record<string, string>) {
   let newItems = 0, seen = 0, deferred = 0;
@@ -114,7 +137,7 @@ function readSources(map: Record<string, string>) {
     if (m) newItems += +m[1];
     else if (/^inchang/i.test(v)) continue;
     else if (/^report/i.test(v)) deferred++;
-    else failed.push({ name, message: v.replace(/^ERREUR\s*:\s*/i, "").slice(0, 140) });
+    else failed.push({ name: safeName(name), message: safeMessage(v.replace(/^ERREUR\s*:\s*/i, ""), 140) });
   }
   return { newItems, seen, deferred, failed };
 }
@@ -125,25 +148,27 @@ export function buildStatut(raw: RawStatut, now: number): StatutData {
   for (const r of raw.runSources ?? []) if (r.sources && typeof r.sources === "object") sourcesById.set(r.id, r.sources);
 
   let runs: StatutRun[] | null = null;
-  if (raw.runs) {
+  if (raw.runs || raw.notations) {
     runs = [];
-    for (const r of raw.runs) {
+    for (const r of raw.runs ?? []) {
       const start = time(r.started_at);
       if (!Number.isFinite(start)) continue;
       const endT = time(r.finished_at);
       const end = Number.isFinite(endT) ? endT : null;
       const kind: StepKind = (KINDS as string[]).includes(r.kind) ? (r.kind as StepKind) : "other";
-      let status: StatutRun["status"] = r.status === "error" ? "error" : r.status === "partial" ? "partial" : "ok";
-      if (end === null) {
+      // L'échec explicite prime ; un statut absent ou inattendu n'est pas un succès confirmé (réserve)
+      let status: StatutRun["status"] = r.status === "error" ? "error" : r.status === "partial" ? "partial" : r.status === "ok" ? "ok" : "partial";
+      if (end === null && status !== "error") {
         const max = RUNNING_MAX_MIN[kind] ?? 15;
         status = now - start < max * 60_000 ? "running" : "error";
       }
       const run: StatutRun = { id: `r${r.id}`, kind, status, start, end };
       if (kind === "collect") run.secours = null; // déclencheur pas encore enregistré dans runs
       if (end === null && status === "error") run.error = "Passage interrompu : aucune fin enregistrée.";
-      if (r.error) run.error = String(r.error).slice(0, 300);
+      if (r.status !== "error" && r.status !== "partial" && r.status !== "ok") run.error = "Passage terminé, résultat non enregistré.";
+      if (r.error) run.error = safeMessage(String(r.error), 300);
       const steps = r.step_errors && typeof r.step_errors === "object" ? Object.entries(r.step_errors) : [];
-      if (steps.length) run.stepErrors = steps.map(([step, message]) => ({ step, message: String(message).slice(0, 300) }));
+      if (steps.length) run.stepErrors = steps.map(([step, message]) => ({ step, message: safeMessage(String(message), 300) }));
       if (kind === "collect" || kind === "collect_x") {
         const map = sourcesById.get(r.id);
         if (map) {
@@ -170,39 +195,58 @@ export function buildStatut(raw: RawStatut, now: number): StatutData {
       runs.push(run);
     }
 
-    // Passages de notation (scoring_runs) : on y rattache les notes enregistrées pendant le passage (lignes score)
-    for (const n of raw.notations ?? []) {
-      const start = time(n.started_at);
-      if (!Number.isFinite(start)) continue;
-      const endT = time(n.finished_at);
-      const end = Number.isFinite(endT) ? endT : null;
+    // Passages de notation (scoring_runs), construits même si la lecture de runs a échoué (compteurs alors inconnus).
+    // Chaque ligne score / xlink / regroup va au passage le plus récent dont la fenêtre la contient : deux fenêtres
+    // qui se chevauchent ne se partagent jamais la même opération.
+    const notes = (raw.notations ?? [])
+      .map((n) => {
+        const start = time(n.started_at);
+        const endT = time(n.finished_at);
+        return { n, start, end: Number.isFinite(endT) ? endT : null };
+      })
+      .filter((x) => Number.isFinite(x.start))
+      .sort((a, b) => a.start - b.start);
+    const owner = new Map<StatutRun, number>();
+    for (const r of runs) {
+      if (r.kind !== "score" && r.kind !== "xlink" && r.kind !== "regroup") continue;
+      for (let i = notes.length - 1; i >= 0; i--) {
+        const x = notes[i];
+        if (r.start >= x.start - 60_000 && r.start <= (x.end ?? now) + 3 * 60_000) {
+          owner.set(r, i);
+          r.attached = true;
+          break;
+        }
+      }
+    }
+    const notationRuns: StatutRun[] = notes.map((x, i) => {
+      const { n, start, end } = x;
       const status: StatutRun["status"] = end !== null ? "ok" : now - start < (RUNNING_MAX_MIN.notation ?? 30) * 60_000 ? "running" : "error";
       const run: StatutRun = { id: `n${n.id}`, kind: "notation", status, start, end, cost: num(n.cost_usd) };
       if (status === "error") run.error = "Passage de tri interrompu : aucune fin enregistrée.";
-      const to = (end ?? now) + 3 * 60_000;
-      let scored = 0, merged = 0, any = false;
-      for (const r of runs) {
-        if ((r.kind === "score" || r.kind === "xlink" || r.kind === "regroup") && !r.attached && r.start >= start - 60_000 && r.start <= to) {
-          r.attached = true;
+      if (raw.runs) {
+        let scored = 0, merged = 0, any = false;
+        for (const [r, j] of owner) {
+          if (j !== i) continue;
           if (r.kind === "score") {
             any = true;
             scored += r.scored ?? 0;
-            merged += r.merged ?? 0;
-          } else merged += r.merged ?? 0;
+          }
+          merged += r.merged ?? 0;
         }
+        run.scored = any ? scored : end !== null ? 0 : undefined;
+        run.merged = merged;
       }
-      run.scored = any ? scored : end !== null ? 0 : undefined;
-      run.merged = merged;
-      runs.push(run);
-    }
+      return run;
+    });
+    runs.push(...notationRuns);
     runs.sort((a, b) => a.start - b.start);
   }
 
   const failing: FailingSource[] | null = raw.failing
     ? raw.failing.map((s) => ({
-        name: s.name,
+        name: safeName(s.name, s.kind),
         kind: s.kind,
-        error: (s.last_error ?? "").slice(0, 140),
+        error: safeMessage(s.last_error ?? "", 140),
         consecutive: s.consecutive_errors ?? 1,
         lastAt: Number.isFinite(time(s.last_fetched_at)) ? time(s.last_fetched_at) : null,
       }))
@@ -219,7 +263,7 @@ export function buildStatut(raw: RawStatut, now: number): StatutData {
       dbSize: raw.dbBytes !== null,
       archive: raw.archiveDay !== undefined && raw.archiveAttempt !== undefined,
     },
-    sources: { active: raw.activeSources, failing },
+    sources: { active: raw.activeSources, failing, failingTotal: raw.failingTotal },
     queue: raw.queue,
     dbSizeMb: raw.dbBytes !== null ? raw.dbBytes / 1_000_000 : null,
     archive:
@@ -232,7 +276,7 @@ export function buildStatut(raw: RawStatut, now: number): StatutData {
             attemptDay: raw.archiveAttempt?.day ?? null,
             attemptAt: Number.isFinite(time(raw.archiveAttempt?.at)) ? time(raw.archiveAttempt?.at) : null,
             attemptRejected: !!raw.archiveAttempt?.rejected_at,
-            attemptReason: raw.archiveAttempt?.reason ? String(raw.archiveAttempt.reason).slice(0, 140) : null,
+            attemptReason: raw.archiveAttempt?.reason ? safeMessage(String(raw.archiveAttempt.reason), 140) : null,
           },
   };
 }

@@ -113,7 +113,7 @@ function Band({ m }: { m: Model }) {
   const items: Item[] = [];
   const src = m.sources;
   if (src.known && src.active !== null) {
-    const e = src.failing.length;
+    const e = src.failingCount;
     items.push({ key: "src", icon: <ISources size={14} />, label: "Sources", n: <>{fr(e)} <small>en erreur / {fr(src.active)}</small></>, d: e ? src.failing.slice(0, 2).map((s) => s.name).join(", ") : "toutes répondent", s: e ? "warn" : "", gauge: <Gauge frac={(src.active - e) / Math.max(1, src.active)} color={e ? COL.amber : COL.iceDim} /> });
   } else items.push({ key: "src", icon: <ISources size={14} />, label: "Sources", n: "—", d: "inconnu", s: "", gauge: null });
   const x = m.lastX;

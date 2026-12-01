@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { db } from "@/lib/supabase";
+import { requireAuth } from "@/lib/session";
 import { describe, type Cluster } from "@/components/NewsCard";
 import { LIGHT_SELECT, byPriority, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 import { getCategories } from "@/lib/shared-reads";
@@ -64,7 +65,8 @@ export type LaboNews = {
 export type LaboTheme = { slug: string; name: string; color: string };
 export type LaboTopic = { id: number; slug: string; name: string; count: number; fresh: number; spark: number[] };
 export type LaboQuestion = { id: number; text: string; status: string; summary: string | null; open: string | null; progressAt: number | null; hits: number[] };
-export type LaboDay = { day: string; count: number };
+/** count null : lecture échouée pour ce jour */
+export type LaboDay = { day: string; count: number | null };
 export type LaboMilestone = { date: string; title: string; topicId: number | null };
 export type LaboData = {
   now: number;
@@ -79,16 +81,22 @@ export type LaboData = {
   milestones: LaboMilestone[];
   /** News de la semaine (toutes, pas seulement celles chargées) */
   weekTotal: number;
-  /** News arrivées en attente du prochain tri (72 h) */
-  pending: number;
+  /** News arrivées en attente du prochain tri (72 h) ; null si la lecture a échoué */
+  pending: number | null;
   lastCollect: number | null;
   lastScore: number | null;
   error: string | null;
 };
 
-const dayKey = (ms: number) => new Date(ms).toLocaleDateString("sv-SE", { timeZone: "Asia/Dubai" });
+const TZ = "Asia/Dubai";
+const dayKey = (ms: number) => new Date(ms).toLocaleDateString("sv-SE", { timeZone: TZ });
+/** Minuit (heure de Dubaï, UTC+4 sans heure d'été) du jour civil qui contient ms */
+const DUBAI_OFFSET = 4 * 3600_000;
+const dubaiMidnight = (ms: number) => Math.floor((ms + DUBAI_OFFSET) / 86_400_000) * 86_400_000 - DUBAI_OFFSET;
 
 export async function loadLabo(): Promise<LaboData> {
+  // Protège tous les appelants, même si le layout est rendu en parallèle de la page
+  await requireAuth();
   const supabase = db();
   const now = Date.now();
   const jar = await cookies();
@@ -102,7 +110,15 @@ export async function loadLabo(): Promise<LaboData> {
     q.gt("source_count", 0).eq("x_only", false).or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
 
   type Row = LightRow & { kind: string | null; scored_at: string | null };
-  const [weekRes, archRes, catsRes, topicList, qRes, ms, readLang, pendRes, collectRes, scoreRes] = await Promise.all([
+  // Archives : un compte par jour civil de Dubaï (14 petites requêtes « head », pas de lignes rapatriées)
+  const today0 = dubaiMidnight(now);
+  const archiveCount = (i: number) =>
+    visible(supabase.from("clusters").select("id", { count: "exact", head: true }))
+      .gte("first_at", new Date(today0 - i * 86_400_000).toISOString())
+      .lt("first_at", new Date(today0 - (i - 1) * 86_400_000).toISOString())
+      .not("scored_at", "is", null)
+      .then((r) => (r.error ? null : (r.count ?? 0)));
+  const [weekRes, archCounts, catsRes, topicList, qRes, ms, readLang, pendRes, collectRes, scoreRes] = await Promise.all([
     fetchPaged<Row>((from, to) =>
       visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
         .gte("first_at", weekAgo)
@@ -110,16 +126,7 @@ export async function loadLabo(): Promise<LaboData> {
         .order("id", { ascending: false })
         .range(from, to),
     ),
-    fetchPaged<{ first_at: string }>(
-      (from, to) =>
-        visible(supabase.from("clusters").select("first_at"))
-          .gte("first_at", new Date(now - ARCHIVE_DAYS * 24 * 3600_000).toISOString())
-          .not("scored_at", "is", null)
-          .order("first_at", { ascending: false })
-          .order("id", { ascending: false })
-          .range(from, to),
-      12000,
-    ),
+    Promise.all(Array.from({ length: ARCHIVE_DAYS }, (_, i) => archiveCount(i))),
     getCategories(),
     getTopics(),
     loadQuestions(supabase, { withHits: true }),
@@ -159,19 +166,15 @@ export async function loadLabo(): Promise<LaboData> {
   // Sujets suivis : volume de la semaine et courbe par jour
   const topicRows = new Map<number, Ranked[]>();
   for (const r of ranked.rows) for (const t of r.topicIds) (topicRows.get(t) ?? topicRows.set(t, []).get(t)!).push(r);
-  const dayStart = (i: number) => now - (DAYS - i) * 24 * 3600_000;
+  // Barres par jour civil de Dubaï (la dernière = aujourd'hui), pas par tranches glissantes de 24 h
+  const dayStart = (i: number) => today0 - (DAYS - 1 - i) * 86_400_000;
   const topics: LaboTopic[] = topicList.map((t) => {
     const rows = topicRows.get(t.id) ?? [];
     const spark = Array.from({ length: DAYS }, (_, i) => rows.filter((r) => Date.parse(r.first_at) >= dayStart(i) && Date.parse(r.first_at) < dayStart(i + 1)).length);
     return { id: t.id, slug: t.slug, name: t.name, count: rows.length, fresh: rows.filter((r) => Date.parse(r.first_at) >= since).length, spark };
   });
 
-  const counts = new Map<string, number>();
-  for (const r of archRes.data) counts.set(dayKey(Date.parse(r.first_at)), (counts.get(dayKey(Date.parse(r.first_at))) ?? 0) + 1);
-  const days: LaboDay[] = Array.from({ length: ARCHIVE_DAYS }, (_, i) => {
-    const k = dayKey(now - i * 24 * 3600_000);
-    return { day: k, count: counts.get(k) ?? 0 };
-  });
+  const days: LaboDay[] = archCounts.map((count, i) => ({ day: dayKey(today0 - i * 86_400_000 + 12 * 3600_000), count }));
 
   return {
     now,
@@ -187,7 +190,7 @@ export async function loadLabo(): Promise<LaboData> {
     days,
     milestones: ms.rows.map((m) => ({ date: m.event_date, title: m.title, topicId: m.topic_id })),
     weekTotal: usable.length,
-    pending: pendRes.count ?? 0,
+    pending: pendRes.error ? null : (pendRes.count ?? 0),
     lastCollect: collectRes.data?.finished_at ? Date.parse(collectRes.data.finished_at) : null,
     lastScore: scoreRes.data?.finished_at ? Date.parse(scoreRes.data.finished_at) : null,
     error,
@@ -210,17 +213,18 @@ function toNews(c: Cluster, r: Ranked, d: ReturnType<typeof describe>, mode: Rea
     .filter((a) => a.mentions.some((m) => m.sources && m.sources.kind !== "x"))
     .slice(0, 8)
     .map((a) => {
-      const src = a.mentions.find((m) => m.sources)?.sources;
+      // Même mention (non X) pour le média et la langue
+      const src = a.mentions.find((m) => m.sources && m.sources.kind !== "x")?.sources;
       const lang = src?.lang ?? null;
-      // Un article dans une langue étrangère n'affiche jamais son titre d'origine
-      const foreign = Boolean(lang && lang !== "fr" && lang !== "en");
+      // Un article dans une langue étrangère n'affiche jamais son titre d'origine, ni un titre en écriture non latine
+      const foreign = Boolean(lang && lang !== "fr" && lang !== "en") || mostlyNonLatin(a.title);
       const outlet = outletName(a.origin_name || src?.name, lang) ?? "Source";
       return {
         title: foreign ? `Article de ${outlet}, traduit dans la news` : a.title,
         source: outlet,
         url: /^https?:\/\//i.test(a.url) ? a.url : null,
         lead: d.href === a.url,
-        flag: foreign ? lang : null,
+        flag: foreign && lang && lang !== "fr" && lang !== "en" ? lang : null,
       };
     });
   const firstAt = Date.parse(r.first_at);

@@ -59,7 +59,7 @@ export type Model = {
   journal: JournalLine[];
   costs: number[];
   cost24: number | null;
-  sources: { known: boolean; active: number | null; failing: FailingSource[] };
+  sources: { known: boolean; active: number | null; failing: FailingSource[]; failingCount: number };
   queue: number | null;
   data: StatutData;
 };
@@ -161,6 +161,7 @@ export function deriveModel(data: StatutData, now: number): Model {
   /* Incidents */
   const incidents: Incident[] = [];
   const failingSources = data.sources.failing ?? [];
+  const failingCount = Math.max(data.sources.failingTotal ?? 0, failingSources.length);
   const activeSources = data.sources.active;
   if (pendingCollect?.level === "err") {
     const sStr = hm(S);
@@ -233,9 +234,9 @@ export function deriveModel(data: StatutData, now: number): Model {
     const f = lastCollect.failedCount ?? 0;
     if (f && lastCollect.seen && f > lastCollect.seen * 0.1) reserves.push({ key: "nofeed", text: `Collecte partielle : ${plural(f, "source sans réponse", "sources sans réponse")}`, meta: hm(lastCollect.start) });
   }
-  if (data.reads.sources && failingSources.length) {
-    const names = failingSources.slice(0, 2).map((s) => s.name).join(", ") + (failingSources.length > 2 ? `, +${failingSources.length - 2}` : "");
-    reserves.push({ key: "src", text: `${plural(failingSources.length, "source en erreur", "sources en erreur")}`, meta: names });
+  if (data.reads.sources && failingCount) {
+    const names = failingSources.slice(0, 2).map((s) => s.name).join(", ") + (failingCount > 2 ? `, +${failingCount - 2}` : "");
+    reserves.push({ key: "src", text: `${plural(failingCount, "source en erreur", "sources en erreur")}`, meta: names });
   }
   if (lastX && recent(lastX) && (lastX.deferred ?? 0) > 0) {
     let since = lastX.start;
@@ -402,7 +403,7 @@ export function deriveModel(data: StatutData, now: number): Model {
     journal: journal.slice(0, 40),
     costs,
     cost24,
-    sources: { known: data.reads.sources, active: activeSources, failing: failingSources },
+    sources: { known: data.reads.sources, active: activeSources, failing: failingSources, failingCount },
     queue: data.queue,
     data,
   };
