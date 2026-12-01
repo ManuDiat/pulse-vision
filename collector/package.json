@@ -7,6 +7,7 @@
     "archive": "tsx archive.ts",
     "pending": "tsx ai/pending.ts",
     "apply": "tsx ai/apply.ts",
+    "notation": "tsx ai/notation.ts",
     "split": "tsx ai/split.ts",
     "weekly": "tsx ai/weekly.ts",
     "xlink": "tsx ai/xlink.ts",
