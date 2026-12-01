@@ -31,6 +31,14 @@ export const dropFromPile = (id: number) => writeChoices({ ...readChoices(), [id
  */
 export function TriFil() {
   const choices = useTriChoices();
+  const [h, setH] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setH(localStorage.getItem("pv_tri_h"));
+    } catch {
+      /* période par défaut */
+    }
+  }, []);
   const pile = Object.entries(choices)
     .filter(([, v]) => v.d === "lire" && v.t)
     .sort((a, b) => b[1].at - a[1].at)
@@ -38,7 +46,7 @@ export function TriFil() {
   return (
     <div className="flex flex-col gap-3">
       <Link
-        href="/tri?go=1"
+        href={`/tri?go=1${h ? `&h=${h}` : ""}`}
         className="inline-flex min-h-9 w-fit items-center gap-2 rounded-lg border border-line-strong px-3 text-sm text-fg transition-colors hover:border-control motion-reduce:transition-none"
       >
         <IconSort size={16} />
