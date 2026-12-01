@@ -59,7 +59,7 @@ export function pairsToCheck(rows: RegroupRow[], sem: Record<string, number[]> =
       return !!o.r[5] || id < r[0];
     };
     const bySense = [...(sense.get(r[0]) ?? [])].filter(allowed).slice(0, MAX_SENSE);
-    const byWords = nearest(me.doc, pool, idf, MAX_CANDIDATES, (d) => allowed(d.id)).map((d) => d.id);
+    const byWords = nearest(me.doc, pool, idf, MAX_CANDIDATES, (d) => allowed(d.id), true).map((d) => d.id);
     const near = [...new Set([...bySense, ...byWords])].slice(0, MAX_CANDIDATES).map((id) => docs.get(id)!.doc);
     if (!near.length) continue;
     if (items.length >= MAX_ITEMS) {

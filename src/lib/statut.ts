@@ -30,6 +30,10 @@ export type RawRun = {
   merged?: number | null;
   done?: number | null;
   links?: number | null;
+  /** Collecte X : état de chaque compte de lecture (pause = message du refus de X) */
+  comptes_x?: { pause?: string | null }[] | null;
+  /** Collecte X : comptes suivis d'après le fil Abonnements */
+  suivis?: number | null;
 };
 export type RawRunSources = { id: number; sources: Record<string, string> | null };
 export type RawNotation = { id: number; started_at: string; finished_at: string | null; cost_usd: number | string | null };
@@ -54,7 +58,7 @@ export type RawStatut = {
 };
 
 const RUN_COLS =
-  "id,kind,status,started_at,finished_at,failures:summary->failures,reportes:summary->reportes_temps,step_errors:summary->step_errors,error:summary->>error,scored:summary->scored,merged:summary->merged,done:summary->done,links:summary->links";
+  "id,kind,status,started_at,finished_at,failures:summary->failures,reportes:summary->reportes_temps,step_errors:summary->step_errors,error:summary->>error,scored:summary->scored,merged:summary->merged,done:summary->done,links:summary->links,comptes_x:summary->comptes_x,suivis:summary->fil_abonnements->suivis";
 
 const NOTHING: RawStatut = { runs: null, runSources: null, notations: null, activeSources: null, failing: null, failingTotal: null, queue: null, dbBytes: null, archiveDay: undefined, archiveAttempt: undefined };
 
@@ -128,7 +132,7 @@ function safeMessage(msg: string, max: number): string {
 
 /** Lit le compte rendu par source : « N nouveaux / M », « inchangé », « reporté (…) » ou un message d'erreur */
 function readSources(map: Record<string, string>) {
-  let newItems = 0, seen = 0, deferred = 0;
+  let newItems = 0, seen = 0, deferred = 0, paused = 0;
   const failed: { name: string; message: string }[] = [];
   for (const [name, raw] of Object.entries(map)) {
     const v = String(raw ?? "");
@@ -136,10 +140,11 @@ function readSources(map: Record<string, string>) {
     const m = /^(\d+) nouveaux/.exec(v);
     if (m) newItems += +m[1];
     else if (/^inchang/i.test(v)) continue;
+    else if (/^report[ée]+ \(compte X en pause/i.test(v)) paused++;
     else if (/^report/i.test(v)) deferred++;
     else failed.push({ name: safeName(name), message: safeMessage(v.replace(/^ERREUR\s*:\s*/i, ""), 140) });
   }
-  return { newItems, seen, deferred, failed };
+  return { newItems, seen, deferred, paused, failed };
 }
 
 /** Transforme les lectures brutes en données de page. Pur : sert aussi à l'aperçu avec une photo de la base. */
@@ -177,12 +182,20 @@ export function buildStatut(raw: RawStatut, now: number): StatutData {
           run.seen = s.seen;
           run.failed = s.failed.slice(0, 3);
           run.failedCount = s.failed.length;
-          if (kind === "collect_x") run.deferred = num(r.reportes) ?? s.deferred;
+          if (kind === "collect_x") {
+            run.deferred = num(r.reportes) ?? s.deferred;
+            if (s.paused) run.paused = s.paused;
+          }
         } else {
           const f = num(r.failures);
           if (f !== undefined) run.failedCount = f;
           if (kind === "collect_x") run.deferred = num(r.reportes);
         }
+      }
+      if (kind === "collect_x") {
+        const p = Array.isArray(r.comptes_x) ? r.comptes_x.find((c) => c && typeof c.pause === "string" && c.pause) : undefined;
+        if (p?.pause) run.xPause = /\b326\b|locked|verrouill/i.test(p.pause) ? "Compte X verrouillé par X" : safeMessage(p.pause, 140);
+        run.followed = num(r.suivis);
       }
       if (kind === "score" || kind === "regroup" || kind === "xlink") {
         run.scored = num(r.scored);

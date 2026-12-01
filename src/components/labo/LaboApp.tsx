@@ -7,6 +7,7 @@ import { Activity, Archive, ChevronDown, Compass, FlaskConical, LayoutDashboard,
 import type { LaboData } from "@/lib/labo";
 import { DEFAULT_MODE, MODES, SECTIONS, isModeKey, type ModeKey, type SectionKey } from "./modes";
 import { Reader, SW, byNews, hm, type Ctx } from "./parts";
+import { CardPrefSwitch } from "./CarteAdaptive";
 import { ModeOptique } from "./ModeOptique";
 import { ModeStrates } from "./ModeStrates";
 import { ModeConstellation } from "./ModeConstellation";
@@ -198,6 +199,10 @@ export function LaboApp({ data, initialMode, initialSection }: { data: LaboData;
                     <small>{m.line}</small>
                   </button>
                 ))}
+                <div className="lb-pop-card" role="none">
+                  <span>Carte de news</span>
+                  <CardPrefSwitch />
+                </div>
               </div>
             )}
           </div>

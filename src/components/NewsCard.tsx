@@ -5,7 +5,8 @@ import { FeedbackButtons } from "./FeedbackButtons";
 import { ScoreBars } from "./ScoreBars";
 import { isFrench } from "@/lib/lang";
 import Link from "next/link";
-import { IconAccount, IconArticle, IconChevron, IconClock, IconFollow, IconHot, IconKeyDate, IconNew, IconSocial, IconSources } from "./Icons";
+import { IconAccount, IconArticle, IconChevron, IconClock, IconFollow, IconHot, IconKeyDate, IconNew, IconSocial, IconSources, IconTrendUp } from "./Icons";
+import { risingLabel, type Rising } from "@/lib/rising";
 import type { TopicMap } from "@/lib/topics";
 import type { ReactNode } from "react";
 
@@ -53,6 +54,8 @@ export type Cluster = {
   /** Langue d'origine retenue à la notation (ja, zh, ko, de…), null pour l'anglais et le français */
   lang?: string | null;
   summary_en?: string | null;
+  /** Signal « Ça monte » (0064), posé par loadFull ; absent si la news ne monte pas */
+  rising?: Rising | null;
   why_fr: string | null;
   /** Version longue en français (300 à 500 mots), pour les news qui ont du poids */
   long_fr?: string | null;
@@ -230,6 +233,8 @@ export function describe(c: Cluster) {
     mainSource,
     others,
     hot,
+    // « Ça monte » : de plus en plus de médias distincts la reprennent ces 3 dernières heures
+    rising: c.rising ? risingLabel(c.rising) : null,
     // Chronologie : toujours la première apparition, et la dernière reprise si elle existe
     first: trending
       ? `En tendance depuis ${ago(c.first_seen_at)}`
@@ -277,6 +282,13 @@ export function MetaLine({ d, category, isNew, topics }: { d: Info; category?: s
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={d.xOnly ? "Post X sans article de presse" : "Posts X qui parlent de cette news"}>
           <IconSocial size={14} className="text-subtle" />
           {d.x}
+        </span>
+      )}
+      {d.rising && (
+        <span className="inline-flex items-center gap-1 self-center rounded-full border border-accent/40 py-px pl-1.5 pr-2 text-xs font-semibold text-accent-fg" title={d.rising}>
+          <IconTrendUp size={14} className="text-accent" />
+          Ça monte
+          <span className="sr-only"> : {d.rising}</span>
         </span>
       )}
       {d.hot && (

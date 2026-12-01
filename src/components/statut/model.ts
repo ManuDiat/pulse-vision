@@ -251,6 +251,14 @@ export function deriveModel(data: StatutData, now: number): Model {
     const names = failingSources.slice(0, 2).map((s) => s.name).join(", ") + (failingCount > 2 ? `, +${failingCount - 2}` : "");
     reserves.push({ key: "src", text: `${plural(failingCount, "source en erreur", "sources en erreur")}`, meta: names });
   }
+  if (lastX && recent(lastX) && lastX.xPause) {
+    let since = lastX.start;
+    for (let i = xs.length - 1; i >= 0; i--) {
+      if (xs[i].xPause) since = xs[i].start;
+      else if (xs[i].status !== "running") break;
+    }
+    reserves.push({ key: "xlock", text: `X : lecture en pause, ${lastX.xPause.charAt(0).toLowerCase() + lastX.xPause.slice(1)}`, meta: `depuis ${hm(since)} · se connecter sur x.com pour débloquer` });
+  }
   if (lastX && recent(lastX) && (lastX.deferred ?? 0) > 0) {
     let since = lastX.start;
     for (let i = xs.length - 1; i >= 0; i--) {
@@ -366,7 +374,7 @@ export function deriveModel(data: StatutData, now: number): Model {
       n: inH.reduce((a, r) => a + (r.newItems ?? 0), 0),
       tri: nt.length ? (val > 0 ? "ok" : "empty") : "none",
       val,
-      x: xh.length ? (xh.some((r) => (r.deferred ?? 0) > 0 || r.status === "error" || r.status === "partial") ? "lim" : "ok") : "none",
+      x: xh.length ? (xh.some((r) => (r.deferred ?? 0) > 0 || !!r.xPause || r.status === "error" || r.status === "partial") ? "lim" : "ok") : "none",
     });
   }
 
@@ -476,6 +484,7 @@ function journalLine(r: StatutRun): JournalLine | null {
     }
     case "collect_x": {
       if (r.status === "error") return { key, t, tone: "err", text: `X en erreur : ${simplify(r.error ?? "sans détail")}.` };
+      if (r.xPause) return { key, t, tone: "err", text: `X : rien lu, ${r.xPause.charAt(0).toLowerCase() + r.xPause.slice(1)}${r.paused ? ` (${plural(r.paused, "compte non lu", "comptes non lus")})` : ""}.` };
       const parts = [`X : ${r.newItems !== undefined ? plural(r.newItems, "post nouveau", "posts nouveaux") : "passage terminé"}`];
       if (r.deferred) parts.push(`${plural(r.deferred, "compte reporté", "comptes reportés")} faute de temps`);
       return { key, t, tone: r.deferred ? "warn" : "", text: parts.join(", ") + "." };

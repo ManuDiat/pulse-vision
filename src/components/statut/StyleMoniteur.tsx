@@ -157,16 +157,25 @@ function Vitals({ m }: { m: Model }) {
     let t: { s: TileState; v: ReactNode; sub: ReactNode; viz?: ReactNode };
     if (!m.known) t = UNKNOWN;
     else if (!x || x.seen === undefined) t = { s: "unknown", v: "—", sub: x ? `dernier passage ${hm(x.start)}` : "aucun passage en 48 h" };
-    else {
+    else if (x.xPause) {
+      const seen = x.seen, read = Math.max(0, seen - (x.paused ?? 0) - (x.deferred ?? 0) - (x.failedCount ?? 0));
+      t = {
+        s: "err",
+        v: <>{fr(read)} <small>/ {fr(seen)} comptes lus</small></>,
+        sub: `${x.xPause}, se connecter sur x.com · ${hm(x.start)}`,
+        viz: <Meter parts={[[(read / Math.max(1, seen)) * 100]]} />,
+      };
+    } else {
       const seen = x.seen, def = x.deferred ?? 0, failed = x.failedCount ?? 0, read = Math.max(0, seen - def - failed);
+      const suivis = x.followed !== undefined ? ` · ${fr(x.followed)} suivis` : "";
       t = {
         s: x.status === "error" ? "err" : def ? "warn" : "ok",
-        v: <>{fr(read)} <small>/ {fr(seen)} comptes</small></>,
-        sub: def ? `${fr(def)} reportés faute de temps · ${hm(x.start)}` : `tous lus au passage de ${hm(x.start)}`,
+        v: <>{fr(read)} <small>/ {fr(seen)} comptes lus</small></>,
+        sub: (def ? `${fr(def)} reportés faute de temps · ${hm(x.start)}` : `tous lus au passage de ${hm(x.start)}`) + suivis,
         viz: <Meter parts={[[(read / Math.max(1, seen)) * 100], [(def / Math.max(1, seen)) * 100, "am"]]} />,
       };
     }
-    tiles.push(<Tile key="x" icon={<IX />} label="X, comptes suivis" when="après la collecte" {...t} />);
+    tiles.push(<Tile key="x" icon={<IX />} label="X, comptes lus" when="après la collecte" {...t} />);
   }
 
   /* Base */
