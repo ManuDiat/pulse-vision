@@ -14,12 +14,23 @@ import { IconBrand, IconPrev } from "@/components/Icons";
 import { deriveModel, hms, hmUtc, type Model } from "./model";
 import { StyleMoniteur } from "./StyleMoniteur";
 import { StyleChrono } from "./StyleChrono";
+import { Style1 } from "./Style1";
+import { Style2 } from "./Style2";
+import { Style3 } from "./Style3";
+import { Style4 } from "./Style4";
+import { Style7 } from "./Style7";
 
 type StyleDef = { id: StyleId; code: string; name: string; Component: ComponentType<{ model: Model }> };
 
 const STYLES: StyleDef[] = [
   { id: "s5", code: "S5", name: "Moniteur", Component: StyleMoniteur },
   { id: "s6", code: "S6", name: "Chronographe", Component: StyleChrono },
+  // Noms à préciser par chaque style (issus des maquettes S1 à S4 et S7)
+  { id: "s1", code: "S1", name: "Tableau de bord", Component: Style1 },
+  { id: "s2", code: "S2", name: "Comptabilité", Component: Style2 },
+  { id: "s3", code: "S3", name: "Plan de flux", Component: Style3 },
+  { id: "s4", code: "S4", name: "Journal de quart", Component: Style4 },
+  { id: "s7", code: "S7", name: "Salle des machines", Component: Style7 },
 ];
 
 const REFRESH_MS = 60_000;
@@ -161,7 +172,7 @@ export function StatutApp({ data, initialStyle = DEFAULT_STYLE }: { data: Statut
         </section>
       </main>
       <p className="foot">
-        Heures de Dubaï. Collecte prévue à :39 (UTC et Dubaï ont les mêmes minutes), comptes X juste après, secours vers :54 si la collecte n’est pas passée, tri IA à :59. Les comptes rendus arrivent à la fin de chaque passage.
+        Heures de Dubaï. Collecte prévue à :39 chaque heure (UTC et Dubaï ont les mêmes minutes), comptes X juste après, tri IA à :59 toutes les 4 heures. Les comptes rendus arrivent à la fin de chaque passage.
       </p>
     </div>
   );

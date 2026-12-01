@@ -64,6 +64,8 @@ import { AnnuleesView, ApportView, BarreView, ConditionsView, DiffereesView, EnV
 // Groupe C, paquet 1b
 import { AgendaView, DatesDeplaceesView, DepartsView, MaturationView, ProcesView, StatutView } from "@/components/ViewsStatut";
 import { BoussoleView, CertitudeView, HumeurView, LangueDocumentView, TonaliteView } from "@/components/ViewsStatut2";
+// Site vivant (maquettes V12, V13, V19, V20, V23)
+import { BancTriView, EcranAmbiantView, InconnuesView, LaUneView, UneALaFoisView } from "@/components/ViewsVivant";
 
 export const dynamic = "force-dynamic";
 
@@ -360,6 +362,12 @@ const COMPONENTS: Record<string, (p: ViewProps) => React.ReactNode | Promise<Rea
   territoires: TerritoiresView,
   "atlas-calcul": AtlasCalculView,
   "pays-sans-relais": PaysSansRelaisView,
+  // Site vivant
+  "la-une": LaUneView,
+  "une-a-la-fois": UneALaFoisView,
+  inconnues: InconnuesView,
+  "banc-tri": BancTriView,
+  "ecran-ambiant": EcranAmbiantView,
 };
 const DEFAULT_PERIOD: ViewPeriod = "24h";
 const FROM_LABEL: Record<ViewDef["from"], string> = { "1": "Galerie 1", "2": "Galerie 2", "3": "Galerie 3", "4": "Galerie 4", C: "Idée de Claude" };
