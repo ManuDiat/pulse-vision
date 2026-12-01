@@ -1,0 +1,254 @@
+import "server-only";
+import { cookies } from "next/headers";
+import { db } from "@/lib/supabase";
+import { describe, type Cluster } from "@/components/NewsCard";
+import { LIGHT_SELECT, byPriority, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
+import { getCategories } from "@/lib/shared-reads";
+import { getTopics } from "@/lib/topics";
+import { loadQuestions } from "@/lib/questions";
+import { getMilestones } from "@/lib/milestones";
+import { getReadLang } from "@/lib/readlang-server";
+import { shownSummary, type ReadLang } from "@/lib/readlang";
+import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
+import { colorOf } from "@/components/BubbleMap";
+import { mostlyNonLatin } from "@/lib/script";
+import { LANG_NAME } from "@/components/Flags";
+import type { Magnitude } from "@/lib/magnitude";
+
+/**
+ * Données du labo (/labo, validé par Emmanuel le 1/12/2026) : une seule lecture, sérialisable, partagée par
+ * tous les modes d'accueil (Optique, Strates…) et par les sections communes. Rien n'est généré ici : tout
+ * vient de la notation déjà faite. Aucune consommation d'IA en plus.
+ */
+
+/** Fenêtre du labo : 7 jours de news ; archives : 14 jours de comptes */
+const DAYS = 7;
+const ARCHIVE_DAYS = 14;
+/** News chargées en entier : les plus prioritaires par thème, plus toutes celles des dernières 24 h (bornées) */
+const PER_THEME = 45;
+const LAST_DAY_MAX = 160;
+const TOTAL_MAX = 380;
+
+export type LaboArticle = { title: string; source: string; url: string | null; lead: boolean; flag: string | null };
+export type LaboNews = {
+  id: number;
+  title: string;
+  /** Langue d'origine traduite (ja, zh…), sinon null */
+  foreignLang: string | null;
+  /** Drapeau de la carte (langue traduite, français, ou pays du média) */
+  flag: string | null;
+  summary: string | null;
+  long: string | null;
+  why: string | null;
+  theme: string;
+  /** Importance sans la fraîcheur (0 à 100), la note affichée */
+  score: number;
+  /** Priorité (avec fraîcheur), l'ordre */
+  priority: number;
+  relevance: number | null;
+  magnitude: Magnitude;
+  firstAt: number;
+  latestAt: number;
+  source: string | null;
+  sources: number;
+  editors: number;
+  xCount: number;
+  href: string | null;
+  topicIds: number[];
+  dossierId: number | null;
+  verdict: number | null;
+  /** Arrivée depuis la visite précédente */
+  isNew: boolean;
+  articles: LaboArticle[];
+};
+export type LaboTheme = { slug: string; name: string; color: string };
+export type LaboTopic = { id: number; slug: string; name: string; count: number; fresh: number; spark: number[] };
+export type LaboQuestion = { id: number; text: string; status: string; summary: string | null; open: string | null; progressAt: number | null; hits: number[] };
+export type LaboDay = { day: string; count: number };
+export type LaboMilestone = { date: string; title: string; topicId: number | null };
+export type LaboData = {
+  now: number;
+  since: number;
+  knownVisit: boolean;
+  readLang: ReadLang;
+  news: LaboNews[];
+  themes: LaboTheme[];
+  topics: LaboTopic[];
+  questions: LaboQuestion[];
+  days: LaboDay[];
+  milestones: LaboMilestone[];
+  /** News de la semaine (toutes, pas seulement celles chargées) */
+  weekTotal: number;
+  /** News arrivées en attente du prochain tri (72 h) */
+  pending: number;
+  lastCollect: number | null;
+  lastScore: number | null;
+  error: string | null;
+};
+
+const dayKey = (ms: number) => new Date(ms).toLocaleDateString("sv-SE", { timeZone: "Asia/Dubai" });
+
+export async function loadLabo(): Promise<LaboData> {
+  const supabase = db();
+  const now = Date.now();
+  const jar = await cookies();
+  const prev = previousVisit(now, jar.get(VISIT_LAST)?.value, jar.get(VISIT_PREV)?.value);
+  const knownVisit = prev !== null && now - prev <= DAYS * 24 * 3600_000;
+  const since = knownVisit ? prev! : now - 24 * 3600_000;
+  const weekAgo = new Date(now - DAYS * 24 * 3600_000).toISOString();
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const visible = <Q extends { gt: any; or: any; eq: any }>(q: Q): Q =>
+    q.gt("source_count", 0).eq("x_only", false).or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
+
+  type Row = LightRow & { kind: string | null; scored_at: string | null };
+  const [weekRes, archRes, catsRes, topicList, qRes, ms, readLang, pendRes, collectRes, scoreRes] = await Promise.all([
+    fetchPaged<Row>((from, to) =>
+      visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at`))
+        .gte("first_at", weekAgo)
+        .order("first_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    ),
+    fetchPaged<{ first_at: string }>(
+      (from, to) =>
+        visible(supabase.from("clusters").select("first_at"))
+          .gte("first_at", new Date(now - ARCHIVE_DAYS * 24 * 3600_000).toISOString())
+          .not("scored_at", "is", null)
+          .order("first_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      12000,
+    ),
+    getCategories(),
+    getTopics(),
+    loadQuestions(supabase, { withHits: true }),
+    getMilestones(undefined, 120).catch(() => ({ rows: [], error: true })),
+    getReadLang(),
+    supabase.from("clusters").select("id", { count: "exact", head: true }).is("scored_at", null).gte("first_seen_at", new Date(now - 72 * 3600_000).toISOString()),
+    supabase.from("runs").select("finished_at").eq("kind", "collect").in("status", ["ok", "partial"]).not("finished_at", "is", null).order("finished_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("scoring_runs").select("finished_at").eq("label", "notation").not("finished_at", "is", null).order("finished_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+
+  const cats = ((catsRes.data ?? []) as { slug: string; name: string }[]).filter((c) => c.slug);
+  const themes: LaboTheme[] = cats.map((c) => ({ slug: c.slug, name: c.name, color: colorOf(c.slug) }));
+  const known = new Set(themes.map((t) => t.slug));
+
+  const usable = weekRes.data.filter((r) => r.kind !== "depot" && r.scored_at);
+  const ranked = await rankRows(supabase, usable, DAYS * 24);
+  const error = weekRes.error?.message ?? ranked.error?.message ?? null;
+  const { heads } = foldDossiers(ranked.rows);
+
+  // Sélection : les meilleures de chaque thème sur la semaine, puis tout le dernier jour, sans doublon
+  const pick = new Map<number, Ranked>();
+  for (const t of themes) for (const r of heads.filter((h) => h.category === t.slug).sort(byPriority).slice(0, PER_THEME)) pick.set(r.id, r);
+  for (const r of heads.filter((h) => now - Date.parse(h.first_at) < 24 * 3600_000).sort(byPriority).slice(0, LAST_DAY_MAX)) pick.set(r.id, r);
+  const chosen = [...pick.values()].sort(byPriority).slice(0, TOTAL_MAX);
+  const { byId } = await loadFull(supabase, chosen.map((r) => r.id));
+
+  const news: LaboNews[] = [];
+  for (const r of chosen) {
+    const c = byId.get(r.id);
+    if (!c) continue;
+    const d = describe(c);
+    // Jamais le texte d'origine d'une langue étrangère : la news attend sa traduction
+    if (d.awaitingTranslation) continue;
+    news.push(toNews(c, r, d, readLang, since, known));
+  }
+
+  // Sujets suivis : volume de la semaine et courbe par jour
+  const topicRows = new Map<number, Ranked[]>();
+  for (const r of ranked.rows) for (const t of r.topicIds) (topicRows.get(t) ?? topicRows.set(t, []).get(t)!).push(r);
+  const dayStart = (i: number) => now - (DAYS - i) * 24 * 3600_000;
+  const topics: LaboTopic[] = topicList.map((t) => {
+    const rows = topicRows.get(t.id) ?? [];
+    const spark = Array.from({ length: DAYS }, (_, i) => rows.filter((r) => Date.parse(r.first_at) >= dayStart(i) && Date.parse(r.first_at) < dayStart(i + 1)).length);
+    return { id: t.id, slug: t.slug, name: t.name, count: rows.length, fresh: rows.filter((r) => Date.parse(r.first_at) >= since).length, spark };
+  });
+
+  const counts = new Map<string, number>();
+  for (const r of archRes.data) counts.set(dayKey(Date.parse(r.first_at)), (counts.get(dayKey(Date.parse(r.first_at))) ?? 0) + 1);
+  const days: LaboDay[] = Array.from({ length: ARCHIVE_DAYS }, (_, i) => {
+    const k = dayKey(now - i * 24 * 3600_000);
+    return { day: k, count: counts.get(k) ?? 0 };
+  });
+
+  return {
+    now,
+    since,
+    knownVisit,
+    readLang,
+    news,
+    themes,
+    topics,
+    questions: qRes.questions
+      .filter((q) => q.archivedAt === null)
+      .map((q) => ({ id: q.id, text: q.text, status: q.status, summary: q.summary, open: q.open, progressAt: q.progressAt, hits: q.hits.map((h) => h.clusterId) })),
+    days,
+    milestones: ms.rows.map((m) => ({ date: m.event_date, title: m.title, topicId: m.topic_id })),
+    weekTotal: usable.length,
+    pending: pendRes.count ?? 0,
+    lastCollect: collectRes.data?.finished_at ? Date.parse(collectRes.data.finished_at) : null,
+    lastScore: scoreRes.data?.finished_at ? Date.parse(scoreRes.data.finished_at) : null,
+    error,
+  };
+}
+
+/** Nom de média lisible : jamais un nom en écriture non latine (règle du 28/11), on dit alors « média japonais » */
+function outletName(name: string | null | undefined, lang: string | null | undefined): string | null {
+  if (!name) return null;
+  if (!mostlyNonLatin(name)) return name;
+  return `Média ${(lang && LANG_NAME[lang]) || "étranger"}`;
+}
+
+function toNews(c: Cluster, r: Ranked, d: ReturnType<typeof describe>, mode: ReadLang, since: number, known: Set<string>): LaboNews {
+  // Titre : la langue de lecture du site ; une langue étrangère reste en anglais traduit (ou en français)
+  const title = mode === "fr" && c.title_fr ? c.title_fr : d.title;
+  const summary = shownSummary(c, mode, d.excerpt);
+  const articles: LaboArticle[] = [...c.articles]
+    .sort((a, b) => a.id - b.id)
+    .filter((a) => a.mentions.some((m) => m.sources && m.sources.kind !== "x"))
+    .slice(0, 8)
+    .map((a) => {
+      const src = a.mentions.find((m) => m.sources)?.sources;
+      const lang = src?.lang ?? null;
+      // Un article dans une langue étrangère n'affiche jamais son titre d'origine
+      const foreign = Boolean(lang && lang !== "fr" && lang !== "en");
+      const outlet = outletName(a.origin_name || src?.name, lang) ?? "Source";
+      return {
+        title: foreign ? `Article de ${outlet}, traduit dans la news` : a.title,
+        source: outlet,
+        url: /^https?:\/\//i.test(a.url) ? a.url : null,
+        lead: d.href === a.url,
+        flag: foreign ? lang : null,
+      };
+    });
+  const firstAt = Date.parse(r.first_at);
+  return {
+    id: c.id,
+    title,
+    foreignLang: d.foreignLang,
+    flag: d.flag,
+    summary,
+    // La version longue n'existe qu'en français (règle du 28/11)
+    long: c.long_fr ?? null,
+    why: c.why_fr,
+    theme: c.category && known.has(c.category) ? c.category : "autre",
+    score: Math.round(r.heft),
+    priority: r.forMe,
+    relevance: r.relevance,
+    magnitude: r.m,
+    firstAt,
+    latestAt: Date.parse(c.latest_at),
+    source: outletName(d.mainSource, d.foreignLang),
+    sources: d.sources.length,
+    editors: r.editors,
+    xCount: c.x_count ?? 0,
+    href: d.href ?? null,
+    topicIds: r.topicIds,
+    dossierId: r.dossier_id,
+    verdict: c.verdict,
+    isNew: firstAt >= since,
+    articles,
+  };
+}
