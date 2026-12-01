@@ -1,0 +1,11 @@
+{
+  "note": "Vrais doublons entre langues, encore séparés le 01/12 (cas cités par la PR #90). Similarité actuelle 0,81 à 0,87, sous le seuil de 0,93. À compléter (ou EMBED_PAIRS=\"a-b,c-d\").",
+  "pairs": [
+    { "a": 5908, "b": 6414, "note": "Amazon, suite bureautique (fr / de)" },
+    { "a": 5908, "b": 7031, "note": "Amazon, suite bureautique (fr / es)" },
+    { "a": 6414, "b": 7031, "note": "Amazon, suite bureautique (de / es)" },
+    { "a": 6362, "b": 6420, "note": "Essai d'Amodei (en / zh)" },
+    { "a": 6362, "b": 7442, "note": "Essai d'Amodei (en / ja)" },
+    { "a": 6420, "b": 7442, "note": "Essai d'Amodei (zh / ja)" }
+  ]
+}

@@ -3,7 +3,10 @@
 // Modèle open source multilingue intfloat/multilingual-e5-small (port ONNX Xenova, quantifié 8 bits, ~120 Mo),
 // exécuté sur le processeur du runner : aucun appel IA payant, aucune clé externe.
 // Chaque news reçoit 384 nombres ; deux news proches par le sens ont des empreintes proches (similarité cosinus),
-// quelle que soit leur langue. Texte : titre + début de l'extrait (fonction SQL _embedding_text, migration 0045).
+// quelle que soit leur langue. Texte : titre + début de l'extrait (fonction SQL _embedding_text, migration 0045),
+// ou, interrupteur app_config.embedding_text = 'fr' (migration 0065), titre + début du résumé FRANÇAIS dès que la
+// notation les a écrits : la news est alors recalculée une fois quand sa traduction arrive. Mesure avant bascule :
+// embed/mesure.ts (lecture seule).
 // Usage :
 //   npx tsx embed/embed.ts         calcule les empreintes manquantes (3 000 au plus par passage), puis purge > 30 jours
 //   EMBED_DRY=1 [EMBED_MODELS=a,b] npx tsx embed/embed.ts   essai sans écriture : compare des modèles sur de vraies paires
@@ -149,6 +152,8 @@ async function runSteps(stats: Record<string, number>) {
   const t0 = Date.now();
   // Purge d'abord : un échec du calcul ne doit pas laisser grossir la table
   const purged = must(await db().rpc("embedding_purge", { p_days: 30 }), "purge des anciennes empreintes") as number;
+  // Texte demandé par l'interrupteur (0065) : 'src' (origine) ou 'fr' ; la base choisit le texte, on ne fait que le noter
+  const mode = (await db().rpc("embedding_text_mode")).data as string | null;
   let done = 0;
   let saved = 0;
   let links = 0;
@@ -190,9 +195,9 @@ async function runSteps(stats: Record<string, number>) {
   ) as number;
   const unlinked = must(await db().rpc("semantic_links_purge"), "purge des liens de sens") as number;
   const tracked = must(await db().rpc("source_track_refresh"), "bilan des émetteurs") as number;
-  Object.assign(stats, { done, saved, purged, links, unlinked, tracked, questions: qTodo.length, candidates });
+  Object.assign(stats, { done, saved, purged, links, unlinked, tracked, questions: qTodo.length, candidates, text_fr: mode === "fr" ? 1 : 0 });
   console.log(
-    `${done} empreinte(s) calculée(s), ${saved} enregistrée(s), ${purged} purgée(s) ; ${links} news reliée(s), ${unlinked} lien(s) orphelin(s) retiré(s) ; bilan de ${tracked} émetteur(s) ; ${qTodo.length} question(s) calculée(s), ${candidates} news présélectionnée(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`,
+    `${done} empreinte(s) calculée(s) (texte ${mode === "fr" ? "français dès la notation" : "d'origine"}), ${saved} enregistrée(s), ${purged} purgée(s) ; ${links} news reliée(s), ${unlinked} lien(s) orphelin(s) retiré(s) ; bilan de ${tracked} émetteur(s) ; ${qTodo.length} question(s) calculée(s), ${candidates} news présélectionnée(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`,
   );
 }
 
