@@ -2,7 +2,6 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
-import { ReadLangSwitch } from "./ReadLang";
 import { PaletteButton } from "./CommandPalette";
 import {
   CategoryIcon,
@@ -358,22 +357,16 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
           {resteSection}
         </div>
         <div className="border-t border-line px-4 py-3">
-          <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-widest text-subtle">News étrangères en</p>
           <div className="flex items-center gap-1">
-            <div className="min-w-0 flex-1">
-              <ReadLangSwitch compact words />
-            </div>
-            <button type="button" onClick={toggleCompact} title="Replier le menu (touche [)" aria-label="Replier le menu en icônes" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-subtle hover:bg-card/60 hover:text-fg">
-              <IconCollapse size={18} />
-            </button>
-          </div>
-          <div className="mt-1 flex items-center gap-1">
-            <div className="flex-1">{status}</div>
+            <div className="min-w-0 flex-1">{status}</div>
             {failing > 0 && (
               <Link href="/reglages?filtre=erreur" title="Sources en erreur à la dernière collecte" className="shrink-0">
                 <Alert />
               </Link>
             )}
+            <button type="button" onClick={toggleCompact} title="Replier le menu (touche [)" aria-label="Replier le menu en icônes" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-subtle hover:bg-card/60 hover:text-fg">
+              <IconCollapse size={18} />
+            </button>
           </div>
         </div>
       </nav>
@@ -513,10 +506,6 @@ export function SideNav({ categories, topics, failing = 0, live }: { categories:
               </>
             ) : (
               <>
-                <div className="px-3 pt-1">
-                  <p className="pb-1.5 text-[11px] font-semibold uppercase tracking-widest text-subtle">News étrangères en</p>
-                  <ReadLangSwitch compact words />
-                </div>
                 {pinnedSection}
                 {rest.length > 0 && (
                   <>

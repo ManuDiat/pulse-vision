@@ -25,6 +25,7 @@ const PAGES: [string, string][] = [
   ["Statut", "/statut"],
   ["Labo", "/labo"],
   ["Réglages", "/reglages"],
+  ["Langue de lecture (Réglages)", "/reglages?onglet=lecture"],
   ["Mes sujets (Réglages)", "/reglages?onglet=sujets"],
   ["Acteurs repérés (Réglages)", "/reglages?onglet=sujets#acteurs"],
 ];
