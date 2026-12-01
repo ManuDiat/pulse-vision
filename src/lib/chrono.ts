@@ -2,7 +2,8 @@
  * Chrono des pages : forme d'une mesure, partagée par le navigateur (PageChrono), l'API (/api/chrono)
  * et la page Statut. Aucune IA, aucune donnée personnelle : une adresse de page et une durée.
  */
-export type ChronoKind = "load" | "nav";
+/** « server » : écrit par le site lui-même (src/lib/server-chrono.ts), jamais accepté du navigateur */
+export type ChronoKind = "load" | "nav" | "server";
 export type ChronoEntry = { path: string; detail: string | null; kind: ChronoKind; ms: number };
 
 export const CHRONO_KEEP_DAYS = 14;
@@ -32,11 +33,11 @@ export function chronoDetail(path: string, search: URLSearchParams): string | nu
 
 /** Résumé par page pour Statut : médiane et 9 mesures sur 10 (p90), en millisecondes */
 export type ChronoRow = { label: string; kind: ChronoKind; n: number; median: number; p90: number; last: number };
-export type ChronoSummary = { days: number; rows: ChronoRow[]; navMedian: number | null; loadMedian: number | null; total: number };
+export type ChronoSummary = { days: number; rows: ChronoRow[]; navMedian: number | null; loadMedian: number | null; serverMedian: number | null; coldShare: number | null; total: number };
 
 const quantile = (sorted: number[], q: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))];
 
-export function summarizeChrono(entries: { path: string; detail: string | null; kind: ChronoKind; ms: number; at: string }[], days: number): ChronoSummary {
+export function summarizeChrono(entries: { path: string; detail: string | null; kind: ChronoKind; ms: number; at: string; cold?: boolean | null }[], days: number): ChronoSummary {
   const groups = new Map<string, { label: string; kind: ChronoKind; ms: number[]; lastAt: string; last: number }>();
   for (const e of entries) {
     const label = e.detail ? `${e.path}?v=${e.detail}` : e.path;
@@ -60,5 +61,7 @@ export function summarizeChrono(entries: { path: string; detail: string | null; 
     const s = entries.filter((e) => e.kind === kind).map((e) => e.ms).sort((a, b) => a - b);
     return s.length ? quantile(s, 0.5) : null;
   };
-  return { days, rows, navMedian: med("nav"), loadMedian: med("load"), total: entries.length };
+  const server = entries.filter((e) => e.kind === "server");
+  const coldShare = server.length ? server.filter((e) => e.cold).length / server.length : null;
+  return { days, rows, navMedian: med("nav"), loadMedian: med("load"), serverMedian: med("server"), coldShare, total: entries.length };
 }

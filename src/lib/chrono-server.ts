@@ -11,8 +11,8 @@ export async function loadChrono(): Promise<ChronoSummary | null> {
     const supabase = db();
     const since = new Date(Date.now() - DAYS * 86_400_000).toISOString();
     // La base rend 1 000 lignes au plus par lecture : lecture par pages, 5 000 mesures au plus
-    const { data, error } = await fetchPaged<{ path: string; detail: string | null; kind: ChronoKind; ms: number; at: string }>(
-      (from, to) => supabase.from("page_timings").select("path, detail, kind, ms, at").gte("at", since).order("id", { ascending: false }).range(from, to),
+    const { data, error } = await fetchPaged<{ path: string; detail: string | null; kind: ChronoKind; ms: number; at: string; cold: boolean | null }>(
+      (from, to) => supabase.from("page_timings").select("path, detail, kind, ms, at, cold").gte("at", since).order("id", { ascending: false }).range(from, to),
       5000,
     );
     if (error) return null;

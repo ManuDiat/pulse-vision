@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { loadTri, triHours } from "@/lib/tri";
 import { TriPage } from "./TriPage";
+import { serverChrono } from "@/lib/server-chrono";
 
 export const metadata: Metadata = { title: "Tri rapide" };
 export const dynamic = "force-dynamic";
@@ -9,6 +10,8 @@ export const dynamic = "force-dynamic";
 export default async function Page({ searchParams }: { searchParams: Promise<{ go?: string; h?: string }> }) {
   const sp = await searchParams;
   const hours = triHours(sp.h);
+  const chrono = serverChrono("/tri");
   const data = await loadTri(hours);
+  chrono.done();
   return <TriPage key={hours} data={data} hours={hours} autoStart={sp.go === "1"} />;
 }

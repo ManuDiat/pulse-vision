@@ -13,6 +13,7 @@ import { getSeries } from "@/lib/trends";
 import { Sparkline } from "@/components/Trends";
 import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
 import { TierTitle } from "@/components/Magnitude";
+import { serverChrono } from "@/lib/server-chrono";
 import { LIGHT_SELECT, buildTiers, fetchPaged, forMeScore, loadFull, rankRows, type LightRow, type Tiers } from "@/lib/tiers";
 import { WEIGHT_MIN } from "@/lib/priority";
 import { BriefList, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
@@ -101,6 +102,7 @@ function href(p: Params, change: Partial<Params>) {
 
 export default async function Fil({ searchParams }: { searchParams: Promise<Params> }) {
   const p = await searchParams;
+  const chrono = serverChrono("/fil");
   const sortAsked = pick(SORTS, p.tri, p.vue === "tweets" || p.origine === "x" ? "recent" : "importance") as Sort;
   const topics = await getTopics();
   const topic = p.sujet ? topics.find((t) => t.slug === p.sujet) ?? null : null;
@@ -258,15 +260,16 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   // Courbe par semaine sur une page de sujet, ou à défaut de thème
   const trend = topic ? (["topic", String(topic.id)] as const) : p.cat ? (["category", p.cat] as const) : null;
   const [{ rows, error: listError }, { tiers, error: tiersError }, { data: categories }, status, series, signals, newsCount, tweetsCount] = await Promise.all([
-    sort === "importance" ? Promise.resolve({ rows: [] as Cluster[], error: null }) : loadClusters(),
-    loadTiers(),
+    chrono.time("liste", sort === "importance" ? Promise.resolve({ rows: [] as Cluster[], error: null }) : loadClusters()),
+    chrono.time("etages", loadTiers()),
     getCategories(),
-    getCollectStatus(),
+    chrono.time("statut", getCollectStatus()),
     trend ? getSeries(trend[0], trend[1]) : Promise.resolve(null),
-    loadSignals(),
-    countTab("news"),
-    countTab("tweets"),
+    chrono.time("signaux", loadSignals()),
+    chrono.time("compte_news", countTab("news")),
+    chrono.time("compte_tweets", countTab("tweets")),
   ]);
+  chrono.done();
 
   const error = listError ?? tiersError;
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));

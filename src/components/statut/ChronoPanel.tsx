@@ -15,7 +15,7 @@ const NAMES: Record<string, string> = {
 
 function pageName(label: string): string {
   const [path, v] = label.split("?v=");
-  const base = NAMES[path] ?? (path.startsWith("/archives/") ? "Archives (jour)" : path);
+  const base = NAMES[path] ?? (path.startsWith("/archives/") ? "Archives (jour)" : path === "/tri" ? "Tri rapide" : path);
   return v ? `${base} · ${v}` : base;
 }
 
@@ -34,7 +34,7 @@ export function ChronoPanel({ chrono }: { chrono: ChronoSummary | null | undefin
         <h2 id="chrono-title">Vitesse des pages</h2>
         <p className="mu">
           {chrono ? `${chrono.days} derniers jours, ` : ""}mesurée dans ton navigateur. « Passage » : du clic sur un lien à l&apos;affichage de la page.
-          « Ouverture » : chargement complet du site (adresse tapée, rechargement).
+          « Ouverture » : chargement complet du site (adresse tapée, rechargement). « Serveur » : temps passé à préparer la page avant l&apos;envoi.
         </p>
       </div>
       {chrono === null || chrono === undefined ? (
@@ -51,6 +51,11 @@ export function ChronoPanel({ chrono }: { chrono: ChronoSummary | null | undefin
             <p>
               <span className="mu">Ouverture, médiane</span>
               <b className={`num t-${chrono.loadMedian === null ? "none" : tone(chrono.loadMedian)}`}>{chrono.loadMedian === null ? "—" : secs(chrono.loadMedian)}</b>
+            </p>
+            <p>
+              <span className="mu">Serveur, médiane</span>
+              <b className={`num t-${chrono.serverMedian === null ? "none" : tone(chrono.serverMedian)}`}>{chrono.serverMedian === null ? "—" : secs(chrono.serverMedian)}</b>
+              {chrono.coldShare !== null && <span className="mu">{Math.round(chrono.coldShare * 100)} % de démarrages à froid</span>}
             </p>
             <p>
               <span className="mu">Mesures</span>
@@ -73,7 +78,7 @@ export function ChronoPanel({ chrono }: { chrono: ChronoSummary | null | undefin
                 {chrono.rows.slice(0, 40).map((r) => (
                   <tr key={`${r.kind}|${r.label}`}>
                     <th scope="row">{pageName(r.label)}</th>
-                    <td className="mu">{r.kind === "nav" ? "Passage" : "Ouverture"}</td>
+                    <td className="mu">{r.kind === "nav" ? "Passage" : r.kind === "server" ? "Serveur" : "Ouverture"}</td>
                     <td className="r num">{r.n}</td>
                     <td className={`r num t-${tone(r.median)}`}>{secs(r.median)}</td>
                     <td className={`r num t-${tone(r.p90)}`}>{secs(r.p90)}</td>
