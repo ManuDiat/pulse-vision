@@ -92,7 +92,14 @@ async function prepare(out: string, token: string) {
     for (const step of STEPS) {
       const file = join(dir, `${step.key}.json`);
       try {
-        await step.prepare(file, token);
+        try {
+          await step.prepare(file, token);
+        } catch (e) {
+          // Délai dépassé en base (magnitude, 01/12 21 h UTC) : un second essai, 15 s plus tard
+          console.warn(`Préparation de ${step.key} en échec (${message(e)}) : nouvel essai dans 15 s.`);
+          await new Promise((r) => setTimeout(r, 15_000));
+          await step.prepare(file, token);
+        }
         sections[step.key] = JSON.parse(readFileSync(file, "utf8")) as unknown;
         logStep(step.log, "in", file);
       } catch (e) {
@@ -212,7 +219,11 @@ async function apply(resultsFile: string, pendingFile: string, token: string, re
  * (sauf dossiers, qui doit voir toutes ses news ensemble pour les grouper). Le 30/11 à 20:00 UTC, une part de 208 Ko
  * n'a pas pu être lue par Haiku : on vise au plus PART_MAX octets par part.
  */
-const PART_MAX = 90_000;
+const PART_MAX = 70_000;
+/** Haiku coûte 5 fois plus au-delà de 100 000 jetons de contexte (01/12) : un sous-agent part de ~41 000 jetons, et
+ *  les étapes qui écrivent beaucoup (versions longues) doivent lire moins. */
+const PART_MAX_BY_STEP: Record<string, number> = { long: 30_000, analysis: 40_000 };
+const partMax = (step: string) => PART_MAX_BY_STEP[step] ?? PART_MAX;
 const STEP_KEYS = ["xlink", "regroup", "magnitude", "dossiers", "analysis", "questions", "refit", "long"];
 /** Liste découpable de chaque section (les autres clés, contexte commun, sont recopiées dans chaque part) */
 const LIST_KEY: Record<string, string | null> = {
@@ -238,14 +249,15 @@ function isEmpty(section: unknown): boolean {
 function chunkSection(step: string, section: Record<string, unknown>): Record<string, unknown>[] {
   const key = LIST_KEY[step];
   const list = key ? section[key] : null;
-  if (!key || !Array.isArray(list) || JSON.stringify(section).length <= PART_MAX) return [section];
+  const max = partMax(step);
+  if (!key || !Array.isArray(list) || JSON.stringify(section).length <= max) return [section];
   const base = JSON.stringify({ ...section, [key]: [] }).length;
   const chunks: Record<string, unknown>[] = [];
   let cur: unknown[] = [];
   let size = base;
   for (const el of list) {
     const n = JSON.stringify(el).length + 1;
-    if (cur.length && size + n > PART_MAX) {
+    if (cur.length && size + n > max) {
       chunks.push({ ...section, [key]: cur });
       cur = [];
       size = base;
