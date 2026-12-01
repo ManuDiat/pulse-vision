@@ -1,4 +1,4 @@
-import { nativeFlag } from "./Flags";
+import { LangFlag, nativeFlag } from "./Flags";
 import { CardText } from "./CardText";
 import { Dismissable } from "./Dismissable";
 import { FeedbackButtons } from "./FeedbackButtons";
@@ -260,8 +260,10 @@ export function MetaLine({ d, category, isNew, topics }: { d: Info; category?: s
         {d.first}
         {d.relay && <span className="text-subtle"> · {d.relay}</span>}
       </span>
-      {d.mainSource && (
-        <span>
+      {/* Drapeau de la langue de l'article devant sa source (variante A choisie par Emmanuel le 1er décembre) */}
+      {(d.mainSource || d.flag) && (
+        <span className="inline-flex items-center gap-1.5">
+          {d.flag && <LangFlag lang={d.flag} />}
           {d.mainSource}
           {d.others > 0 && <span className="text-subtle"> +{d.others}</span>}
         </span>

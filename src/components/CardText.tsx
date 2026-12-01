@@ -1,6 +1,5 @@
 "use client";
 import { useId, useState, useTransition } from "react";
-import { LangFlag } from "./Flags";
 import { IconArchive, IconChevron, IconExternal, IconLanguage, IconLongRead } from "./Icons";
 import { useReadLang } from "./ReadLang";
 import { articleText, type ArticleText } from "@/app/article-text";
@@ -144,26 +143,10 @@ export function CardText(props: Props) {
     setOpen(next);
     if (next && canRead && (!article || article.status === "error")) startLoading(async () => setArticle(await articleText(readId!).catch(() => ({ status: "error" }) as const)));
   };
-  const flagLang = translatedFrom ?? flagCode;
-  const flag = flagLang ? <LangFlag lang={flagLang} /> : null;
-  // Drapeau puis VO | FR. Sur grand écran, une news sans sélecteur (en français) garde sa place, vide :
-  // les drapeaux tombent au même endroit et à la même hauteur sur toutes les cartes (Codex, 1er décembre)
-  const langHeader = (reserve: boolean) =>
-    canSwitch || flag ? (
-      <div className="flex min-h-10 shrink-0 items-center gap-2">
-        {flag}
-        {canSwitch ? (
-          <LangSwitch fr={fr} onChange={setFr} label={title} english={Boolean(translatedFrom)} />
-        ) : (
-          reserve && (
-            <div aria-hidden="true" inert className="invisible">
-              <LangSwitch fr={false} onChange={() => {}} label="" />
-            </div>
-          )
-        )}
-      </div>
-    ) : null;
-  const switcher = langHeader(false);
+  // Le drapeau est dans la ligne d'infos, devant la source (variante A, 1er décembre) : à droite du titre,
+  // seulement le sélecteur VO | FR, et seulement quand il existe
+  void flagCode;
+  const switcher = canSwitch ? <LangSwitch fr={fr} onChange={setFr} label={title} english={Boolean(translatedFrom)} /> : null;
 
   return (
     <div className="flex flex-col">
@@ -179,7 +162,7 @@ export function CardText(props: Props) {
             shownTitle
           )}
         </H>
-        {switcher && <div className="hidden shrink-0 sm:block">{langHeader(true)}</div>}
+        {switcher && <div className="hidden shrink-0 sm:block">{switcher}</div>}
       </div>
       {(meta || switcher) && (
         <div className="mt-2 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
@@ -205,8 +188,10 @@ export function CardText(props: Props) {
       )}
       {/* Actions de lecture : de vrais boutons, au gabarit des boutons d'avis (dessinés avec Codex, 1er décembre).
           Lire la suite en ambre (principal), Version longue au niveau des avis, Source et Archive plus discrets. */}
+      {/* Actions de lecture en icônes (variante A, dessinée avec Codex) : « Suite » garde son mot,
+          les autres sont des icônes avec info-bulle ; source et archive apparaissent à l'ouverture */}
       {(hasMore || longFr) && (
-        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <div className="-ml-2 mt-2 flex flex-wrap items-center gap-1">
           {hasMore && (
             <button
               type="button"
@@ -214,10 +199,11 @@ export function CardText(props: Props) {
               data-ev={canRead ? "open_article_text" : "expand"}
               aria-expanded={open}
               aria-controls={open ? articleId : textId}
-              className={`${ACTION} border-accent/40 bg-accent/10 text-accent hover:border-accent/70 hover:bg-accent/15`}
+              title={open ? "Réduire" : canRead ? "Lire la suite et l'article" : "Lire la suite"}
+              className={`${ICON_BTN} px-2 font-medium text-accent hover:bg-accent/10`}
             >
               <IconChevron size={16} className={`shrink-0 transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
-              {open ? "Réduire" : "Lire la suite"}
+              {open ? "Réduire" : "Suite"}
             </button>
           )}
           {longFr && (
@@ -227,32 +213,37 @@ export function CardText(props: Props) {
               data-ev="open_long_fr"
               aria-expanded={long}
               aria-controls={long ? longId : undefined}
-              className={`${ACTION} ${long ? "border-control bg-raised text-fg" : "border-line-strong text-muted hover:border-control hover:text-fg"}`}
+              aria-label={long ? "Fermer la version longue" : `Version longue en français, ${longMinutes} min`}
+              title={long ? "Fermer la version longue" : `Version longue en français (${longMinutes} min)`}
+              className={`${ICON_BTN} ${long ? "bg-raised text-fg" : "text-muted hover:bg-raised hover:text-fg"}`}
             >
               <IconLongRead size={16} className="shrink-0" />
               {frTag}
-              {long ? "Fermer la version longue" : `Version longue (${longMinutes} min)`}
             </button>
           )}
           {(open || long) && sourceUrl && (
-            <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1.5">
-              <a href={sourceUrl} target="_blank" rel="noreferrer noopener" className={`${ACTION} border-transparent text-muted hover:border-control hover:text-fg`}>
+            <>
+              <a
+                href={sourceUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                aria-label="Lire sur le site de la source (nouvel onglet)"
+                title="Lire sur le site de la source"
+                className={`${ICON_BTN} text-muted hover:bg-raised hover:text-fg`}
+              >
                 <IconExternal size={16} className="shrink-0" />
-                Lire sur le site de la source
-                <span className="sr-only"> (nouvel onglet)</span>
               </a>
               <a
                 href={`https://archive.ph/newest/${sourceUrl}`}
                 target="_blank"
                 rel="noreferrer noopener"
-                title="Dernière copie de l'article sur archive.ph (utile pour un article payant)"
-                className={`${ACTION} border-transparent text-muted hover:border-control hover:text-fg`}
+                aria-label="Ouvrir dans une archive (archive.ph, nouvel onglet)"
+                title="Ouvrir dans une archive (utile pour un article payant)"
+                className={`${ICON_BTN} text-muted hover:bg-raised hover:text-fg`}
               >
                 <IconArchive size={16} className="shrink-0" />
-                Ouvrir dans une archive
-                <span className="sr-only"> (archive.ph, nouvel onglet)</span>
               </a>
-            </div>
+            </>
           )}
         </div>
       )}
@@ -315,6 +306,6 @@ function ArticlePanel({ id, res, pending }: { id: string; res: ArticleText | nul
   );
 }
 
-/** Gabarit commun des boutons de lecture, le même que les boutons d'avis (« Plus comme ça »…) */
-const ACTION =
-  "inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-lg border px-3 text-left text-sm transition-colors motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+/** Gabarit des actions de lecture en icônes : cible de 36 px, sans bordure, fond au survol */
+const ICON_BTN =
+  "inline-flex min-h-9 min-w-9 items-center justify-center gap-1.5 rounded-md text-sm transition-colors motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
