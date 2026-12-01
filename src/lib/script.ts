@@ -25,3 +25,6 @@ export function scriptLang(text: string): string | null {
   if (/[Ͱ-Ͽ]/.test(text)) return "el";
   return null;
 }
+
+/** Deux drapeaux emoji collés (paires d'indicateurs régionaux) : une espace entre eux, pour qu'ils se lisent (demande d'Emmanuel) */
+export const spaceFlags = <T extends string | null>(t: T): T => (t ? (t.replace(/(\p{RI}{2})(?=\p{RI}{2})/gu, "$1 ") as T) : t);

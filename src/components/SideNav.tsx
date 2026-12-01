@@ -28,6 +28,7 @@ import {
   IconCollapse,
   IconExpand,
   IconTag,
+  IconSort,
 } from "./Icons";
 import type { MenuLive } from "@/lib/menu-live";
 
@@ -39,6 +40,7 @@ const MAIN: Entry[] = [
   { href: "/accueil", label: "Accueil", Icon: IconHome },
   { href: "/", label: "Briefing", Icon: IconBriefing },
   { href: "/fil", label: "Fil", Icon: IconFeed },
+  { href: "/tri", label: "Tri rapide", short: "Tri", Icon: IconSort },
   { href: "/questions", label: "Mes questions", short: "Questions", Icon: IconQuestion },
   { href: "/vues", label: "Vues", Icon: IconViews },
   { href: "/archives", label: "Archives", Icon: IconArchive },

@@ -17,6 +17,7 @@ import { LIGHT_SELECT, buildTiers, fetchPaged, forMeScore, loadFull, rankRows, t
 import { WEIGHT_MIN } from "@/lib/priority";
 import { BriefList, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
 import { Peremption } from "@/components/Peremption";
+import { TriFil } from "@/components/TriFil";
 
 export const dynamic = "force-dynamic";
 
@@ -324,6 +325,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
           {status.lastAt && <span className="text-[13px] text-subtle">Dernière collecte à {formatTime(status.lastAt)}</span>}
         </div>
         {topic && <TopicViews topic={topic} count={topicWeek} />}
+        {!topic && <TriFil />}
         <nav aria-label="News ou tweets" className="inline-flex w-fit gap-0.5 rounded-full border border-line-strong p-1">
           {(["news", "tweets"] as const).map((t) => {
             const on = tab === t;

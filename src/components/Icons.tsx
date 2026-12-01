@@ -93,6 +93,8 @@ export const IconNew = (p: P) => <Svg {...p}><path d="m12 3 2.4 6.6L21 12l-6.6 2
 export const IconLanguage = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></Svg>;
 export const IconBriefing = (p: P) => <Svg {...p}><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M7 9h10M7 13h4m3 0h3M7 16h4" /></Svg>;
 export const IconFeed = (p: P) => <Svg {...p}><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14" /><circle cx="6" cy="18" r="1.5" /></Svg>;
+/** Tri rapide : une carte et quatre directions, même trait */
+export const IconSort = (p: P) => <Svg {...p}><rect x="8" y="8" width="8" height="8" rx="1.5" /><path d="M12 2v3m0 14v3M2 12h3m14 0h3" /></Svg>;
 export const IconSettings = (p: P) => <Svg {...p}><path d="M3 7h4m6 0h8M3 17h10m6 0h2" /><circle cx="10" cy="7" r="3" /><circle cx="16" cy="17" r="3" /></Svg>;
 export const IconSources = (p: P) => <Svg {...p}><path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5" /></Svg>;
 export const IconExternal = (p: P) => <Svg {...p}><path d="M14 4h6v6m0-6-10 10m0-8H5v13h13v-5" /></Svg>;

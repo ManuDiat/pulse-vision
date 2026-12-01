@@ -237,7 +237,7 @@ function publisherKey(src: { kind: string; url?: string } | null | undefined, or
   return h && !GENERIC_HOSTS.has(h) ? `site:${h}` : null;
 }
 
-function toNews(c: Cluster, r: Ranked, d: ReturnType<typeof describe>, mode: ReadLang, since: number, known: Set<string>, pubs: Map<string, string>): LaboNews {
+export function toNews(c: Cluster, r: Ranked, d: ReturnType<typeof describe>, mode: ReadLang, since: number, known: Set<string>, pubs: Map<string, string>): LaboNews {
   // Titre : la langue de lecture du site ; une langue étrangère reste en anglais traduit (ou en français)
   const title = mode === "fr" && c.title_fr ? c.title_fr : d.title;
   const summary = shownSummary(c, mode, d.excerpt);
