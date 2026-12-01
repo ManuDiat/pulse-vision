@@ -50,8 +50,6 @@ type Props = {
   longFr: string | null;
   longHeads: LongHead[] | null;
   memory: CardMemory | null;
-  relevance: number | null;
-  popularity: number;
   verdict: number | null;
   verdictReason: string | null;
   signals: CardSignals;
@@ -101,36 +99,6 @@ const paras = (t: string | null) =>
     .filter(Boolean);
 const minutes = (t: string) => Math.max(1, Math.round(t.split(/\s+/).length / 220));
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
-
-function Ring({ v, label, dim }: { v: number | null; label: string; dim?: boolean }) {
-  const C = 2 * Math.PI * 15;
-  const pct = v == null ? 0 : Math.max(0, Math.min(100, v));
-  return (
-    <span className="inline-flex items-center gap-2" title={v == null ? `${label} : non évaluée` : `${label} : ${v}/100`}>
-      <svg viewBox="0 0 36 36" className="h-8 w-8 shrink-0" aria-hidden="true">
-        <circle cx="18" cy="18" r="15" fill="none" stroke="var(--color-line-strong)" strokeWidth="3.5" strokeDasharray={v == null ? "3 3" : undefined} />
-        {v != null && (
-          <circle
-            cx="18"
-            cy="18"
-            r="15"
-            fill="none"
-            stroke={dim ? "var(--color-subtle)" : "var(--color-accent)"}
-            strokeWidth="3.5"
-            strokeLinecap="round"
-            strokeDasharray={C}
-            strokeDashoffset={C * (1 - pct / 100)}
-            transform="rotate(-90 18 18)"
-          />
-        )}
-      </svg>
-      <span className="flex flex-col leading-tight">
-        <b className="text-sm font-semibold tabular-nums text-fg">{v == null ? "–" : v}</b>
-        <span className="text-xs text-muted">{label}</span>
-      </span>
-    </span>
-  );
-}
 
 const STAMP = {
   Officiel: "border-fresh text-fresh",
@@ -399,13 +367,7 @@ export function CarteSite(props: Props) {
               </p>
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <span className="inline-flex items-center gap-4">
-              <Ring v={props.relevance} label="Pour toi" />
-              <Ring v={props.popularity > 0 ? props.popularity : null} label={props.popularity > 0 ? "Popularité" : "pas encore reprise"} dim />
-            </span>
-            <span className="text-sm text-subtle">{signals.trustLine}</span>
-          </div>
+          <p className="m-0 text-sm text-subtle">{signals.trustLine}</p>
           {links}
           {props.sources}
         </div>

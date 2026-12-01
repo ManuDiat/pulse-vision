@@ -459,13 +459,13 @@ function ScoreCard({ label, hint, value, fill }: { label: string; hint: string; 
 const EVENT_ICON = { article: IconArticle, x: IconAccount, discussion: IconSocial } as const;
 
 /** Panneau repliable : les deux scores en tête, puis la frise des sources avec l'heure de chacune. */
-export function SourceDetails({ c, d }: { c: Cluster; d: Info }) {
+export function SourceDetails({ c, d, open }: { c: Cluster; d: Info; open?: boolean }) {
   const events = timelineOf(c, d);
   const nSources = events.filter((e) => e.kind !== "discussion").length;
   const nTalks = events.length - nSources;
   const title = [nSources > 1 ? `${nSources} sources` : nSources === 1 ? "Source" : null, nTalks > 0 ? (nTalks > 1 ? `${nTalks} discussions` : "1 discussion") : null].filter(Boolean).join(" et ") || "Détails";
   return (
-    <details className="group text-sm">
+    <details className="group text-sm" open={open}>
       <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-md text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
         <IconSources size={16} />
         {title}
@@ -634,13 +634,11 @@ export function NewsCard({
           longFr={c.long_fr ?? null}
           longHeads={c.long_heads ?? null}
           memory={c.memory ?? null}
-          relevance={c.relevance}
-          popularity={c.popularity}
           verdict={c.verdict}
           verdictReason={c.verdict_reason}
           signals={signals}
           meta={<MetaLine d={d} category={categoryName} isNew={isNew} topics={topicsOf(c, topics)} />}
-          sources={<SourceDetails c={c} d={d} />}
+          sources={<SourceDetails c={c} d={d} open />}
           note={
             c.ai_hidden && c.verdict !== 1 ? (
               <p className="m-0 text-sm text-subtle">
