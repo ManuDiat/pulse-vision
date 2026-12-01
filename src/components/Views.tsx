@@ -7,7 +7,7 @@ import { shownNewsTitle } from "@/lib/readlang";
 import type { ReadLang } from "@/lib/readlang";
 import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { describe, ago, type Cluster } from "@/components/NewsCard";
+import { describe, NewsCard, type Cluster } from "@/components/NewsCard";
 import { BubbleLegend, BubbleMap, colorOf } from "@/components/BubbleMap";
 import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
 import { toBubbles, RANK } from "@/lib/bubbles";
@@ -40,6 +40,15 @@ const frame = "overflow-hidden rounded-xl border border-line bg-[radial-gradient
 const byImportance = (a: ViewRow, b: ViewRow) => RANK[b.m] - RANK[a.m] || byPriority(a, b);
 
 /** Titre et lien d'une news chargée en entier ; un clic simple ouvre sa carte complète (CardPeek) */
+/** Carte adaptative du site, la même que dans le Fil (choix d'Emmanuel le 1/12 : les vues en liste l'utilisent) */
+function Card({ c, cats, size, children }: { c: Cluster; cats: Cat[]; size?: "lg" | "md"; children?: React.ReactNode }) {
+  return (
+    <NewsCard c={c} size={size} categoryName={cats.find((x) => x.slug === c.category)?.name}>
+      {children}
+    </NewsCard>
+  );
+}
+
 function NewsLink({ c, className = "" }: { c: Cluster; className?: string }) {
   const d = describe(c);
   // Source étrangère pas encore traduite : rien plutôt que le texte d'origine
@@ -102,7 +111,7 @@ export function QuartiersView({ rows, dossiers, cats, scope, base }: ViewProps) 
 }
 
 // 3. La loupe : un dossier (ou une news seule) et ses épisodes de la période, dans l'ordre
-export async function LoupeView({ supabase, rows, dossiers, params, base, scope, readLang }: ViewProps) {
+export async function LoupeView({ supabase, rows, dossiers, cats, params, base, scope, readLang }: ViewProps) {
   // On ne montre que des news de la période déjà chargée : un identifiant hors période ne déclenche aucune lecture
   const byId = new Map(rows.map((r) => [r.id, r]));
   const groups = new Map<number, ViewRow[]>();
@@ -147,7 +156,6 @@ export async function LoupeView({ supabase, rows, dossiers, params, base, scope,
   // Jamais de texte d'origine étranger : une news qui attend sa traduction ne s'affiche pas
   const episodes = ordered.map((r) => full.get(r.id)).filter((c): c is Cluster => !!c && !describe(c).awaitingTranslation);
   const title = members && dossierId != null ? nameOf(dossierId, members) : (episodes[0] ? shownNewsTitle(episodes[0], readLang) : "") ?? "";
-  const mag = new Map(rows.map((r) => [r.id, r.m]));
 
   // Dossier choisi dans la liste : il se déplie à sa place, sans remonter en haut de la page
   const inline = !!params.dossier && dossierId != null && picker.some((d) => d.id === dossierId);
@@ -158,22 +166,11 @@ export async function LoupeView({ supabase, rows, dossiers, params, base, scope,
             {members ? `Dossier · ${episodes.length} épisode${episodes.length > 1 ? "s" : ""} ${scope}` : "News seule, sans dossier pour l'instant"}
           </p>
           <h2 className="m-0 font-serif text-2xl/8 font-bold md:text-3xl/9">{title}</h2>
-          <ol className="m-0 flex list-none flex-col gap-0 border-l border-line-strong p-0 pl-5">
+          <div className="flex flex-col">
             {episodes.map((c) => (
-              <li key={c.id} className="relative py-3">
-                <span className="absolute -left-[25px] top-[18px] size-2.5 rounded-full" style={{ background: colorOf(c.category) }} aria-hidden="true" />
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
-                  <span>{ago(c.published_at ?? c.first_seen_at)}</span>
-                  {mag.get(c.id) && <MagnitudeBadge m={mag.get(c.id)!} />}
-                  <span>
-                    {c.source_count} source{c.source_count > 1 ? "s" : ""}
-                  </span>
-                </div>
-                <NewsLink c={c} className="mt-1 block font-serif text-lg/7 font-semibold text-fg" />
-                {(c.summary_fr || describe(c).excerpt) && <p className="m-0 mt-1 text-[15px]/6 text-body"><LangText vo={describe(c).excerpt} fr={c.summary_fr} /></p>}
-              </li>
+              <Card key={c.id} c={c} cats={cats} />
             ))}
-          </ol>
+          </div>
         </section>
     ) : null;
 
@@ -302,7 +299,7 @@ export function MatriceView({ rows, cats, scope, base }: ViewProps) {
 }
 
 // 5. Mur de une : une page de journal
-export async function MurView({ supabase, rows, scope }: ViewProps) {
+export async function MurView({ supabase, rows, cats, scope }: ViewProps) {
   // Une affaire = un article à la une, pas vingt épisodes du même dossier
   const top = topByAffair(rows, 13, byImportance).map((x) => x.r);
   if (!top.length) return <Empty>Aucune news notée {scope}.</Empty>;
@@ -328,27 +325,13 @@ export async function MurView({ supabase, rows, scope }: ViewProps) {
       {L && (
         <section className="mb-6 border-b border-line pb-6">
           <MagnitudeBadge m={lead.m} />
-          <h2 className="m-0 mt-2 font-serif text-3xl/9 font-black md:text-5xl/[56px]">
-            <NewsLink c={L} />
-          </h2>
-          {(L.summary_fr || describe(L).excerpt) && <p className="m-0 mt-3 max-w-3xl font-serif text-lg/8 text-body"><LangText vo={describe(L).excerpt} fr={L.summary_fr} /></p>}
+          <Card c={L} cats={cats} size="lg" />
         </section>
       )}
-      <div className="grid gap-6 md:grid-cols-3 md:divide-x md:divide-line">
-        {columns.map((r, i) => {
+      <div className="flex flex-col">
+        {columns.map((r) => {
           const c = get(r);
-          if (!c) return null;
-          return (
-            <section key={r.id} className={`flex flex-col gap-2 ${i % 3 ? "md:pl-6" : ""}`}>
-              <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: colorOf(r.category) }}>
-                {r.m === "majeure" ? "Majeure" : r.m === "notable" ? "Notable" : "Brève"}
-              </span>
-              <h3 className="m-0 font-serif text-xl/7 font-bold">
-                <NewsLink c={c} />
-              </h3>
-              {(c.summary_fr || describe(c).excerpt) && <p className="m-0 text-[15px]/6 text-muted"><LangText vo={describe(c).excerpt?.split(/(?<=[.!?])\s/)[0]} fr={c.summary_fr?.split(/(?<=[.!?])\s/)[0]} /></p>}
-            </section>
-          );
+          return c ? <Card key={r.id} c={c} cats={cats} /> : null;
         })}
       </div>
       {briefs.length > 0 && (
@@ -426,7 +409,7 @@ export function PupitreView({ rows, dossiers, scope, params, base }: ViewProps) 
 }
 
 // 7. Flash 30 secondes : une carte par affaire, à faire défiler
-export async function FlashView({ supabase, rows, dossiers, scope, base }: ViewProps) {
+export async function FlashView({ supabase, rows, dossiers, cats, scope, base }: ViewProps) {
   const loupeHref = loupeOf(base);
   // Une seule news par dossier : la plus importante
   const seen = new Set<number>();
@@ -447,33 +430,25 @@ export async function FlashView({ supabase, rows, dossiers, scope, base }: ViewP
   if (!picks.some((r) => byId.has(r.id))) return <Empty>Impossible de charger les news {scope}. Recharge la page dans un instant.</Empty>;
   return (
     <div className="flex flex-col gap-3">
-      <ol className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+      <ol className="m-0 flex list-none flex-col p-0">
         {picks.map((r, i) => {
           const c = byId.get(r.id);
           if (!c) return null;
           return (
-            <li key={r.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
-              <div className="flex items-center justify-between gap-2 text-xs text-subtle">
-                <span className="font-serif text-xl font-bold text-accent tabular-nums">{i + 1}</span>
-                <MagnitudeBadge m={r.m} />
-              </div>
-              {r.dossier_id != null && dossiers.get(r.dossier_id) && (
-                <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: colorOf(r.category) }}>
-                  {dossiers.get(r.dossier_id)}
+            <li key={r.id}>
+              <Card c={c} cats={cats}>
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
+                  <span className="font-serif text-base font-bold tabular-nums text-accent">n° {i + 1}</span>
+                  {r.dossier_id != null && dossiers.get(r.dossier_id) && (
+                    <span className="font-semibold uppercase tracking-wider" style={{ color: colorOf(r.category) }}>
+                      {dossiers.get(r.dossier_id)}
+                    </span>
+                  )}
+                  <Link href={loupeHref(r.id)} className={link}>
+                    L&apos;affaire en entier
+                  </Link>
                 </span>
-              )}
-              <h2 className="m-0 font-serif text-xl/7 font-bold">
-                <NewsLink c={c} />
-              </h2>
-              {c.why_fr && <p className="m-0 text-[15px]/6 text-body">{c.why_fr}</p>}
-              <span className="mt-auto flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">
-                <span>
-                  {ago(c.published_at ?? c.first_seen_at)} · {c.source_count} source{c.source_count > 1 ? "s" : ""}
-                </span>
-                <Link href={loupeHref(r.id)} className={link}>
-                  L&apos;affaire en entier
-                </Link>
-              </span>
+              </Card>
             </li>
           );
         })}
@@ -529,7 +504,7 @@ export function BruitView({ rows, scope, base }: ViewProps) {
 /** Temps de lecture estimé par news (résumé et un coup d'œil à l'article) */
 const READ_MIN = 3;
 const PILES = { "10": 3, "20": 6, "60": 20 } as const;
-export async function PileView({ supabase, rows, scope, params, base }: ViewProps) {
+export async function PileView({ supabase, rows, cats, scope, params, base }: ViewProps) {
   const minutes = (params.min && Object.hasOwn(PILES, params.min) ? params.min : "20") as keyof typeof PILES;
   const seen = new Set<number>();
   const picks: ViewRow[] = [];
@@ -569,15 +544,12 @@ export async function PileView({ supabase, rows, scope, params, base }: ViewProp
           {picks.map((r, i) => {
             const c = byId.get(r.id);
             return c ? (
-              <li key={r.id} className="flex gap-4 border-b border-line py-4 last:border-b-0">
-                <span className="w-6 shrink-0 pt-0.5 font-serif text-lg font-bold tabular-nums text-accent">{i + 1}</span>
-                <div className="flex min-w-0 flex-col gap-1">
-                  <NewsLink c={c} className="font-serif text-lg/7 font-semibold text-fg" />
-                  {c.why_fr && <p className="m-0 text-[15px]/6 text-muted">{c.why_fr}</p>}
+              <li key={r.id}>
+                <Card c={c} cats={cats}>
                   <span className="text-xs text-subtle">
-                    ≈ {READ_MIN} min · pertinence {r.relevance ?? "?"}
+                    <span className="font-serif text-base font-bold tabular-nums text-accent">{i + 1}</span> · ≈ {READ_MIN} min · pertinence {r.relevance ?? "?"}
                   </span>
-                </div>
+                </Card>
               </li>
             ) : null;
           })}

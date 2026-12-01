@@ -7,14 +7,14 @@ import { getReadLang } from "@/lib/readlang-server";
  */
 import Link from "next/link";
 import { colorOf } from "@/components/BubbleMap";
-import { FeedbackButtons } from "@/components/FeedbackButtons";
 import { IconCloud, IconCloudSun, IconNext, IconPrev, IconRain, IconStorm, IconSun, IconTrendDown, IconTrendUp } from "@/components/Icons";
 import { MagnitudeBadge, TierTitle } from "@/components/Magnitude";
 import { at, dossiersOf, dur, t, title } from "@/components/ViewsTime";
 import { WIDE_ACTORS, wordIndex } from "@/components/ViewsLinks";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
-import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
+import { byPriority, chunks, fetchPaged, loadFull } from "@/lib/tiers";
+import { NewsCard } from "@/components/NewsCard";
 import { VIEW_PERIODS, topByAffair, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
 
 const H = 3600_000;
@@ -149,37 +149,26 @@ export async function BandeauContexteView({ supabase, rows, cats, scope, params,
 }
 
 // 3. Titre sous pression : vérifier le contenu d'une news en restant dans la liste
-export async function SousPressionView({ supabase, rows, scope, base }: ViewProps) {
+export async function SousPressionView({ supabase, rows, cats, scope }: ViewProps) {
   const list = [...rows].sort(byImportance).slice(0, 30);
   if (!list.length) return <Empty>Aucune news {scope}.</Empty>;
-  const { texts, error } = await textsOf(supabase, list.map((r) => r.id));
+  // Carte adaptative du site (choix d'Emmanuel le 1/12) : le cran Résumé tient lieu de dépliage
+  const { byId, error } = await loadFull(
+    supabase,
+    list.map((r) => r.id),
+  );
   return (
     <div className="flex flex-col gap-6">
-      <p className="m-0 text-sm text-muted">Les {list.length} news les plus importantes {scope}. Touche un titre pour déplier son résumé sans quitter ta place dans la liste.{error && " Une partie des résumés n'a pas pu être lue."}</p>
-      <ul className="m-0 flex list-none flex-col p-0">
+      <p className="m-0 text-sm text-muted">
+        Les {list.length} news les plus importantes {scope}. Chaque carte montre son résumé ; Contexte et Lecture se déplient sans quitter ta place dans la liste.
+        {error && " Une partie des news n'a pas pu être lue."}
+      </p>
+      <div className="flex flex-col">
         {list.map((r) => {
-          const loaded = texts.has(r.id);
-          const summary = texts.get(r.id)?.summary;
-          return (
-            <li key={r.id} className="border-b border-line last:border-b-0">
-              <details className="group">
-                <summary className="flex min-h-11 cursor-pointer list-none items-baseline gap-2 py-2 text-body hover:text-fg [&::-webkit-details-marker]:hidden">
-                  <Dot slug={r.category} />
-                  <span className="min-w-0 flex-1">{title(r)}</span>
-                  <span className="shrink-0 text-xs text-subtle group-open:hidden">déplier</span>
-                  <span className="hidden shrink-0 text-xs text-subtle group-open:inline">replier</span>
-                </summary>
-                <div className="flex flex-col gap-2 pb-3 pl-4">
-                  <p className="m-0 text-sm text-muted">{summary ?? (loaded ? "Pas encore de résumé pour cette news." : "Résumé indisponible pour l'instant.")}</p>
-                  <Link href={loupe(base, r.id)} className="text-xs text-accent underline decoration-accent/40 underline-offset-4">
-                    Ouvrir la news
-                  </Link>
-                </div>
-              </details>
-            </li>
-          );
+          const c = byId.get(r.id);
+          return c ? <NewsCard key={r.id} c={c} categoryName={themeName(cats, c.category)} /> : null;
         })}
-      </ul>
+      </div>
     </div>
   );
 }
@@ -292,30 +281,26 @@ const ONE_HAND = [
   { key: "maj", name: "Importantes" },
   { key: "new", name: "Récentes" },
 ] as const;
-export function UneMainView({ rows, scope, params, base }: ViewProps) {
+export async function UneMainView({ supabase, rows, cats, scope, params, base }: ViewProps) {
   const sort = ONE_HAND.find((s) => s.key === params.tri) ?? ONE_HAND[0];
   const list = [...rows]
     .sort(sort.key === "moi" ? (a, b) => Number(forMe(b)) - Number(forMe(a)) || (b.relevance ?? -1) - (a.relevance ?? -1) || byPriority(a, b) : sort.key === "maj" ? byImportance : (a, b) => t(b) - t(a))
     .slice(0, 30);
   if (!list.length) return <Empty>Aucune news {scope}.</Empty>;
+  // Carte adaptative du site (choix d'Emmanuel le 1/12), avis compris
+  const { byId } = await loadFull(
+    supabase,
+    list.map((r) => r.id),
+  );
   return (
     <div className="flex flex-col gap-4 pb-28">
-      <p className="m-0 text-sm text-muted">Pensée pour le métro : de grandes cartes, les avis à droite sous le pouce, le tri fixé en bas de l&apos;écran. {plural(list.length, "news")} {scope}.</p>
-      <ul className="m-0 flex list-none flex-col gap-3 p-0">
-        {list.map((r) => (
-          <li key={r.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-4">
-            <Link href={loupe(base, r.id)} className="text-lg/6 font-semibold text-fg hover:text-accent">
-              {title(r)}
-            </Link>
-            <span className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-subtle">
-                {at(r.first_at)} · {plural(r.editors, "rédaction")}
-              </span>
-              <FeedbackButtons clusterId={r.id} verdict={r.verdict} />
-            </span>
-          </li>
-        ))}
-      </ul>
+      <p className="m-0 text-sm text-muted">Pensée pour le métro : les cartes du site, les avis sous chaque carte, le tri fixé en bas de l&apos;écran. {plural(list.length, "news")} {scope}.</p>
+      <div className="flex flex-col">
+        {list.map((r) => {
+          const c = byId.get(r.id);
+          return c ? <NewsCard key={r.id} c={c} categoryName={themeName(cats, c.category)} /> : null;
+        })}
+      </div>
       <nav aria-label="Tri" className="fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-20 mx-auto flex w-fit gap-1 rounded-full border border-line-strong bg-bg/95 p-1 backdrop-blur">
         {ONE_HAND.map((s) => (
           <Link key={s.key} href={viewHref(base, "une-main", { tri: s.key })} aria-current={s.key === sort.key ? "true" : undefined} className={`flex min-h-11 items-center rounded-full px-4 text-sm ${s.key === sort.key ? "bg-accent-soft font-semibold text-accent-fg" : "text-muted"}`}>

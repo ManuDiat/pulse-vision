@@ -2,6 +2,7 @@ import { LangText } from "./ReadLang";
 import Link from "next/link";
 import { viewHref } from "@/lib/viewdata";
 import { hoursLabel, onTen, type Signal, type Track } from "@/lib/signals";
+import { NewsCard } from "./NewsCard";
 
 /**
  * Idée 18, signaux précoces : une ligne par news où un émetteur a parlé avant toutes les rédactions (maquette 18).
@@ -50,6 +51,37 @@ export function SignalRow({ s, compact = false }: { s: Signal; compact?: boolean
         <TrackBar t={s} tone={s.tone} />
       </span>
     </li>
+  );
+}
+
+/**
+ * Vue « Signaux précoces » : la carte adaptative du site (choix d'Emmanuel le 1/12), avec sous la carte l'émetteur,
+ * son avance et son bilan.
+ */
+export function SignalCards({ signals, cats }: { signals: Signal[]; cats: { slug: string; name: string }[] }) {
+  return (
+    <ul className="m-0 flex list-none flex-col p-0">
+      {signals.map((s) => (
+        <li key={s.c.id}>
+          <NewsCard c={s.c} categoryName={cats.find((x) => x.slug === s.c.category)?.name}>
+            <span className={`flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-start ${s.tone === "fort" ? "border-accent/50 bg-accent-soft" : "border-line"}`}>
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className={`text-sm ${s.tone === "faible" ? "text-subtle" : "text-body"}`}>
+                  Signal précoce : {emitterLabel(s)}
+                  {s.tone === "faible" ? " · ses annonces sont rarement reprises" : ""}
+                </span>
+                <span className="text-xs text-subtle">
+                  Avance médiane {hoursLabel(s.leadHours)} · {ago(s.at)} · {pickedLabel(s.picked)}
+                </span>
+              </span>
+              <span className="shrink-0 sm:w-40">
+                <TrackBar t={s} tone={s.tone} />
+              </span>
+            </span>
+          </NewsCard>
+        </li>
+      ))}
+    </ul>
   );
 }
 
