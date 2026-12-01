@@ -14,7 +14,8 @@ import { ACTORS, dayLabel, dayOf, t, title, word } from "@/components/ViewsTime"
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { magnitudeOf } from "@/lib/magnitude";
-import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
+import { byPriority, chunks, fetchPaged, loadFull } from "@/lib/tiers";
+import { NewsCard } from "@/components/NewsCard";
 import { VIEW_PERIODS, topByAffair, viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
 
 const H = 3600_000;
@@ -543,7 +544,7 @@ export async function ALirePlusTardView({ supabase, rows, scope, base }: ViewPro
 }
 
 // G2. Édition pliée : 8 news pour 10 minutes de lecture, cochées au fil de la lecture
-export async function EditionPlieeView({ supabase, rows, scope, base }: ViewProps) {
+export async function EditionPlieeView({ supabase, rows, cats, scope, base }: ViewProps) {
   if (!rows.length) return <Empty>Aucune news {scope}.</Empty>;
   const top = [...rows].sort(byImportance).slice(0, 30);
   const texts = await textsOf(
@@ -568,13 +569,22 @@ export async function EditionPlieeView({ supabase, rows, scope, base }: ViewProp
     if (r.dossier_id != null) dossiersSeen.add(r.dossier_id);
   }
   const day = dayOf(Date.now());
+  // Carte adaptative du site pour chaque news (choix d'Emmanuel le 1/12) ; sans elle, l'ancien affichage
+  const { byId } = await loadFull(
+    supabase,
+    picked.map((p) => p.r.id),
+  );
+  const cardOf = (id: number) => {
+    const c = byId.get(id);
+    return c ? <NewsCard c={c} categoryName={cats.find((x) => x.slug === c.category)?.name} /> : undefined;
+  };
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0 text-sm text-muted">
         Une édition qu&apos;on peut finir : les {picked.length} news les plus importantes {scope} (une par affaire, avec un résumé), dont les résumés se lisent en {total} minutes environ. Coche chaque news lue ;
         les coches valent pour aujourd&apos;hui ({dayLabel(day)}) et restent sur cet appareil.
       </p>
-      <FoldedEdition day={day} items={picked.map(({ r, minutes, summary }) => ({ id: r.id, title: title(r), href: loupe(base, r.id), minutes, summary }))} />
+      <FoldedEdition day={day} items={picked.map(({ r, minutes, summary }) => ({ id: r.id, title: title(r), href: loupe(base, r.id), minutes, summary, card: cardOf(r.id) }))} />
     </div>
   );
 }

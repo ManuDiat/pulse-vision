@@ -383,7 +383,8 @@ export function LaterPile({ items }: { items: LaterItem[] }) {
 }
 
 // ---------- Édition pliée ----------
-export type FoldItem = { id: number; title: string; href: string; minutes: number; summary: string };
+/** card : la carte adaptative du site, rendue côté serveur (choix d'Emmanuel le 1/12) */
+export type FoldItem = { id: number; title: string; href: string; minutes: number; summary: string; card?: React.ReactNode };
 const FOLD_KEY = "pv-edition";
 const checkFold = (v: unknown): { day: string; done: number[] } =>
   isObj(v) && typeof v.day === "string" && Array.isArray(v.done) ? { day: v.day, done: v.done.filter((x): x is number => typeof x === "number").slice(0, 200) } : { day: "", done: [] };
@@ -411,19 +412,20 @@ export function FoldedEdition({ items, day }: { items: FoldItem[]; day: string }
       <NotSaved state={state} />
       <ol className="m-0 flex list-none flex-col gap-3 p-0">
         {items.map((x, i) => (
-          <li key={x.id} className={`flex gap-3 rounded-xl border p-3 ${done.has(x.id) ? "border-line opacity-60" : "border-line-strong bg-card"}`}>
-            <input id={`ed-${x.id}`} type="checkbox" disabled={!ready} checked={done.has(x.id)} onChange={() => toggle(x.id)} className="mt-1.5 size-5 shrink-0 accent-[var(--color-accent)]" />
-            <div className="flex min-w-0 flex-col gap-1">
-              <label htmlFor={`ed-${x.id}`} className="cursor-pointer font-serif text-lg font-bold leading-snug text-fg [overflow-wrap:anywhere]">
-                <span className="mr-2 font-sans text-xs font-normal text-subtle">{i + 1}.</span>
-                {x.title}
-              </label>
-              {x.summary && <p className="m-0 text-sm leading-relaxed text-muted">{x.summary}</p>}
-              <span className="flex items-center gap-2 text-xs text-subtle">
-                {x.minutes} min
+          <li key={x.id} className={`flex flex-col gap-1 ${done.has(x.id) ? "opacity-60" : ""}`}>
+            <label htmlFor={`ed-${x.id}`} className="flex w-fit cursor-pointer items-center gap-2 pt-3 text-sm text-muted">
+              <input id={`ed-${x.id}`} type="checkbox" disabled={!ready} checked={done.has(x.id)} onChange={() => toggle(x.id)} className="size-5 shrink-0 accent-[var(--color-accent)]" />
+              <span className="font-serif text-base font-bold tabular-nums text-accent">{i + 1}</span>
+              {done.has(x.id) ? "Lue" : `À lire · ${x.minutes} min`}
+              <span className="sr-only"> : {x.title}</span>
+            </label>
+            {x.card ?? (
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="font-serif text-lg font-bold leading-snug text-fg [overflow-wrap:anywhere]">{x.title}</span>
+                {x.summary && <p className="m-0 text-sm leading-relaxed text-muted">{x.summary}</p>}
                 <AffairIcons loupe={x.href} title={x.title} />
-              </span>
-            </div>
+              </div>
+            )}
           </li>
         ))}
       </ol>

@@ -13,7 +13,8 @@ import { at, dayOf, t, title } from "@/components/ViewsTime";
 import type { ViewProps } from "@/components/Views";
 import { RANK } from "@/lib/bubbles";
 import { langOfMentions, shownTitle } from "@/lib/foreign";
-import { byPriority, chunks, fetchPaged } from "@/lib/tiers";
+import { byPriority, fetchPaged, loadFull } from "@/lib/tiers";
+import { NewsCard } from "@/components/NewsCard";
 import { viewHref, type ViewBase, type ViewRow } from "@/lib/viewdata";
 
 const TZ = "Asia/Dubai";
@@ -249,7 +250,7 @@ export function IndexMiniView({ rows, scope, base }: ViewProps) {
 }
 
 // 179. Plateau de lecture : les épisodes d'un dossier en feuillets côte à côte, qu'on fait glisser pour les rapprocher
-export async function PlateauView({ supabase, rows, dossiers, scope, params, base }: ViewProps) {
+export async function PlateauView({ supabase, rows, dossiers, cats, scope, params, base }: ViewProps) {
   const by = new Map<number, ViewRow[]>();
   for (const r of rows) {
     if (r.dossier_id == null) continue;
@@ -265,13 +266,12 @@ export async function PlateauView({ supabase, rows, dossiers, scope, params, bas
   const MAXE = 12;
   const eps = [...eps0].sort((a, b) => t(a) - t(b) || a.id - b.id);
   const shownE = eps.slice(-MAXE);
-  const mode = await getReadLang();
-  const texts = new Map<number, { s: string | null; l: string | null }>();
-  for (const part of chunks(shownE.map((r) => r.id), 100)) {
-    const { data, error } = await supabase.from("clusters").select("id, summary_fr, summary_en, long_fr").in("id", part);
-    if (error) return <Failed />;
-    for (const c of data ?? []) texts.set(c.id, { s: shownSummary(c, mode), l: c.long_fr });
-  }
+  // Carte adaptative du site dans chaque feuillet (choix d'Emmanuel le 1/12)
+  const { byId: full, error: fullError } = await loadFull(
+    supabase,
+    shownE.map((r) => r.id),
+  );
+  if (fullError) return <Failed />;
   const shownD = list.slice(0, 10).some(([id]) => id === curId) ? list.slice(0, 10) : [list.find(([id]) => id === curId)!, ...list.slice(0, 9)];
   return (
     <div className="flex flex-col gap-5">
@@ -304,28 +304,16 @@ export async function PlateauView({ supabase, rows, dossiers, scope, params, bas
         className="-mx-4 flex items-start snap-x snap-mandatory gap-4 motion-reduce:snap-none overflow-x-auto px-4 pb-3 focus-visible:outline-2 focus-visible:outline-accent sm:mx-0 sm:px-0"
       >
         {shownE.map((r, i) => {
-          const tx = texts.get(r.id);
-          const body = [tx?.s, ...paras(tx?.l)].filter((x): x is string => !!x);
+          const c = full.get(r.id);
           return (
-            <article key={r.id} className="flex w-[85%] shrink-0 snap-start flex-col gap-3 rounded-2xl border border-line bg-card p-5 sm:w-[46%] lg:w-[31%]">
+            <article key={r.id} className="flex w-[90%] shrink-0 snap-start flex-col rounded-2xl border border-line bg-card px-5 pt-4 sm:w-[70%] lg:w-[48%]">
               <p className="m-0 text-xs text-subtle">
                 Feuillet {i + 1 + (eps.length - shownE.length)} sur {eps.length} · {at(r.first_at)}
               </p>
-              <h2 className="m-0 font-serif text-xl font-semibold leading-snug text-fg">
-                <Link href={loupe(base, r.id)} className="hover:text-accent">
-                  {title(r)}
-                </Link>
-              </h2>
-              {body.length ? (
-                <div className="flex flex-col gap-2 sm:max-h-[24rem] sm:overflow-y-auto sm:pr-1">
-                  {body.map((p, n) => (
-                    <p key={n} className="m-0 text-sm leading-relaxed text-body">
-                      {p}
-                    </p>
-                  ))}
-                </div>
+              {c ? (
+                <NewsCard c={c} categoryName={cats.find((x) => x.slug === c.category)?.name} />
               ) : (
-                <p className="m-0 text-sm text-muted">Pas encore de résumé.</p>
+                <p className="m-0 py-4 text-sm text-muted">News indisponible pour l&apos;instant.</p>
               )}
             </article>
           );

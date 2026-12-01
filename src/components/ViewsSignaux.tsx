@@ -1,5 +1,5 @@
 import type { ViewProps } from "@/components/Views";
-import { SignalList, TrackBar, emitterLabel } from "@/components/Signals";
+import { SignalCards, TrackBar, emitterLabel } from "@/components/Signals";
 import { MIN_TRACKED, hoursLabel, loadSignals, loadTracks, toneOf } from "@/lib/signals";
 import { VIEW_PERIODS, type ViewPeriod } from "@/lib/viewdata";
 
@@ -10,7 +10,7 @@ const SHOWN = 40;
 const TRACKS_SHOWN = 30;
 
 // Idée 18. Signaux précoces : les news où un compte ou un site a parlé avant toutes les rédactions, avec son bilan
-export async function SignauxView({ supabase, scope, base }: ViewProps) {
+export async function SignauxView({ supabase, scope, base, cats }: ViewProps) {
   const periodHours = (VIEW_PERIODS[base.periode as ViewPeriod] ?? VIEW_PERIODS["24h"])[1];
   const hours = Math.min(72, periodHours);
   const [{ signals, total, fresh, error }, { tracks, total: trackTotal, updatedAt, error: trackError }] = await Promise.all([
@@ -29,7 +29,7 @@ export async function SignauxView({ supabase, scope, base }: ViewProps) {
         <h3 id="h-sig" className="m-0 font-sans text-base font-semibold text-fg">
           Signaux du moment <span className="font-normal text-subtle">· {total}, dont {fresh} pas encore repris</span>
         </h3>
-        {signals.length ? <SignalList signals={signals.slice(0, SHOWN)} /> : <Empty>Aucun signal précoce {scope} : aucune news n&apos;a précédé les rédactions chez un émetteur au bilan connu.</Empty>}
+        {signals.length ? <SignalCards signals={signals.slice(0, SHOWN)} cats={cats} /> : <Empty>Aucun signal précoce {scope} : aucune news n&apos;a précédé les rédactions chez un émetteur au bilan connu.</Empty>}
         {total > signals.length && <p className="m-0 text-xs text-subtle">{signals.length} affichés sur {total}.</p>}
       </section>
       <section aria-labelledby="h-bilan" className="flex flex-col gap-2">

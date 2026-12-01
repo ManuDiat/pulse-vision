@@ -113,7 +113,7 @@ export function TriPage({ data, hours, autoStart }: { data: TriData; hours: numb
           <IconClock size={18} className="text-muted" />
           Plus tard ({tard.length})
         </h2>
-        {tard.length ? list(tard, false) : <p className="m-0 text-sm text-subtle">Les news envoyées vers le haut reviennent à la fin du prochain tri.</p>}
+        {tard.length ? list(tard, true) : <p className="m-0 text-sm text-subtle">Les news envoyées vers le haut reviennent à la fin du prochain tri.</p>}
       </section>
 
       {/* Le tri du labo garde ses propres styles (classes lb-*, sous .labo) */}
