@@ -43,6 +43,10 @@ import {
   AtSign,
   FlaskConical,
   FlaskRound,
+  Pin,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PinOff,
   Users,
   Link as LinkIcon,
   RefreshCw,
@@ -147,6 +151,13 @@ export const IconReport = lucide(ClipboardList);
 export const IconStatus = lucide(Activity);
 /** Labo (modes d'accueil expérimentaux) */
 export const IconLab = lucide(FlaskRound);
+/** Menu : épingler une page en haut, la retirer */
+export const IconPin = lucide(Pin);
+export const IconUnpin = lucide(PinOff);
+/** Menu : replier en rail d'icônes, déplier */
+export const IconCollapse = lucide(PanelLeftClose);
+export const IconExpand = lucide(PanelLeftOpen);
+export const IconTag = lucide(Tag);
 export const IconKeyDate = lucide(CalendarPlus);
 export const IconEdit = lucide(Pencil);
 export const IconTrendUp = lucide(TrendingUp);
