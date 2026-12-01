@@ -144,7 +144,8 @@ export async function LoupeView({ supabase, rows, dossiers, params, base, scope,
     const c = full.get(outside);
     if (c) ordered.push({ id: c.id } as ViewRow);
   }
-  const episodes = ordered.map((r) => full.get(r.id)).filter((c): c is Cluster => !!c);
+  // Jamais de texte d'origine étranger : une news qui attend sa traduction ne s'affiche pas
+  const episodes = ordered.map((r) => full.get(r.id)).filter((c): c is Cluster => !!c && !describe(c).awaitingTranslation);
   const title = members && dossierId != null ? nameOf(dossierId, members) : (episodes[0] ? shownNewsTitle(episodes[0], readLang) : "") ?? "";
   const mag = new Map(rows.map((r) => [r.id, r.m]));
 
@@ -310,7 +311,8 @@ export async function MurView({ supabase, rows, scope }: ViewProps) {
     top.map((r) => r.id),
   );
   const get = (r: ViewRow) => byId.get(r.id);
-  const loaded = top.filter((r) => byId.has(r.id));
+  // Jamais de texte d'origine étranger : une news qui attend sa traduction ne s'affiche pas
+  const loaded = top.filter((r) => byId.has(r.id) && !describe(byId.get(r.id)!).awaitingTranslation);
   if (!loaded.length) return <Empty>Impossible de charger les news {scope}. Recharge la page dans un instant.</Empty>;
   const [lead, ...rest] = loaded;
   const L = get(lead);

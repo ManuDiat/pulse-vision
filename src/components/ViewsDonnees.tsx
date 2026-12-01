@@ -917,6 +917,8 @@ export async function RectificationsView({ supabase, rows, scope, base }: ViewPr
   const by = new Map<number, typeof data>();
   for (const r of data) {
     if (!inRows.has(r.cluster_id)) continue;
+    // Jamais un titre d'origine en écriture non latine (russe, chinois…)
+    if (mostlyNonLatin(r.old_value) || mostlyNonLatin(r.new_value)) continue;
     const l = by.get(r.cluster_id);
     if (l) l.push(r);
     else by.set(r.cluster_id, [r]);
