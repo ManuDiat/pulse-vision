@@ -192,6 +192,11 @@ export async function loadFull(supabase: SupabaseClient, ids: number[]): Promise
 /** Priorité, puis à égalité la plus importante pour le monde (ampleur), puis la plus reprise */
 export const byPriority = (a: Ranked, b: Ranked) =>
   b.forMe - a.forMe || b.weight - a.weight || b.editors - a.editors || b.popularity - a.popularity || b.id - a.id;
+/** Reprise minimale pour compter comme confirmée : au moins 2 rédactions indépendantes */
+export const CONFIRMED_EDITORS = 2;
+const confirmed = (c: Ranked) => (c.editors >= CONFIRMED_EDITORS ? 1 : 0);
+/** Les news confirmées d'abord, puis par priorité */
+export const byConfirmed = (a: Ranked, b: Ranked) => confirmed(b) - confirmed(a) || byPriority(a, b);
 const byDate = (a: Ranked, b: Ranked) => Date.parse(b.first_at) - Date.parse(a.first_at) || b.id - a.id;
 /** Suites repliées sous une news mère : 3 au plus */
 const SUITES_MAX = 3;
@@ -230,8 +235,9 @@ export async function buildTiers(supabase: SupabaseClient, all: Ranked[], lim: T
     for (const c of out) taken.add(c.id);
     return out.map((c) => c.id);
   };
-  // À la une : seulement les news au badge Majeure, rangées par priorité
-  const une = take(rows.filter((c) => c.m === "majeure").sort(byPriority), lim.une);
+  // À la une : seulement les news au badge Majeure, rangées par priorité ; une majeure reprise par une
+  // seule rédaction passe après celles que d'autres ont confirmées (demande d'Emmanuel du 2/12)
+  const une = take(rows.filter((c) => c.m === "majeure").sort(byConfirmed), lim.une);
   const pourToi = take(
     rows.filter((c) => c.verdict === 1 || (c.relevance ?? 0) >= lim.pourToiMinRelevance || c.followed).sort(byPriority),
     lim.pourToi,
