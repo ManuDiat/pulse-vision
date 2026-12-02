@@ -32,10 +32,9 @@ tient déjà les lots, et laisse les annexes au passage suivant si le temps manq
 ## Outils des sous-agents (sécurité)
 
 Les sous-agents de notation n'ont que **Read et Write** : type d'agent `noteur-pulse`, défini dans
-`.claude/agents/noteur-pulse.md`. Le script d'installation de l'environnement cloud « Default » le copie dans
-`~/.claude/agents/` avant le démarrage de la session (Claude Code ne lit pas le dossier `.claude` du repo, la session
-démarre dans `/home/user`). Si ce fichier manque, le script donne `general-purpose` (tous les outils du pilote :
-documents, messages…) et le résumé affiche « ALERTE outils ». Changer les outils de cet agent demande l'accord d'Emmanuel.
+`.claude/agents/noteur-pulse.md`. La session cloud le charge depuis le repo (vérifié au tri du 02/12, 21 h UTC). Si ce
+fichier manque, le script donne `general-purpose` (tous les outils du pilote : documents, messages…) et le résumé affiche
+« ALERTE outils ». Changer les outils de cet agent demande l'accord d'Emmanuel.
 
 ## Ce que fait le script (pour information, rien à faire)
 
