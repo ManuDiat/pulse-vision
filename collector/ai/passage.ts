@@ -18,7 +18,9 @@ const LOTS = 4;
 /** Au-delà, les annexes sont laissées au passage suivant pour tenir les 45 minutes */
 const ANNEXES_DEADLINE_MIN = 36;
 
-type State = { start: number; lots: string[]; notes: string[] };
+type State = { start: number; lots: string[]; notes: string[]; queue?: Agent[]; after?: string };
+/** L'outil Agent refuse plus de 20 sous-agents en même temps (tri du 02/12 1 h UTC : 5 parts refusées) */
+const WAVE_MAX = 20;
 
 const p = (f: string) => resolve(DIR, f);
 const read = (): State => JSON.parse(readFileSync(STATE, "utf8")) as State;
@@ -94,13 +96,29 @@ function writeConsignes() {
 type Agent = { model: "haiku" | "sonnet"; consigne: string; input: string; output: string; label: string };
 
 function wave(agents: Agent[], next: string) {
+  // Au-delà de WAVE_MAX, la suite attend une vague de plus (phase « vague »), puis la phase prévue
+  const s = existsSync(STATE) ? read() : null;
+  const now = agents.slice(0, WAVE_MAX);
+  const rest = agents.slice(WAVE_MAX);
+  if (s) {
+    s.queue = rest.length ? rest : undefined;
+    s.after = rest.length ? next : undefined;
+    save(s);
+  }
+  const then = rest.length && s ? "vague" : next;
   console.log(
-    `\nVAGUE : lance ces ${agents.length} sous-agents dans UN SEUL message (outil Agent, subagent_type "general-purpose", ` +
-      `run_in_background: false${agents.some((a) => a.model === "haiku") ? ", effort: \"low\" pour haiku" : ""}). ` +
+    `\nVAGUE : lance ces ${now.length} sous-agents dans UN SEUL message (outil Agent, subagent_type "general-purpose", ` +
+      `run_in_background: false${now.some((a) => a.model === "haiku") ? ", effort: \"low\" pour haiku" : ""}). ` +
       `Prompt de chacun, mot pour mot : « Suis les consignes de <consigne>. Fichier d'entrée : <entrée>. Fichier de résultats : <résultats>. »`,
   );
-  for (const a of agents) console.log(`- ${a.label} | model: ${a.model} | consigne: ${a.consigne} | entrée: ${a.input} | résultats: ${a.output}`);
-  console.log(`Quand tous ont répondu (sans rien vérifier) : npm run -s passage -- ${next}`);
+  for (const a of now) console.log(`- ${a.label} | model: ${a.model} | consigne: ${a.consigne} | entrée: ${a.input} | résultats: ${a.output}`);
+  console.log(`Quand tous ont répondu (sans rien vérifier) : npm run -s passage -- ${then}`);
+}
+
+function vague() {
+  const s = read();
+  if (!s.queue?.length || !s.after) throw new Error("Aucune vague en attente.");
+  wave(s.queue, s.after);
 }
 
 // ---- Phases ----
@@ -228,10 +246,10 @@ function fin() {
   console.log(`Durée ${elapsedMin(s)} min${s.notes.length ? ` ; ${s.notes.join(" ; ")}` : ""}. Passage terminé : recopie la ligne « Consommation du passage » dans ton résumé.`);
 }
 
-const phases: Record<string, () => void> = { debut, "apres-haiku": apresHaiku, "apres-sonnet": apresSonnet, fin };
+const phases: Record<string, () => void> = { debut, vague, "apres-haiku": apresHaiku, "apres-sonnet": apresSonnet, fin };
 const phase = phases[process.argv[2] ?? ""];
 if (!phase) {
-  console.error("Usage : npm run -s passage -- debut|apres-haiku|apres-sonnet|fin");
+  console.error("Usage : npm run -s passage -- debut|vague|apres-haiku|apres-sonnet|fin");
   process.exit(1);
 }
 try {

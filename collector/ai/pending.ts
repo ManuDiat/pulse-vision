@@ -2,7 +2,7 @@
 // N'utilise PAS la clé secrète : clé publique + jeton de notation (SCORER_TOKEN).
 // Usage : npm run pending -- [fichier_sortie] [limite]
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { must, publicDb } from "../lib/db";
+import { must, publicDb, rpcRetry } from "../lib/db";
 import { logStep, STEP_LOG } from "../lib/steplog";
 import { makeIdf, nearest, textWords, titleWords, type Doc } from "./similar";
 import { looksCut } from "../lib/cut";
@@ -57,10 +57,11 @@ function hasNotationLot(): boolean {
 async function main() {
   const token = process.env.SCORER_TOKEN;
   if (!token) throw new Error("Il manque SCORER_TOKEN dans l'environnement.");
-  const data = must(
-    await publicDb().rpc("scoring_pending", { p_token: token, p_limit: limit }),
-    "réservation du lot",
-  ) as { batch_id: string; backlog: number; items: Item[] };
+  const data = (await rpcRetry("scoring_pending", { p_token: token, p_limit: limit }, "réservation du lot")) as {
+    batch_id: string;
+    backlog: number;
+    items: Item[];
+  };
 
   // Garde-fou (30/11) : un passage relancé en retard peut tourner en même temps que le suivant. Au premier lot
   // d'un passage, rien à réserver alors que des news attendent = un autre passage tient déjà le lot : on s'arrête.

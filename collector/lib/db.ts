@@ -35,3 +35,22 @@ export function must<T>(res: { data: T; error: { message: string } | null }, wha
   if (res.error) throw new Error(`${what} : ${res.error.message}`);
   return (res.data ?? ([] as unknown)) as NonNullable<T>;
 }
+
+/** Délai dépassé côté base (statement_timeout de 3 s du rôle public) */
+export const isDbTimeout = (e: { message?: string; code?: string } | null | undefined) =>
+  !!e && (e.code === "57014" || /statement timeout/i.test(e.message ?? ""));
+
+/**
+ * Appel d'une fonction de la base avec de nouveaux essais si elle dépasse son délai : base froide ou chargée
+ * (sauvegarde, collecte), le second appel profite du cache chauffé par le premier (tris des 01/12 21 h et 02/12 1 h UTC).
+ * Une fonction qui dépasse son délai n'a rien écrit (la transaction est annulée) : réessayer est sans risque.
+ */
+export async function rpcRetry<T>(name: string, args: Record<string, unknown>, what: string, waits = [10_000, 30_000]): Promise<NonNullable<T>> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await publicDb().rpc(name, args);
+    if (!res.error) return (res.data ?? ([] as unknown)) as NonNullable<T>;
+    if (!isDbTimeout(res.error) || attempt >= waits.length) throw new Error(`${what} : ${res.error.message}`);
+    console.warn(`${what} : délai dépassé en base, nouvel essai dans ${waits[attempt] / 1000} s.`);
+    await new Promise((r) => setTimeout(r, waits[attempt]));
+  }
+}

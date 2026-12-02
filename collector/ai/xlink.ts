@@ -4,7 +4,7 @@
 //   npm run xlink -- prepare [ai-xlink.json]                       propose les news proches de chaque post X seul
 //   npm run xlink -- apply [ai-xlink-results.json] [ai-xlink.json]  envoie les décisions de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
-import { must, publicDb } from "../lib/db";
+import { must, publicDb, rpcRetry } from "../lib/db";
 import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import { matchPosts, type NewsRow, type XRow } from "./xlink-match";
@@ -12,7 +12,7 @@ import type { FrNeighbour } from "./voisines-fr";
 import { applyInBatches } from "./apply-lots";
 
 export async function prepare(out: string, token: string) {
-  const data = must(await publicDb().rpc("xlink_recent", { p_token: token }), "lecture des posts et des news") as {
+  const data = (await rpcRetry("xlink_recent", { p_token: token }, "lecture des posts et des news")) as {
     as_of: string;
     x: XRow[];
     news: NewsRow[];

@@ -7,7 +7,7 @@
 //   npm run regroup -- prepare [ai-regroup.json]                          propose les doublons possibles
 //   npm run regroup -- apply [ai-regroup-results.json] [ai-regroup.json]  envoie les décisions de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
-import { must, publicDb } from "../lib/db";
+import { must, publicDb, rpcRetry } from "../lib/db";
 import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import { pairsToCheck, type RegroupItem, type RegroupRow } from "./regroup-match";
@@ -27,7 +27,7 @@ const short = (it: RegroupItem): RegroupItem => ({
 });
 
 export async function prepare(out: string, token: string) {
-  const data = must(await publicDb().rpc("regroup_recent", { p_token: token }), "lecture des news notées") as {
+  const data = (await rpcRetry("regroup_recent", { p_token: token }, "lecture des news notées")) as {
     as_of: string;
     news: RegroupRow[];
     sem?: Record<string, number[]>;
