@@ -239,7 +239,11 @@ function fin() {
   if (existsSync(p("ai-annexes-parts.json"))) {
     run("annexes", ["merge", "ai-annexes-results.json", "ai-annexes.json"], 1);
     const r = run("annexes", ["apply", "ai-annexes-results.json", "ai-annexes.json"], 0);
-    const bilan = r.out.split("\n").filter((l) => /^- \w+ : /.test(l)).map((l) => l.slice(2).split(" (")[0]);
+    const bilan = r.out.split("\n").filter((l) => /^- \w+ : /.test(l)).map((l) => {
+      // Garder la cause d'un échec (02/12 : « xlink : échec technique » sans raison, il a fallu fouiller les journaux)
+      const t = l.slice(2);
+      return /: (ok|rien à faire)( |$)/.test(t) ? t.split(" (")[0] : t.slice(0, 200);
+    });
     if (bilan.length) console.log(`  Annexes : ${bilan.join(", ")}`);
   }
   run("usage", ["record"], 1);
