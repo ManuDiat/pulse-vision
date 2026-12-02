@@ -28,17 +28,20 @@ const p = (f: string) => resolve(DIR, f);
 /**
  * Sous-agent aux seuls outils Read et Write (.claude/agents/noteur-pulse.md). Le 02/12 à 13 h UTC, des sous-agents
  * « general-purpose » ont appelé 8 fois des outils hérités du pilote (Claude Docs, message à une autre session, doc de
- * l'environnement, fin de tour) pour dire « fait » : rien n'a abouti, mais rien ne doit pouvoir aboutir. Claude Code ne
- * charge un type d'agent qu'au démarrage de la session, depuis ~/.claude/agents/ : le script d'installation de
- * l'environnement cloud l'y copie. Sans lui, on retombe sur general-purpose et le résumé le signale.
+ * l'environnement, fin de tour) pour dire « fait » : rien n'a abouti, mais rien ne doit pouvoir aboutir.
+ * La session cloud charge ce type depuis le .claude du repo (constaté au tri du 02/12 21 h UTC : 60/60 sous-agents
+ * noteur-pulse) ; ~/.claude/agents/ reste accepté. Sans l'un ni l'autre, on retombe sur general-purpose et le résumé le
+ * signale ; si l'outil Agent ne connaît pas le type, le pilote relance la vague en general-purpose (passage-notation.md).
  */
-const AGENT_FILE = resolve(homedir(), ".claude/agents/noteur-pulse.md");
+const AGENT_FILES = [resolve(DIR, "../.claude/agents/noteur-pulse.md"), resolve(homedir(), ".claude/agents/noteur-pulse.md")];
 function agentType(): "noteur-pulse" | "general-purpose" {
-  try {
-    return /^tools: Read, Write$/m.test(readFileSync(AGENT_FILE, "utf8")) ? "noteur-pulse" : "general-purpose";
-  } catch {
-    return "general-purpose";
-  }
+  for (const f of AGENT_FILES)
+    try {
+      if (/^tools: Read, Write$/m.test(readFileSync(f, "utf8"))) return "noteur-pulse";
+    } catch {
+      /* fichier absent : essayer le suivant */
+    }
+  return "general-purpose";
 }
 
 const read = (): State => JSON.parse(readFileSync(STATE, "utf8")) as State;
