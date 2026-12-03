@@ -23,3 +23,13 @@ export function logStep(step: string, dir: "in" | "out", files: string, done?: n
     /* journal facultatif */
   }
 }
+
+/** Compteurs libres d'une étape (ex. écarts entre Haiku et Sonnet), additionnés par le relevé de consommation */
+export function logStats(step: string, stats: Record<string, number>) {
+  try {
+    const session = process.env.CLAUDE_CODE_SESSION_ID ?? null;
+    appendFileSync(STEP_LOG, JSON.stringify({ session, step, dir: "stats", stats, at: new Date().toISOString() }) + "\n");
+  } catch {
+    /* journal facultatif */
+  }
+}

@@ -7,6 +7,8 @@
 //   npm run notation -- merge  ai-pending.json ai-results.json   fusion, réparation, résultats prêts pour apply
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
+import { logStats } from "../lib/steplog";
+import { reviewStats } from "./review-stats";
 
 /** Taille maximale d'une part. Haiku : son tarif est multiplié par 5 au-delà de 100 000 jetons de contexte
  *  (tri du 01/12 21 h UTC : 3 $ de Haiku). Un sous-agent part de ~41 000 jetons, une part de 80 Ko en ajoutait ~45 000
@@ -176,12 +178,14 @@ function main() {
     const notes: string[] = [];
     const final: Res[] = [];
     let reviewed = 0;
+    const compared: { h: Res; s: Res }[] = [];
     for (const it of lot.items) {
       const h = haiku.results.get(it.id);
       const s = sonnet.results.get(it.id);
       let r: Res | undefined = h;
       if (s) {
         reviewed++;
+        if (h) compared.push({ h, s });
         // Sonnet a le dernier mot sur la note et les textes ; Haiku garde les champs des paquets
         r = { ...(h ?? {}), id: it.id } as Res;
         for (const k of CORE) if (k in s) r[k] = s[k];
@@ -195,6 +199,7 @@ function main() {
       if (ok) final.push(ok);
     }
     writeFileSync(out, JSON.stringify(final));
+    if (compared.length) logStats("reprises", reviewStats(compared));
     console.log(`${final.length} news prêtes dans ${out} (${reviewed} reprises par Sonnet), ${lot.items.length - final.length} laissées pour le passage suivant.`);
     if (notes.length) console.log(`Laissées de côté : ${notes.join(" ; ")}`);
     return;
