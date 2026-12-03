@@ -14,6 +14,7 @@ import { Sparkline } from "@/components/Trends";
 import { FilCheckbox, FilLink, FilResults, FilTransition } from "@/components/FilTransition";
 import { TierTitle } from "@/components/Magnitude";
 import { serverChrono } from "@/lib/server-chrono";
+import { rankedWindow } from "@/lib/ranked-window";
 import { LIGHT_SELECT, buildTiers, fetchPaged, forMeScore, loadFull, rankRows, type LightRow, type Tiers } from "@/lib/tiers";
 import { WEIGHT_MIN } from "@/lib/priority";
 import { BriefList, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
@@ -243,6 +244,17 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   let pending = 0;
   const loadTiers = async (): Promise<{ tiers: Tiers | null; error: { message: string } | null }> => {
     if (sort !== "importance") return { tiers: null, error: null };
+    // Période gardée en mémoire 2 minutes (jusqu'à 24 h, onglet News), avis relus maintenant ; sinon lecture directe comme avant
+    const win =
+      tab === "news" && (!p.sujet || topic)
+        ? await rankedWindow({ hours: PERIODS[period], category: p.cat ?? null, topicId: topic?.id ?? null, hideDisliked })
+        : null;
+    if (win) {
+      const rows = hideSeen ? win.rows.filter((c) => c.first_seen_at > prevIso!) : win.rows;
+      const scored = rows.filter((c) => c.scored_at);
+      pending = rows.length - scored.length;
+      return buildTiers(supabase, win.rank(scored), TIER_LIMITS);
+    }
     const { data, error } = await fetchPaged<LightRow & { scored_at: string | null }>((from, to) =>
       filtered(supabase.from("clusters").select(`${LIGHT_SELECT}, scored_at${topicJoin}` as typeof LIGHT_SELECT))
         .order("first_at", { ascending: false })
