@@ -125,15 +125,18 @@ function measure(label: string) {
   }
   const started = first || new Date().toISOString();
   // Étapes : nombre d'éléments et taille des fichiers lus (in) et écrits (out) par l'IA, lot par lot
-  const steps: Record<string, { items: number; done: number; in_kb: number; out_kb: number; lots: number }> = {};
+  const steps: Record<string, { items: number; done: number; in_kb: number; out_kb: number; lots: number; stats?: Record<string, number> }> = {};
   if (existsSync(STEP_LOG)) {
     for (const raw of readFileSync(STEP_LOG, "utf8").split("\n")) {
       if (!raw.trim()) continue;
       try {
-        const s = JSON.parse(raw) as { session?: string | null; step: string; dir: "in" | "out"; items: number; bytes: number; at: string };
+        const s = JSON.parse(raw) as { session?: string | null; step: string; dir: "in" | "out" | "stats"; items: number; bytes: number; stats?: Record<string, number>; at: string };
         if (s.session ? s.session !== sessionId : s.at < started) continue;
         const o = (steps[s.step] ??= { items: 0, done: 0, in_kb: 0, out_kb: 0, lots: 0 });
-        if (s.dir === "in") {
+        if (s.dir === "stats") {
+          const acc = (o.stats ??= {});
+          for (const [k, v] of Object.entries(s.stats ?? {})) if (typeof v === "number") acc[k] = (acc[k] ?? 0) + v;
+        } else if (s.dir === "in") {
           o.items += s.items;
           o.lots += 1;
           o.in_kb += Math.round(s.bytes / 1024);
