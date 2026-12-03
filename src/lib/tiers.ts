@@ -71,9 +71,18 @@ export async function readEditors(supabase: SupabaseClient, ids: number[], into:
   return error;
 }
 
+/** Ce que le classement lit en base pour chaque news : rédactions, sujets suivis, goûts (src/lib/ranked-window.ts les garde en mémoire) */
+export type RankInputs = { editors: Map<number, number>; topicIds: Map<number, number[]>; taste: Awaited<ReturnType<typeof tasteBonus>> };
+
 /** Ajoute l'ampleur, les poids et la priorité à des lignes légères. periodHours : la période regardée (fraîcheur). */
 export async function rankRows(supabase: SupabaseClient, light: LightRow[], periodHours = 24): Promise<{ rows: Ranked[]; error: { message: string } | null }> {
-  const ids = light.map((c) => c.id);
+  const { inputs, error } = await rankInputs(supabase, light.map((c) => c.id));
+  if (!inputs) return { rows: [], error };
+  return { rows: rankWith(light, inputs, periodHours), error: null };
+}
+
+/** Lectures du classement (rédactions, sujets suivis, goûts) pour ces news ; une lecture ratée renvoie l'erreur */
+export async function rankInputs(supabase: SupabaseClient, ids: number[]): Promise<{ inputs: RankInputs | null; error: { message: string } | null }> {
   const editors = new Map<number, number>();
   /** Sujets suivis de chaque news (vide : aucun) ; followed = au moins un */
   const topicIds = new Map<number, number[]>();
@@ -100,10 +109,15 @@ export async function rankRows(supabase: SupabaseClient, light: LightRow[], peri
     tasteBonus(supabase, ids),
   ]);
   const error = aux.find(Boolean) ?? null;
-  if (error) return { rows: [], error };
+  if (error) return { inputs: null, error };
+  return { inputs: { editors, topicIds, taste }, error: null };
+}
+
+/** Classement sans lecture : à partir des lignes légères et des lectures déjà faites (rankInputs) */
+export function rankWith(light: LightRow[], { editors, topicIds, taste }: RankInputs, periodHours = 24): Ranked[] {
   const halfLife = halfLifeFor(periodHours);
   const now = Date.now();
-  const rows = light.map((raw) => {
+  return light.map((raw) => {
     // Bonus appris de la navigation (si activé) : de −5 à +10 points sur « Toi », selon le thème ;
     // note de goût par empreintes (si activée) : de −8 à +8 points
     const t = taste.scores.get(raw.id) ?? null;
@@ -127,7 +141,6 @@ export async function rankRows(supabase: SupabaseClient, light: LightRow[], peri
       forMe: priorityOf(input, halfLife, now),
     };
   });
-  return { rows, error: null };
 }
 
 /** Effet maximal de la note de goût par empreintes sur la pertinence, une fois activée */
@@ -192,6 +205,11 @@ export async function loadFull(supabase: SupabaseClient, ids: number[]): Promise
 /** Priorité, puis à égalité la plus importante pour le monde (ampleur), puis la plus reprise */
 export const byPriority = (a: Ranked, b: Ranked) =>
   b.forMe - a.forMe || b.weight - a.weight || b.editors - a.editors || b.popularity - a.popularity || b.id - a.id;
+/** Reprise minimale pour compter comme confirmée : au moins 2 rédactions indépendantes */
+export const CONFIRMED_EDITORS = 2;
+const confirmed = (c: Ranked) => (c.editors >= CONFIRMED_EDITORS ? 1 : 0);
+/** Les news confirmées d'abord, puis par priorité */
+export const byConfirmed = (a: Ranked, b: Ranked) => confirmed(b) - confirmed(a) || byPriority(a, b);
 const byDate = (a: Ranked, b: Ranked) => Date.parse(b.first_at) - Date.parse(a.first_at) || b.id - a.id;
 /** Suites repliées sous une news mère : 3 au plus */
 const SUITES_MAX = 3;
@@ -230,8 +248,9 @@ export async function buildTiers(supabase: SupabaseClient, all: Ranked[], lim: T
     for (const c of out) taken.add(c.id);
     return out.map((c) => c.id);
   };
-  // À la une : seulement les news au badge Majeure, rangées par priorité
-  const une = take(rows.filter((c) => c.m === "majeure").sort(byPriority), lim.une);
+  // À la une : seulement les news au badge Majeure, rangées par priorité ; une majeure reprise par une
+  // seule rédaction passe après celles que d'autres ont confirmées (demande d'Emmanuel du 2/12)
+  const une = take(rows.filter((c) => c.m === "majeure").sort(byConfirmed), lim.une);
   const pourToi = take(
     rows.filter((c) => c.verdict === 1 || (c.relevance ?? 0) >= lim.pourToiMinRelevance || c.followed).sort(byPriority),
     lim.pourToi,

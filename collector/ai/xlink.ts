@@ -4,14 +4,15 @@
 //   npm run xlink -- prepare [ai-xlink.json]                       propose les news proches de chaque post X seul
 //   npm run xlink -- apply [ai-xlink-results.json] [ai-xlink.json]  envoie les décisions de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
-import { must, publicDb } from "../lib/db";
+import { must, publicDb, rpcRetry } from "../lib/db";
 import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import { matchPosts, type NewsRow, type XRow } from "./xlink-match";
 import type { FrNeighbour } from "./voisines-fr";
+import { applyInBatches } from "./apply-lots";
 
 export async function prepare(out: string, token: string) {
-  const data = must(await publicDb().rpc("xlink_recent", { p_token: token }), "lecture des posts et des news") as {
+  const data = (await rpcRetry("xlink_recent", { p_token: token }, "lecture des posts et des news")) as {
     as_of: string;
     x: XRow[];
     news: NewsRow[];
@@ -67,13 +68,34 @@ export async function apply(resultsFile: string, pendingFile: string, token: str
     if (same !== null && !allowed.get(o.id as number)!.has(same as number)) return errors.push(`entrée ${i} : same_event_as doit être l'id d'une de ses candidates`);
     pairs[String(o.id)] = same as number | null;
   });
-  for (const id of allowed.keys()) if (!(String(id) in pairs)) errors.push(`post ${id} : décision manquante`);
-  if (errors.length) throw new InputError("Décisions refusées :\n" + errors.join("\n"));
-  const res = must(await publicDb().rpc("xlink_apply", { p_token: token, p_pairs: pairs }), "enregistrement des rattachements") as {
-    merged: number;
-    none: number;
-    refused: { post: string; news: number | null; raison: string }[];
-  };
+  const missing = [...allowed.keys()].filter((id) => !(String(id) in pairs));
+  // 1er/12 : comme regroup, les décisions valides partent quand même. Avec ~250 posts répartis sur plusieurs
+  // parts Haiku, 4 oublis faisaient rejeter les 250 autres. Les posts oubliés ou mal décidés gardent leurs
+  // candidates et reviennent au passage suivant.
+  if (!Object.keys(pairs).length && (errors.length || missing.length))
+    throw new InputError("Décisions refusées :\n" + [...errors, ...missing.map((id) => `post ${id} : décision manquante`)].join("\n"));
+  if (errors.length) console.warn(`${errors.length} décision(s) mal formée(s), laissées pour le passage suivant :\n${errors.join("\n")}`);
+  if (missing.length) console.warn(`${missing.length} posts sans décision, laissés pour le passage suivant.`);
+  // Lots de 10 : un rattachement déplace les articles du post vers la news, c'est lourd ; 50 d'un coup dépassaient
+  // les 3 s de la base (02/12, 05:09 UTC). Un lot en échec est sauté (ses posts gardent leurs candidates et
+  // reviennent au passage suivant) sans bloquer les autres ; si tous échouent, l'étape est en échec.
+  let failed = 0;
+  let lastError = "";
+  const res = await applyInBatches(
+    pairs,
+    async (part) => {
+      try {
+        return must(await publicDb().rpc("xlink_apply", { p_token: token, p_pairs: part }), "enregistrement des rattachements");
+      } catch (e) {
+        failed += Object.keys(part).length;
+        lastError = e instanceof Error ? e.message : String(e);
+        return { merged: 0, none: 0, refused: [] };
+      }
+    },
+    10,
+  );
+  if (failed === Object.keys(pairs).length) throw new Error(`rattachements non enregistrés : ${lastError}`);
+  if (failed) console.warn(`${failed} décisions non enregistrées (${lastError}) ; ces posts reviennent au passage suivant.`);
   console.log(`${res.merged} posts X rattachés à leur news, ${res.none} laissés seuls.`);
   // Un refus n'est pas une erreur à corriger : le post reste dans Tweets (déjà rattaché, avis déjà donné…)
   if (res.refused.length) console.log(`Laissés de côté : ${res.refused.map((r) => `${r.post}→${r.news ?? "-"} (${r.raison})`).join(", ")}`);

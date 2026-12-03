@@ -17,10 +17,11 @@ import { BubbleMap, colorOf } from "@/components/BubbleMap";
 import { toBubbles } from "@/lib/bubbles";
 import { Dismissable } from "@/components/Dismissable";
 import { serverChrono } from "@/lib/server-chrono";
+import { rankedWindow as loadRankedWindow } from "@/lib/ranked-window";
 import { LIGHT_SELECT, byPriority, chunks, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 import { parseExtra } from "@/components/ViewsStatut";
 import { viewHref } from "@/lib/viewdata";
-import { WEAK, loadSignals } from "@/lib/signals";
+import { ACCUEIL_SIGNALS, loadSignals } from "@/lib/signals";
 import { SignalList } from "@/components/Signals";
 import { STATUS_LABEL, loadQuestions } from "@/lib/questions";
 import { getRising } from "@/lib/rising-server";
@@ -49,7 +50,6 @@ const SHOWN_FIRST = 6;
 /** Une affaire a bougé si au moins 2 nouvelles sources l'ont reprise depuis ta visite (1 suffit pour une majeure ou un suivi) */
 const MOVED_MIN_SOURCES = 2;
 const DEADLINE_DAYS = 14;
-const SIGNALS_SHOWN = 3;
 /** Bloc « Ça monte » : 5 news au plus, une par événement */
 const RISING_SHOWN = 5;
 /** Les échéances de news hors de tes goûts (un salon local, une journée de coworking) restent dans les vues */
@@ -169,15 +169,19 @@ export default async function Accueil() {
     q.gt("source_count", 0).eq("x_only", false).or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
 
   type Row = LightRow & { kind: string | null; scored_at: string | null };
+  const win = sinceMs >= dayAgoMs ? await chrono.time("memoire", loadRankedWindow({ hours: 24 })) : null;
   const [windowRes, movedRes, lateRes, catsRes, status, topicList, failingRes, extraRes, signalRes, questionRes, pipeline] = await Promise.all([
-    // Nouvelles depuis ta visite (et sur 24 h pour la carte)
-    fetchPaged<Row>((from, to) =>
-      visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
-        .gte("first_at", windowStart)
-        .order("first_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(from, to),
-    ),
+    // Nouvelles depuis ta visite (et sur 24 h pour la carte) : gardées en mémoire 2 minutes quand la fenêtre fait 24 h
+    // (visite de moins de 24 h), avis relus maintenant ; sinon lecture directe comme avant
+    (win
+      ? Promise.resolve({ data: win.rows as Row[], error: null })
+      : fetchPaged<Row>((from, to) =>
+          visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
+            .gte("first_at", windowStart)
+            .order("first_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        )),
     // Déjà là avant ta visite, mais reprises depuis (7 jours au plus)
     fetchPaged<Row>(
       (from, to) =>
@@ -219,11 +223,11 @@ export default async function Accueil() {
       .order("id", { ascending: false })
       .limit(2000),
     // Signaux précoces (idée 18) : 24 h, sans appel IA ; une lecture ratée masque seulement le bloc
-    loadSignals(supabase, 24, { limit: SIGNALS_SHOWN, minRate: WEAK }),
+    chrono.time("signaux", loadSignals(supabase, ACCUEIL_SIGNALS.hours, ACCUEIL_SIGNALS)),
     // Questions suivies (idée 14) : sans historique, une lecture ratée masque seulement le bloc
-    loadQuestions(supabase, { withHits: false }),
+    chrono.time("questions", loadQuestions(supabase, { withHits: false })),
     // Témoins des étapes : collecte, comptes X, empreintes, notation
-    getPipelineStatus().catch(() => []),
+    chrono.time("temoins", getPipelineStatus().catch(() => [])),
   ]);
   const error = windowRes.error ?? movedRes.error ?? lateRes.error ?? extraRes.error;
   // Les émetteurs rarement repris restent dans la vue, pas à l'accueil
@@ -248,7 +252,9 @@ export default async function Accueil() {
   const moved = movedRes.data.filter((c) => c.kind !== "depot" && !lateIds.has(c.id));
   chrono.step("lectures");
   const [rankedWindow, rankedMoved] = await Promise.all([
-    rankRows(supabase, [...usable.filter((c) => c.scored_at), ...late], hours),
+    win
+      ? rankRows(supabase, late, hours).then((r) => ({ rows: [...win.rank(usable.filter((c) => c.scored_at), hours), ...r.rows], error: r.error }))
+      : rankRows(supabase, [...usable.filter((c) => c.scored_at), ...late], hours),
     rankRows(supabase, moved, hours),
   ]);
   chrono.step("classement");

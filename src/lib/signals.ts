@@ -52,13 +52,12 @@ export function hoursLabel(h: number | null): string {
  * comptent toutes les news de la période. Les news masquées (promo, spam, vide), écartées (« Pas pour moi ») ou
  * pas encore traduites sont retirées de l'affichage.
  */
-export async function loadSignals(
-  supabase: SupabaseClient,
-  hours: number,
-  opts: { limit: number; minRate?: number },
-): Promise<{ signals: Signal[]; total: number; fresh: number; error: string | null }> {
-  // Calcul lent (≈ 1,8 s) et le même pour tout le monde : gardé 2 minutes (src/lib/cached.ts)
-  const { data, error } = await cachedRpc<SignalRow[]>("early_signals", {
+/** Signaux de l'Accueil (3 affichés, émetteurs rarement repris écartés) : partagés avec le préchauffage */
+export const ACCUEIL_SIGNALS = { hours: 24, limit: 3, minRate: WEAK };
+
+/** Paramètres de early_signals : les mêmes pour la page et pour le préchauffage (même clé de cache) */
+export function signalArgs(hours: number, opts: { limit: number; minRate?: number }) {
+  return {
     p_hours: Math.min(72, Math.max(1, Math.round(hours))),
     p_min_tracked: MIN_TRACKED,
     p_strong: STRONG,
@@ -66,7 +65,16 @@ export async function loadSignals(
     p_min_rate: opts.minRate ?? 0,
     // Un peu de marge pour les news retirées à l'affichage
     p_limit: Math.min(200, opts.limit + 10),
-  });
+  };
+}
+
+export async function loadSignals(
+  supabase: SupabaseClient,
+  hours: number,
+  opts: { limit: number; minRate?: number },
+): Promise<{ signals: Signal[]; total: number; fresh: number; error: string | null }> {
+  // Calcul lent (≈ 2 s) et le même pour tout le monde : gardé 10 minutes (src/lib/cached.ts)
+  const { data, error } = await cachedRpc<SignalRow[]>("early_signals", signalArgs(hours, opts), { long: true });
   if (error) return { signals: [], total: 0, fresh: 0, error: error.message };
   const rows = (data ?? []) as SignalRow[];
   const { byId, error: fullError } = await loadFull(supabase, rows.map((r) => r.cluster_id));

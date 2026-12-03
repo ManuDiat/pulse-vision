@@ -21,6 +21,7 @@ import { Peremption } from "@/components/Peremption";
 import { serverChrono } from "@/lib/server-chrono";
 import { loadPending } from "@/lib/pending";
 import { PendingBlock } from "@/components/PendingBlock";
+import { rankedWindow } from "@/lib/ranked-window";
 import { LIGHT_SELECT, buildTiers, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
@@ -70,13 +71,17 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   };
 
   const loadMain = async () => {
-    const { data: light, error } = await chrono.time("p_lecture", fetchPaged<LightRow & { kind: string | null; scored_at: string | null }>((from, to) =>
-      inWindow(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
-        .eq("x_only", false)
-        .order("first_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(from, to),
-    ));
+    // Période gardée en mémoire 2 minutes (jusqu'à 24 h), avis relus maintenant ; sinon lecture directe comme avant
+    const win = await chrono.time("p_memoire", rankedWindow({ hours, category: theme?.slug ?? null }));
+    const { data: light, error } = win
+      ? { data: win.rows, error: null }
+      : await chrono.time("p_lecture", fetchPaged<LightRow & { kind: string | null; scored_at: string | null }>((from, to) =>
+          inWindow(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
+            .eq("x_only", false)
+            .order("first_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        ));
     if (error) return { error, rows: [] as Ranked[], pending: 0, total: 0, light: [], names: new Map<number, string>() };
     // Les dépôts de code bruts restent dans le fil ; les news pas encore notées attendent leur résumé
     const usable = light.filter((c) => c.scored_at && c.kind !== "depot");
@@ -84,7 +89,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
     const names = new Map<number, string>();
     // Noms des dossiers lus en même temps que le classement (rien ne les relie)
     const [ranked] = await Promise.all([
-      chrono.time("p_classement", rankRows(supabase, usable, hours)),
+      chrono.time("p_classement", win ? Promise.resolve({ rows: win.rank(usable), error: null }) : rankRows(supabase, usable, hours)),
       chrono.time(
         "p_dossiers",
         Promise.all(

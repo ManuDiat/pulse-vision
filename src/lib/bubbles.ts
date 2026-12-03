@@ -45,9 +45,15 @@ export function toBubbles(
       forMe: top.forMe,
     };
   });
-  // D'abord les affaires qui comptent ; s'il en manque, les news les plus proches des goûts
+  // D'abord les affaires qui comptent, dans le même ordre que « À la une » : confirmées par au moins
+  // 2 rédactions, puis par priorité (fraîcheur, monde, toi), un peu plus haut quand l'affaire a plusieurs
+  // épisodes. Avant le 2/12 l'ampleur seule décidait : une grosse news fraîche (Amazon Ergo) restait sans rond.
+  const confirmedOf = (b: (typeof all)[number]) => (b.editors >= 2 ? 1 : 0);
   const order = (a: (typeof all)[number], b: (typeof all)[number]) =>
-    RANK[b.magnitude] - RANK[a.magnitude] || b.weight + b.items.length * 0.3 - (a.weight + a.items.length * 0.3) || b.forMe - a.forMe;
+    RANK[b.magnitude] - RANK[a.magnitude] ||
+    confirmedOf(b) - confirmedOf(a) ||
+    b.forMe + Math.min(b.items.length, 5) * 2 - (a.forMe + Math.min(a.items.length, 5) * 2) ||
+    b.weight - a.weight;
   const strong = all.filter((b) => b.magnitude !== "mineure").sort(order);
   const filler = all.filter((b) => b.magnitude === "mineure").sort((a, b) => b.forMe - a.forMe);
   return [...strong, ...filler.slice(0, Math.max(0, 6 - strong.length))].slice(0, max);

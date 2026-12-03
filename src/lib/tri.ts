@@ -28,8 +28,12 @@ export type TriData = {
   nextAt: number;
 };
 
-/** Premier lot chargé en entier ; les suivants arrivent pendant le tri (loadTriBatch) */
-export const TRI_FIRST = 120;
+/**
+ * Premier lot chargé en entier ; les suivants arrivent pendant le tri (loadTriBatch), par TRI_BATCH.
+ * 30 et non plus 120 (vitesse, 01/12) : la page arrivait avec 120 news complètes, soit un envoi lourd à préparer et à lire.
+ */
+export const TRI_FIRST = 30;
+export { TRI_BATCH } from "@/lib/tri-config";
 type Row = LightRow & { kind: string | null; scored_at: string | null };
 const ROW_SELECT = `${LIGHT_SELECT}, kind, scored_at`;
 
@@ -120,7 +124,7 @@ export async function loadTri(hours: number = TRI_HOURS): Promise<TriData> {
 export async function loadTriBatch(ids: number[], hours: number): Promise<LaboNews[]> {
   await requireAuth();
   const supabase = db();
-  const want = ids.filter((x) => Number.isInteger(x) && x > 0).slice(0, 100);
+  const want = ids.filter((x) => Number.isInteger(x) && x > 0).slice(0, 100); // TRI_BATCH demandées, 100 acceptées au plus
   if (!want.length) return [];
   const { data, error } = await supabase.from("clusters").select(ROW_SELECT).in("id", want);
   if (error || !data) return [];

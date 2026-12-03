@@ -7,12 +7,19 @@
 //   npm run notation -- merge  ai-pending.json ai-results.json   fusion, réparation, résultats prêts pour apply
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
+import { logStats } from "../lib/steplog";
+import { reviewStats } from "./review-stats";
 
-/** Taille maximale d'une part : Haiku lit mal au-delà, Sonnet tient plus large */
-const HAIKU_MAX = 80_000;
+/** Taille maximale d'une part. Haiku : son tarif est multiplié par 5 au-delà de 100 000 jetons de contexte
+ *  (tri du 01/12 21 h UTC : 3 $ de Haiku). Un sous-agent part de ~41 000 jetons, une part de 80 Ko en ajoutait ~45 000
+ *  et la réponse autant : 45 Ko garde chaque sous-agent sous la barre. Sonnet n'a pas ce palier. */
+const HAIKU_MAX = 45_000;
 const SONNET_MAX = 150_000;
 /** Champs que Sonnet reprend ; les champs des paquets (acteurs, lieux…) restent ceux de Haiku */
-const CORE = ["category", "fit", "value", "title_fr", "summary_fr", "why_fr", "kind", "hide", "same_event_as", "title_en", "summary_en", "title_full"];
+/** Sonnet juge seulement : la note, la nature, le masquage et la phrase « pourquoi ça compte ». Titres, résumés,
+ *  traductions, doublons et champs des paquets restent ceux de Haiku (passage du 01/12 17 h UTC : Sonnet relisait
+ *  les articles en entier, 3 $ par passage). */
+const CORE = ["category", "fit", "value", "why_fr", "kind", "hide"];
 const KINDS = new Set(["annonce", "etude", "outil", "depot", "opinion", "tutoriel", "autre"]);
 const HIDES = new Set(["promo", "spam", "vide"]);
 
@@ -91,18 +98,18 @@ function needsReview(r: Res | undefined): boolean {
   return (typeof r.fit === "number" && r.fit >= 2) || r.hide === "promo" || r.hide === "spam";
 }
 
-/** Texte raccourci pour Sonnet : il reprend la note et les textes, pas les champs détaillés (moitié moins à lire) */
-function slim(it: Item): Item {
+/** Fiche courte pour Sonnet : le travail de Haiku et le début de l'article, pas le texte complet */
+function brief(it: Item, h: Res | undefined): Record<string, unknown> {
   const articles = Array.isArray(it.articles) ? (it.articles as Record<string, unknown>[]) : [];
-  let first = true;
+  const text = articles.map((a) => (typeof a.content === "string" && a.content) || (typeof a.excerpt === "string" && a.excerpt) || "").find(Boolean) ?? "";
+  const sources = articles.flatMap((a) => (Array.isArray(a.sources) ? (a.sources as { name?: string; reliability?: number }[]) : [])).map((x) => `${x.name ?? "?"} (${x.reliability ?? "?"})`);
   return {
-    ...it,
-    articles: articles.map((a) => {
-      if (typeof a.content !== "string" || !a.content) return a;
-      const max = first ? 1500 : 300;
-      first = false;
-      return { ...a, content: a.content.slice(0, max) };
-    }),
+    id: it.id,
+    title: it.title,
+    light: it.light ?? false,
+    sources: [...new Set(sources)].slice(0, 6),
+    debut: String(text).slice(0, 700),
+    haiku: h ? { title_fr: h.title_fr, summary_fr: h.summary_fr, category: h.category, fit: h.fit, value: h.value, kind: h.kind, hide: h.hide } : null,
   };
 }
 
@@ -160,7 +167,7 @@ function main() {
     const items = lot.items.filter((i) => needsReview(results.get(i.id)));
     console.log(`${results.size} news notées par Haiku ; ${items.length} à reprendre par Sonnet (importantes, promo ou spam, manquantes).`);
     if (!items.length) return clean(base, "s");
-    writeParts(base, "s", ctx, chunk(ctx, items.map(slim), SONNET_MAX));
+    writeParts(base, "s", ctx, chunk(ctx, items.map((i) => brief(i, results.get(i.id)) as Item), SONNET_MAX));
     return;
   }
 
@@ -171,12 +178,14 @@ function main() {
     const notes: string[] = [];
     const final: Res[] = [];
     let reviewed = 0;
+    const compared: { h: Res; s: Res }[] = [];
     for (const it of lot.items) {
       const h = haiku.results.get(it.id);
       const s = sonnet.results.get(it.id);
       let r: Res | undefined = h;
       if (s) {
         reviewed++;
+        if (h) compared.push({ h, s });
         // Sonnet a le dernier mot sur la note et les textes ; Haiku garde les champs des paquets
         r = { ...(h ?? {}), id: it.id } as Res;
         for (const k of CORE) if (k in s) r[k] = s[k];
@@ -190,6 +199,7 @@ function main() {
       if (ok) final.push(ok);
     }
     writeFileSync(out, JSON.stringify(final));
+    if (compared.length) logStats("reprises", reviewStats(compared));
     console.log(`${final.length} news prêtes dans ${out} (${reviewed} reprises par Sonnet), ${lot.items.length - final.length} laissées pour le passage suivant.`);
     if (notes.length) console.log(`Laissées de côté : ${notes.join(" ; ")}`);
     return;
