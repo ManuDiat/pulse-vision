@@ -14,6 +14,7 @@ import { BubbleMap, colorOf } from "@/components/BubbleMap";
 import { toBubbles } from "@/lib/bubbles";
 import { Dismissable } from "@/components/Dismissable";
 import { serverChrono } from "@/lib/server-chrono";
+import { rankedWindow as loadRankedWindow } from "@/lib/ranked-window";
 import { LIGHT_SELECT, byPriority, chunks, fetchPaged, foldDossiers, loadFull, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 import { parseExtra } from "@/components/ViewsStatut";
 import { viewHref } from "@/lib/viewdata";
@@ -165,15 +166,19 @@ export default async function Accueil() {
     q.gt("source_count", 0).eq("x_only", false).or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)");
 
   type Row = LightRow & { kind: string | null; scored_at: string | null };
+  const win = sinceMs >= dayAgoMs ? await chrono.time("memoire", loadRankedWindow({ hours: 24 })) : null;
   const [windowRes, movedRes, lateRes, catsRes, status, topicList, failingRes, extraRes, signalRes, questionRes, pipeline] = await Promise.all([
-    // Nouvelles depuis ta visite (et sur 24 h pour la carte)
-    fetchPaged<Row>((from, to) =>
-      visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
-        .gte("first_at", windowStart)
-        .order("first_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(from, to),
-    ),
+    // Nouvelles depuis ta visite (et sur 24 h pour la carte) : gardées en mémoire 2 minutes quand la fenêtre fait 24 h
+    // (visite de moins de 24 h), avis relus maintenant ; sinon lecture directe comme avant
+    (win
+      ? Promise.resolve({ data: win.rows as Row[], error: null })
+      : fetchPaged<Row>((from, to) =>
+          visible(supabase.from("clusters").select(`${LIGHT_SELECT}, kind, scored_at, ${TITLE_EXTRA}`))
+            .gte("first_at", windowStart)
+            .order("first_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        )),
     // Déjà là avant ta visite, mais reprises depuis (7 jours au plus)
     fetchPaged<Row>(
       (from, to) =>
@@ -244,7 +249,9 @@ export default async function Accueil() {
   const moved = movedRes.data.filter((c) => c.kind !== "depot" && !lateIds.has(c.id));
   chrono.step("lectures");
   const [rankedWindow, rankedMoved] = await Promise.all([
-    rankRows(supabase, [...usable.filter((c) => c.scored_at), ...late], hours),
+    win
+      ? rankRows(supabase, late, hours).then((r) => ({ rows: [...win.rank(usable.filter((c) => c.scored_at), hours), ...r.rows], error: r.error }))
+      : rankRows(supabase, [...usable.filter((c) => c.scored_at), ...late], hours),
     rankRows(supabase, moved, hours),
   ]);
   chrono.step("classement");
