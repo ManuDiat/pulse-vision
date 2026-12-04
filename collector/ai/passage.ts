@@ -15,7 +15,8 @@ import { fileURLToPath } from "node:url";
 const DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOC = resolve(DIR, "../docs/tache-notation.md");
 const STATE = resolve(DIR, "passage-etat.json");
-const LOTS = 4;
+/** 04/12 : tri toutes les 2 h (choix d'Emmanuel), 2 lots de 100 suffisent (40 à 90 news fraîches par heure) */
+const LOTS = 2;
 /** Au-delà, les annexes sont laissées au passage suivant pour tenir les 45 minutes */
 const ANNEXES_DEADLINE_MIN = 36;
 
