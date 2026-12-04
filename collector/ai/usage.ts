@@ -30,14 +30,54 @@ type Usage = {
 };
 type Line = { type?: string; timestamp?: string; message?: { id?: string; model?: string; usage?: Usage } };
 
+/** Dossiers « projects » possibles des journaux Claude Code. 04/12 : trois tris d'affilée sans relevé, /root/.claude/projects
+ *  absent alors que HOME=/root : la session peut écrire ailleurs (autre utilisateur, CLAUDE_CONFIG_DIR propre au CLI). */
+function projectRoots(): string[] {
+  const bases = [process.env.CLAUDE_CONFIG_DIR, join(homedir(), ".claude"), "/root/.claude", "/home/claude/.claude"];
+  try {
+    for (const u of readdirSync("/home")) bases.push(join("/home", u, ".claude"));
+  } catch {
+    /* pas de /home */
+  }
+  const seen = new Set<string>();
+  return bases
+    .filter((d): d is string => !!d)
+    .map((d) => join(d, "projects"))
+    .filter((d) => !seen.has(d) && (seen.add(d), true));
+}
+
+/** Cherche <id>.jsonl hors des dossiers connus (profondeur bornée), en dernier recours. */
+function findJournal(sessionId: string): string | null {
+  const target = `${sessionId}.jsonl`;
+  const skip = new Set(["/proc", "/sys", "/dev", "/mnt", "/nix", "/usr", "/lib", "/bin", "/sbin", "/etc", "/boot", "/run", "/snap"]);
+  const walk = (dir: string, depth: number): string | null => {
+    if (depth > 6 || skip.has(dir)) return null;
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return null;
+    }
+    if (names.includes(target)) return join(dir, target);
+    for (const n of names) {
+      if (n === "node_modules" || n === ".git") continue;
+      const p = join(dir, n);
+      try {
+        if (statSync(p).isDirectory()) {
+          const r = walk(p, depth + 1);
+          if (r) return r;
+        }
+      } catch {
+        /* illisible */
+      }
+    }
+    return null;
+  };
+  return walk("/", 0);
+}
+
 /** Journaux .jsonl de la session : le principal (<id>.jsonl) et ceux de ses sous-agents (dossier <id>/). */
 function transcripts(sessionId: string): { files: string[]; mains: Set<string>; incomplete: boolean } {
-  // Dossier des journaux : celui de CLAUDE_CONFIG_DIR s'il est défini, sinon ~/.claude, sinon /root/.claude
-  // (au cas où HOME n'est pas celui de Claude Code)
-  const roots = [process.env.CLAUDE_CONFIG_DIR, join(homedir(), ".claude"), "/root/.claude"]
-    .filter((d): d is string => !!d)
-    .map((d) => join(d, "projects"));
-  const root = roots.find((r) => existsSync(r)) ?? roots[0];
   const files: string[] = [];
   const mains = new Set<string>();
   let incomplete = false;
@@ -52,17 +92,31 @@ function transcripts(sessionId: string): { files: string[]; mains: Set<string>; 
       incomplete = true;
     }
   };
-  try {
+  const take = (main: string) => {
+    files.push(main);
+    mains.add(main);
+    const sub = main.replace(/\.jsonl$/, "");
+    if (existsSync(sub)) under(sub);
+  };
+  const roots = projectRoots().filter((r) => existsSync(r));
+  // 1. Journal sous l'id de session, dans chaque dossier connu
+  for (const root of roots)
     for (const project of readdirSync(root)) {
       const main = join(root, project, `${sessionId}.jsonl`);
-      if (existsSync(main)) files.push(main), mains.add(main);
-      const sub = join(root, project, sessionId);
-      if (existsSync(sub)) under(sub);
+      if (existsSync(main)) take(main);
     }
-    // 04/12 (tris de 14:59 et 16:59 UTC) : journal introuvable sous l'id de session. Le conteneur ne sert qu'à ce
-    // passage : on prend alors le journal principal le plus récent (et le dossier de ses sous-agents).
-    if (!files.length) {
-      let best: { path: string; at: number } | null = null;
+  // 2. Ailleurs sur le disque (profondeur bornée)
+  if (!files.length) {
+    const found = findJournal(sessionId);
+    if (found) {
+      console.warn(`Journal trouvé hors des dossiers habituels : ${found}`);
+      take(found);
+    }
+  }
+  // 3. Le conteneur ne sert qu'à ce passage : journal principal le plus récent d'un dossier connu
+  if (!files.length) {
+    let best: { path: string; at: number } | null = null;
+    for (const root of roots)
       for (const project of readdirSync(root))
         for (const name of readdirSync(join(root, project))) {
           if (!name.endsWith(".jsonl")) continue;
@@ -70,17 +124,19 @@ function transcripts(sessionId: string): { files: string[]; mains: Set<string>; 
           const at = statSync(path).mtimeMs;
           if (!best || at > best.at) best = { path, at };
         }
-      if (best) {
-        console.warn(`Journal ${sessionId}.jsonl introuvable : journal le plus récent pris à la place (${best.path}).`);
-        files.push(best.path);
-        mains.add(best.path);
-        const sub = best.path.replace(/\.jsonl$/, "");
-        if (existsSync(sub)) under(sub);
-      } else console.warn(`Aucun journal .jsonl sous ${root}.`);
+    if (best) {
+      console.warn(`Journal ${sessionId}.jsonl introuvable : journal le plus récent pris à la place (${best.path}).`);
+      take(best.path);
     }
-  } catch (e) {
-    console.warn(`Lecture des journaux sous ${root} impossible : ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!files.length) {
     incomplete = true;
+    // Diagnostic pour la prochaine correction : où sont les dossiers .claude, qui tourne
+    const seen = projectRoots().map((r) => `${r} ${existsSync(r) ? "présent" : "absent"}`);
+    console.warn(
+      `Journal de la session ${sessionId} introuvable. HOME=${homedir()}, uid=${process.getuid?.() ?? "?"}, ` +
+        `CLAUDE_CONFIG_DIR=${process.env.CLAUDE_CONFIG_DIR ?? "(vide)"}. Dossiers : ${seen.join(" ; ")}.`,
+    );
   }
   return { files, mains, incomplete };
 }
