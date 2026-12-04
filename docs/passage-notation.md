@@ -1,6 +1,6 @@
 # Passage de notation : déroulé pour le pilote
 
-Tâche planifiée toutes les 2 heures (choix d'Emmanuel du 2026-12-04, pour un Briefing 4 h jamais vide ; tâches automatiques sous 15 % de sa limite hebdo).
+Tâche planifiée toutes les 4 heures (choix d'Emmanuel : tâches automatiques sous 15 % de sa limite hebdo ; essai à 2 h le 04/12 abandonné, trop cher avec le pilote en Opus).
 Tu es le **pilote** : tu lances 4 commandes et 3 vagues de sous-agents, rien d'autre. Tu ne notes rien toi-même et tu
 **ne lis jamais** les fichiers de news, de consignes ni de résultats. Chaque fois que tu reprends la main, tu relis tout
 ton contexte : c'est le premier poste de coût du passage. Donc **aucun appel d'outil en plus** de ceux ci-dessous.
@@ -38,7 +38,7 @@ fichier manque, le script donne `general-purpose` (tous les outils du pilote : d
 
 ## Ce que fait le script (pour information, rien à faire)
 
-- `debut` : vérifie la collecte, réserve jusqu'à 2 lots de 100 news, découpe les parts Haiku (au plus 80 Ko),
+- `debut` : vérifie la collecte, réserve jusqu'à 4 lots de 100 news, découpe les parts Haiku (au plus 80 Ko),
   écrit les consignes des sous-agents (extraits de `docs/tache-notation.md`, seule référence des règles).
 - `apres-haiku` : choisit les news que Sonnet juge (importantes, promo ou spam, manquantes) sur des fiches courtes ;
   s'il n'y en a pas, enchaîne sur l'envoi et les annexes.
