@@ -31,9 +31,15 @@ type Usage = {
 type Line = { type?: string; timestamp?: string; message?: { id?: string; model?: string; usage?: Usage } };
 
 /** Journaux .jsonl de la session : le principal (<id>.jsonl) et ceux de ses sous-agents (dossier <id>/). */
-function transcripts(sessionId: string): { files: string[]; incomplete: boolean } {
-  const root = join(homedir(), ".claude", "projects");
+function transcripts(sessionId: string): { files: string[]; mains: Set<string>; incomplete: boolean } {
+  // Dossier des journaux : celui de CLAUDE_CONFIG_DIR s'il est défini, sinon ~/.claude, sinon /root/.claude
+  // (au cas où HOME n'est pas celui de Claude Code)
+  const roots = [process.env.CLAUDE_CONFIG_DIR, join(homedir(), ".claude"), "/root/.claude"]
+    .filter((d): d is string => !!d)
+    .map((d) => join(d, "projects"));
+  const root = roots.find((r) => existsSync(r)) ?? roots[0];
   const files: string[] = [];
+  const mains = new Set<string>();
   let incomplete = false;
   const under = (dir: string) => {
     try {
@@ -49,14 +55,34 @@ function transcripts(sessionId: string): { files: string[]; incomplete: boolean 
   try {
     for (const project of readdirSync(root)) {
       const main = join(root, project, `${sessionId}.jsonl`);
-      if (existsSync(main)) files.push(main);
+      if (existsSync(main)) files.push(main), mains.add(main);
       const sub = join(root, project, sessionId);
       if (existsSync(sub)) under(sub);
     }
-  } catch {
+    // 04/12 (tris de 14:59 et 16:59 UTC) : journal introuvable sous l'id de session. Le conteneur ne sert qu'à ce
+    // passage : on prend alors le journal principal le plus récent (et le dossier de ses sous-agents).
+    if (!files.length) {
+      let best: { path: string; at: number } | null = null;
+      for (const project of readdirSync(root))
+        for (const name of readdirSync(join(root, project))) {
+          if (!name.endsWith(".jsonl")) continue;
+          const path = join(root, project, name);
+          const at = statSync(path).mtimeMs;
+          if (!best || at > best.at) best = { path, at };
+        }
+      if (best) {
+        console.warn(`Journal ${sessionId}.jsonl introuvable : journal le plus récent pris à la place (${best.path}).`);
+        files.push(best.path);
+        mains.add(best.path);
+        const sub = best.path.replace(/\.jsonl$/, "");
+        if (existsSync(sub)) under(sub);
+      } else console.warn(`Aucun journal .jsonl sous ${root}.`);
+    }
+  } catch (e) {
+    console.warn(`Lecture des journaux sous ${root} impossible : ${e instanceof Error ? e.message : String(e)}`);
     incomplete = true;
   }
-  return { files, incomplete };
+  return { files, mains, incomplete };
 }
 
 /** Fusionne deux relevés du même message : les compteurs sont cumulatifs, on garde le plus grand de chaque champ. */
@@ -80,7 +106,7 @@ function measure(label: string) {
   // Le même échange peut apparaître sur plusieurs lignes (une par bloc) : une seule fois par id de message
   const byId = new Map<string, { model: string; usage: Usage; main: boolean }>();
   let first = "";
-  const { files, incomplete } = transcripts(sessionId);
+  const { files, mains, incomplete } = transcripts(sessionId);
   for (const file of files) {
     for (const raw of readFileSync(file, "utf8").split("\n")) {
       if (!raw.trim()) continue;
@@ -96,7 +122,7 @@ function measure(label: string) {
         // que bien plus tard (30/11 : créée à 20:59, partie à 21:54) ; la première ligne fausserait la durée
         if (e.timestamp && (!first || e.timestamp < first)) first = e.timestamp;
         const prev = byId.get(m.id);
-        byId.set(m.id, { model: m.model || prev?.model || "", usage: prev ? mergeUsage(prev.usage, m.usage) : m.usage, main: !file.includes(`${sessionId}/`) });
+        byId.set(m.id, { model: m.model || prev?.model || "", usage: prev ? mergeUsage(prev.usage, m.usage) : m.usage, main: mains.has(file) });
       }
     }
   }
