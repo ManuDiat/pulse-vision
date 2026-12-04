@@ -24,6 +24,7 @@ import * as questions from "./questions";
 import * as refit from "./refit";
 import * as regroup from "./regroup";
 import * as xlink from "./xlink";
+import { readable } from "../lib/readable";
 
 type Step = {
   key: string;
@@ -250,13 +251,13 @@ function chunkSection(step: string, section: Record<string, unknown>): Record<st
   const key = LIST_KEY[step];
   const list = key ? section[key] : null;
   const max = partMax(step);
-  if (!key || !Array.isArray(list) || JSON.stringify(section).length <= max) return [section];
-  const base = JSON.stringify({ ...section, [key]: [] }).length;
+  if (!key || !Array.isArray(list) || readable(section).length <= max) return [section];
+  const base = readable({ ...section, [key]: [] }).length;
   const chunks: Record<string, unknown>[] = [];
   let cur: unknown[] = [];
   let size = base;
   for (const el of list) {
-    const n = JSON.stringify(el).length + 1;
+    const n = readable(el).length + 1;
     if (cur.length && size + n > max) {
       chunks.push({ ...section, [key]: cur });
       cur = [];
@@ -287,7 +288,7 @@ function split(pendingFile: string) {
     chunks.forEach((chunk, i) => {
       const part = chunks.length > 1 ? `${step}-${i + 1}` : step;
       const file = partFile(pendingFile, part, "in");
-      writeFileSync(file, JSON.stringify({ [step]: chunk }));
+      writeFileSync(file, readable({ [step]: chunk }));
       manifest.push({ part, step });
       console.log(`Part « ${part} » : ${step} (étape ${DOC_STEPS[step]}) → ${file} ; résultats attendus dans ${partFile(pendingFile, part, "res")}`);
     });
@@ -306,6 +307,7 @@ function merge(resultsFile: string, pendingFile: string) {
   }
   const out: Record<string, unknown[]> = {};
   const problems: string[] = [];
+  const partial: string[] = [];
   for (const { part, step } of manifest) {
     const resFile = partFile(pendingFile, part, "res");
     let res: unknown;
@@ -313,6 +315,7 @@ function merge(resultsFile: string, pendingFile: string) {
       res = JSON.parse(readFileSync(resFile, "utf8"));
     } catch (e) {
       problems.push(`part « ${part} » : ${resFile} absent ou JSON illisible (${message(e)})`);
+      partial.push(`${part} : aucun résultat`);
       continue;
     }
     const v = res && typeof res === "object" && !Array.isArray(res) ? (res as Record<string, unknown>)[step] : Array.isArray(res) ? res : undefined;
@@ -321,9 +324,19 @@ function merge(resultsFile: string, pendingFile: string) {
       continue;
     }
     (out[step] ??= []).push(...v);
+    // Contrôle de couverture (04/12) : moins de résultats que d'éléments lus = sous-agent qui n'a pas tout vu
+    const key = LIST_KEY[step];
+    try {
+      const input = (JSON.parse(readFileSync(partFile(pendingFile, part, "in"), "utf8")) as Record<string, Record<string, unknown>>)[step];
+      const n = key && Array.isArray(input?.[key]) ? (input[key] as unknown[]).length : 0;
+      if (n && v.length < n) partial.push(`${part} : ${v.length}/${n}`);
+    } catch {
+      /* part d'entrée illisible : rien à comparer */
+    }
   }
   writeFileSync(resultsFile, JSON.stringify(out));
   console.log(`Résultats réunis → ${resultsFile} : ${Object.keys(out).map((k) => `${k} (${out[k].length})`).join(", ") || "aucune section"}.`);
+  if (partial.length) console.log(`Parts incomplètes (annexes) : ${partial.join(", ")} ; les éléments non traités repasseront.`);
   if (problems.length) {
     console.error("Parts manquantes : les faire soi-même (même consigne, même fichier de résultats) puis relancer merge, ou laisser l'étape repasser au passage suivant :");
     for (const p of problems) console.error(`- ${p}`);

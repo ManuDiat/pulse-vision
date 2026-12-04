@@ -9,6 +9,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "no
 import { basename, dirname, resolve } from "node:path";
 import { logStats } from "../lib/steplog";
 import { reviewStats } from "./review-stats";
+import { readable } from "../lib/readable";
 
 /** Taille maximale d'une part. Haiku : son tarif est multiplié par 5 au-delà de 100 000 jetons de contexte
  *  (tri du 01/12 21 h UTC : 3 $ de Haiku). Un sous-agent part de ~41 000 jetons, une part de 80 Ko en ajoutait ~45 000
@@ -28,7 +29,8 @@ type Lot = { items: Item[] } & Record<string, unknown>;
 type Res = Record<string, unknown> & { id: number };
 
 const stem = (file: string) => resolve(file).replace(/\.json$/, "");
-const compact = (x: unknown) => JSON.stringify(x);
+/** Parts lues par les sous-agents : indentées, textes longs en morceaux (lib/readable.ts) */
+const compact = (x: unknown) => readable(x);
 
 function readLot(file: string): Lot {
   return JSON.parse(readFileSync(file, "utf8")) as Lot;
@@ -68,6 +70,23 @@ function writeParts(base: string, tag: "h" | "s", ctx: Record<string, unknown>, 
     writeFileSync(input, compact({ ...ctx, items }));
     console.log(`part ${tag}-${k + 1} : ${items.length} news, ${Math.round(Buffer.byteLength(compact({ ...ctx, items })) / 1024)} Ko → entrée ${input} → résultats ${input.replace(/\.json$/, "-res.json")}`);
   });
+}
+
+/** Parts dont le sous-agent n'a pas rendu toutes les news (« h-3 : 12/15 ») */
+function incomplete(base: string, tag: "h" | "s", results: Map<number, Res>): string[] {
+  const dir = dirname(base);
+  const re = new RegExp(`^${basename(base).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-${tag}-(\\d+)\\.json$`);
+  const out: string[] = [];
+  for (const f of readdirSync(dir).filter((f) => re.test(f)).sort()) {
+    try {
+      const ids = (JSON.parse(readFileSync(resolve(dir, f), "utf8")) as { items: { id: number }[] }).items.map((i) => i.id);
+      const seen = ids.filter((id) => results.has(id)).length;
+      if (seen < ids.length) out.push(`${f.replace(/\.json$/, "").split("-").slice(-2).join("-")} : ${seen}/${ids.length}`);
+    } catch {
+      /* part illisible : déjà signalée par readResults */
+    }
+  }
+  return out;
 }
 
 function readResults(base: string, tag: "h" | "s"): { results: Map<number, Res>; missing: string[] } {
@@ -164,6 +183,8 @@ function main() {
   if (mode === "review") {
     const { results, missing } = readResults(base, "h");
     if (missing.length) console.log(`Parts Haiku sans résultat lisible : ${missing.join(", ")} (leurs news passent toutes à Sonnet).`);
+    const partialH = incomplete(base, "h", results);
+    if (partialH.length) console.log(`Parts incomplètes (Haiku) : ${partialH.join(", ")} ; les news manquantes passent à Sonnet.`);
     const items = lot.items.filter((i) => needsReview(results.get(i.id)));
     console.log(`${results.size} news notées par Haiku ; ${items.length} à reprendre par Sonnet (importantes, promo ou spam, manquantes).`);
     if (!items.length) return clean(base, "s");
@@ -175,6 +196,8 @@ function main() {
     const haiku = readResults(base, "h");
     const sonnet = readResults(base, "s");
     if (sonnet.missing.length) console.log(`Parts Sonnet sans résultat lisible : ${sonnet.missing.join(", ")} (la note de Haiku est gardée).`);
+    const partialS = incomplete(base, "s", sonnet.results);
+    if (partialS.length) console.log(`Parts incomplètes (Sonnet) : ${partialS.join(", ")} ; la note de Haiku est gardée pour les news manquantes.`);
     const notes: string[] = [];
     const final: Res[] = [];
     let reviewed = 0;
