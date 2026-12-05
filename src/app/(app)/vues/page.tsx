@@ -2,6 +2,9 @@ import { getReadLang } from "@/lib/readlang-server";
 import { serverChrono } from "@/lib/server-chrono";
 import Link from "next/link";
 import { db } from "@/lib/supabase";
+import { countPending } from "@/lib/pending";
+import { nextNotationAt } from "@/components/statut/model";
+import { formatTime } from "@/components/CollectStatus";
 import { colorOf } from "@/components/BubbleMap";
 import { IconClose, IconError, IconFollow } from "@/components/Icons";
 import { FAMILIES, VIEWS, familyOf, viewBySlug, type ViewDef } from "@/lib/views";
@@ -425,16 +428,23 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
   const lostTopic = topicFilterable && many(one(p.suivi)).length > followedList.length;
   const readLang = await getReadLang();
   // Les vues qui font leurs propres lectures (sans `rows` ni `dossiers`) ne chargent pas les news de la période
-  const { rows, dossiers, error }: ViewData = needsViewRows(view.slug)
-    ? await loadViewData(
-        supabase,
-        hours,
-        themes.map((c) => c.slug),
-        followedList.map((t) => t.id),
-        readLang,
-        actorList.map((a) => a.test),
-      )
-    : { rows: [], dossiers: new Map(), error: null };
+  const withRows = needsViewRows(view.slug);
+  const [{ rows, dossiers, error }, pendingCount]: [ViewData, number] = await Promise.all([
+    withRows
+      ? loadViewData(
+          supabase,
+          hours,
+          themes.map((c) => c.slug),
+          followedList.map((t) => t.id),
+          readLang,
+          actorList.map((a) => a.test),
+        )
+      : Promise.resolve({ rows: [], dossiers: new Map(), error: null } as ViewData),
+    // News de la période pas encore notées : les vues ne calculent que sur des news notées, on dit seulement combien attendent
+    withRows && usesPeriod
+      ? countPending(supabase, hours, themes.map((c) => c.slug))
+      : Promise.resolve(0),
+  ]);
   chrono.done();
   // Seuls des paramètres validés arrivent aux vues : identifiants entiers, choix dans une liste fermée
   const id = (v: string | undefined) => (v && /^\d{1,12}$/.test(v) ? v : undefined);
@@ -539,7 +549,18 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
           <IconError /> Impossible de charger les news : {error.message}
         </p>
       ) : (
-        <Component supabase={supabase} rows={rows} dossiers={dossiers} cats={cats} scope={scope} params={params} base={base} readLang={readLang} />
+        <>
+          {pendingCount > 0 && (
+            <p className="m-0 text-sm text-subtle">
+              {pendingCount === 1 ? "1 news arrivée attend" : `${pendingCount} news arrivées attendent`} le prochain tri, à {formatTime(new Date(nextNotationAt(Date.now())))} : cette vue les
+              comptera ensuite.{" "}
+              <Link href="/#en-attente" className="text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
+                Les voir en version brute
+              </Link>
+            </p>
+          )}
+          <Component supabase={supabase} rows={rows} dossiers={dossiers} cats={cats} scope={scope} params={params} base={base} readLang={readLang} />
+        </>
       )}
     </div>
   );
