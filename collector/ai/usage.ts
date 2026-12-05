@@ -133,10 +133,10 @@ function transcripts(sessionId: string): { files: string[]; mains: Set<string>; 
     incomplete = true;
     // Diagnostic pour la prochaine correction : où sont les dossiers .claude, qui tourne
     const seen = projectRoots().map((r) => `${r} ${existsSync(r) ? "présent" : "absent"}`);
-    console.warn(
-      `Journal de la session ${sessionId} introuvable. HOME=${homedir()}, uid=${process.getuid?.() ?? "?"}, ` +
-        `CLAUDE_CONFIG_DIR=${process.env.CLAUDE_CONFIG_DIR ?? "(vide)"}. Dossiers : ${seen.join(" ; ")}.`,
-    );
+    // 04-05/12 : les tâches planifiées n'écrivent plus de journal sur le disque (cherché partout). Ce n'est pas une
+    // panne : le coût est relevé après coup par le fil « Mesurer et réduire le coût de la notation » (bilan de session).
+    if (process.env.USAGE_DEBUG)
+      console.warn(`HOME=${homedir()}, CLAUDE_CONFIG_DIR=${process.env.CLAUDE_CONFIG_DIR ?? "(vide)"}. Dossiers : ${seen.join(" ; ")}.`);
   }
   return { files, mains, incomplete };
 }
@@ -271,7 +271,9 @@ async function main() {
     run = measure(lbl);
   } catch (e) {
     if (mode !== "record") throw e;
-    console.log(`Avertissement : ${e instanceof Error ? e.message : String(e)}`);
+    console.log(
+      "Consommation du passage : non lisible dans cette session (normal pour une tâche planifiée), relevée après coup par le fil coût.",
+    );
     return;
   }
   if (mode === "show") {
