@@ -1,6 +1,7 @@
 // Notation par événement, étape 1 (migration 0060) : rattachement prudent des news à des événements, puis rang
 // miroir R. Sans IA et sans effet sur le site : rien de ce qui est écrit ici n'est lu par l'affichage.
-// Lancé après chaque collecte par .github/workflows/events.yml.
+// Après chaque collecte, .github/workflows/events.yml appelle events_run directement en base (délai de 90 s, 07/12) ;
+// ce script sert aux lancements à la main et à --essai.
 // Usage :
 //   npx tsx ai/events.ts [--jours 3] [--essai]
 //     --jours : fenêtre des news examinées (3 jours ; 30 pour un premier remplissage)

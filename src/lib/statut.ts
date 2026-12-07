@@ -36,7 +36,7 @@ export type RawRun = {
   suivis?: number | null;
 };
 export type RawRunSources = { id: number; sources: Record<string, string> | null };
-export type RawNotation = { id: number; started_at: string; finished_at: string | null; cost_usd: number | string | null };
+export type RawNotation = { id: number; started_at: string; finished_at: string | null; cost_usd: number | string | null; turns?: number | null; cost_complete?: boolean | null };
 export type RawFailing = { name: string; kind: string; last_error: string | null; consecutive_errors: number | null; last_fetched_at: string | null };
 
 /** Lectures brutes : null quand la lecture a échoué */
@@ -81,7 +81,7 @@ async function readAll(now: number): Promise<StatutData> {
   const [runs, runSources, notations, active, failing, failingTotal, queue, size, aDay, aTry] = await Promise.all([
     supabase.from("runs").select(RUN_COLS).gte("started_at", since).order("started_at", { ascending: false }).order("id", { ascending: false }).limit(2000),
     supabase.from("runs").select("id,sources:summary->sources").in("kind", ["collect", "collect_x"]).gte("started_at", sinceSources).order("started_at", { ascending: false }).order("id", { ascending: false }).limit(200),
-    supabase.from("scoring_runs").select("id,started_at,finished_at,cost_usd").eq("label", "notation").gte("started_at", since).order("started_at", { ascending: false }).order("id", { ascending: false }).limit(500),
+    supabase.from("scoring_runs").select("id,started_at,finished_at,cost_usd,turns,cost_complete").eq("label", "notation").gte("started_at", since).order("started_at", { ascending: false }).order("id", { ascending: false }).limit(500),
     supabase.from("sources").select("id", { count: "exact", head: true }).eq("active", true),
     supabase.from("sources").select("name,kind,last_error,consecutive_errors,last_fetched_at").eq("active", true).eq("last_status", "error").order("consecutive_errors", { ascending: false }).limit(50),
     supabase.from("sources").select("id", { count: "exact", head: true }).eq("active", true).eq("last_status", "error"),
@@ -234,7 +234,8 @@ export function buildStatut(raw: RawStatut, now: number): StatutData {
     const notationRuns: StatutRun[] = notes.map((x, i) => {
       const { n, start, end } = x;
       const status: StatutRun["status"] = end !== null ? "ok" : now - start < (RUNNING_MAX_MIN.notation ?? 30) * 60_000 ? "running" : "error";
-      const run: StatutRun = { id: `n${n.id}`, kind: "notation", status, start, end, cost: num(n.cost_usd) };
+      const run: StatutRun = { id: `n${n.id}`, kind: "notation", status, start, end, // Passage enregistré sans journal de session (tâche planifiée) : coût inconnu tant qu'il n'est pas rattrapé
+        cost: n.turns === 0 && n.cost_complete === false ? undefined : num(n.cost_usd) };
       if (status === "error") run.error = "Passage de tri interrompu : aucune fin enregistrée.";
       if (raw.runs) {
         let scored = 0, merged = 0, any = false;

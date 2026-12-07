@@ -156,6 +156,67 @@ function mergeUsage(a: Usage, b: Usage): Usage {
   };
 }
 
+/** Étapes du passage : nombre d'éléments et taille des fichiers lus (in) et écrits (out) par l'IA, lot par lot.
+ *  Une ligne compte si elle porte l'id de session du passage, ou à défaut si elle est postérieure à son début. */
+function readSteps(sessionId: string, started: string | null) {
+  const steps: Record<string, { items: number; done: number; in_kb: number; out_kb: number; lots: number; stats?: Record<string, number> }> = {};
+  let first: string | null = null;
+  if (existsSync(STEP_LOG)) {
+    for (const raw of readFileSync(STEP_LOG, "utf8").split("\n")) {
+      if (!raw.trim()) continue;
+      try {
+        const s = JSON.parse(raw) as { session?: string | null; step: string; dir: "in" | "out" | "stats"; items: number; bytes: number; stats?: Record<string, number>; at: string };
+        if (s.session ? s.session !== sessionId : started === null || s.at < started) continue;
+        if (!first || s.at < first) first = s.at;
+        const o = (steps[s.step] ??= { items: 0, done: 0, in_kb: 0, out_kb: 0, lots: 0 });
+        if (s.dir === "stats") {
+          const acc = (o.stats ??= {});
+          for (const [k, v] of Object.entries(s.stats ?? {})) if (typeof v === "number") acc[k] = (acc[k] ?? 0) + v;
+        } else if (s.dir === "in") {
+          o.items += s.items;
+          o.lots += 1;
+          o.in_kb += Math.round(s.bytes / 1024);
+        } else {
+          o.done += s.items;
+          o.out_kb += Math.round(s.bytes / 1024);
+        }
+      } catch {
+        /* ligne illisible */
+      }
+    }
+  }
+  return { steps, first };
+}
+
+/** Identifiant du passage en base : le même que le relevé complet, pour qu'un rattrapage du coût remplace la ligne. */
+function runSession(sessionId: string) {
+  return (process.env.CLAUDE_CODE_REMOTE_SDK_URL?.match(/cse_[A-Za-z0-9]+/)?.[0] ?? sessionId).slice(0, 80);
+}
+
+/** Relevé sans journal de session (tâches planifiées depuis le 04/12) : heure et étapes du passage, sans jetons ni coût
+ *  (turns = 0, cost_complete = false). Sans lui, la page Statut croit que le tri n'est pas passé (07/12). */
+function lightRun(label: string) {
+  const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
+  if (!sessionId) throw new Error("CLAUDE_CODE_SESSION_ID absent : ce script doit tourner dans une session Claude Code.");
+  const { steps, first } = readSteps(sessionId, null);
+  if (!first) throw new Error("Aucune étape du passage dans le journal local : relevé non enregistré.");
+  return {
+    session: runSession(sessionId),
+    label,
+    started_at: first,
+    finished_at: new Date().toISOString(),
+    model: null,
+    turns: 0,
+    input_tokens: 0,
+    cache_write_tokens: 0,
+    cache_read_tokens: 0,
+    output_tokens: 0,
+    cost_usd: 0,
+    cost_complete: false,
+    steps,
+  };
+}
+
 function measure(label: string) {
   const sessionId = process.env.CLAUDE_CODE_SESSION_ID;
   if (!sessionId) throw new Error("CLAUDE_CODE_SESSION_ID absent : ce script doit tourner dans une session Claude Code.");
@@ -206,35 +267,11 @@ function measure(label: string) {
     cost += (factor * (row.input * p[0] + row.output * p[1] + row.read * p[2] + row.write5 * p[3] + row.write1h * p[4])) / 1e6;
   }
   const started = first || new Date().toISOString();
-  // Étapes : nombre d'éléments et taille des fichiers lus (in) et écrits (out) par l'IA, lot par lot
-  const steps: Record<string, { items: number; done: number; in_kb: number; out_kb: number; lots: number; stats?: Record<string, number> }> = {};
-  if (existsSync(STEP_LOG)) {
-    for (const raw of readFileSync(STEP_LOG, "utf8").split("\n")) {
-      if (!raw.trim()) continue;
-      try {
-        const s = JSON.parse(raw) as { session?: string | null; step: string; dir: "in" | "out" | "stats"; items: number; bytes: number; stats?: Record<string, number>; at: string };
-        if (s.session ? s.session !== sessionId : s.at < started) continue;
-        const o = (steps[s.step] ??= { items: 0, done: 0, in_kb: 0, out_kb: 0, lots: 0 });
-        if (s.dir === "stats") {
-          const acc = (o.stats ??= {});
-          for (const [k, v] of Object.entries(s.stats ?? {})) if (typeof v === "number") acc[k] = (acc[k] ?? 0) + v;
-        } else if (s.dir === "in") {
-          o.items += s.items;
-          o.lots += 1;
-          o.in_kb += Math.round(s.bytes / 1024);
-        } else {
-          o.done += s.items;
-          o.out_kb += Math.round(s.bytes / 1024);
-        }
-      } catch {
-        /* ligne illisible */
-      }
-    }
-  }
+  const { steps } = readSteps(sessionId, started);
   if (byId.size === 0) throw new Error(`Aucun journal de session exploitable${incomplete ? " (lecture incomplète)" : ""} : relevé non enregistré.`);
   const main = [...(models.size ? models : subModels).entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   return {
-    session: (process.env.CLAUDE_CODE_REMOTE_SDK_URL?.match(/cse_[A-Za-z0-9]+/)?.[0] ?? sessionId).slice(0, 80),
+    session: runSession(sessionId),
     label,
     started_at: started,
     finished_at: new Date().toISOString(),
@@ -262,19 +299,26 @@ function summary(r: ReturnType<typeof measure>) {
   );
 }
 
+const LIGHT_MSG =
+  "Consommation du passage : passage enregistré sans le coût (pas de journal de session dans une tâche planifiée), coût relevé après coup par le fil coût.";
+
 async function main() {
   const [mode, label] = process.argv.slice(2);
   const lbl = (label ?? "notation").toLowerCase();
   if (!/^[a-z0-9-]{1,40}$/.test(lbl)) throw new Error("label : lettres minuscules, chiffres et tirets.");
   let run: ReturnType<typeof measure>;
+  let light = false;
   try {
     run = measure(lbl);
   } catch (e) {
     if (mode !== "record") throw e;
-    console.log(
-      "Consommation du passage : non lisible dans cette session (normal pour une tâche planifiée), relevée après coup par le fil coût.",
-    );
-    return;
+    try {
+      run = lightRun(lbl);
+      light = true;
+    } catch (e2) {
+      console.log(`Consommation du passage : non lisible dans cette session, passage non enregistré (${e2 instanceof Error ? e2.message : String(e2)}).`);
+      return;
+    }
   }
   if (mode === "show") {
     console.log(JSON.stringify(run, null, 2));
@@ -288,9 +332,9 @@ async function main() {
   const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("délai dépassé (20 s)")), 20_000));
   try {
     must(await Promise.race([publicDb().rpc("scoring_log_run", { p_token: token, p_run: run }), timeout]), "enregistrement du relevé");
-    console.log(summary(run));
+    console.log(light ? LIGHT_MSG : summary(run));
   } catch (e) {
-    console.log(`${summary(run)}\nAvertissement : relevé non enregistré (${e instanceof Error ? e.message : String(e)}).`);
+    console.log(`${light ? "Consommation du passage : non lisible (tâche planifiée)." : summary(run)}\nAvertissement : relevé non enregistré (${e instanceof Error ? e.message : String(e)}).`);
   }
   process.exit(0);
 }

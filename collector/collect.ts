@@ -1,7 +1,7 @@
 // Collecte horaire : lit toutes les sources actives, dédoublonne, regroupe
 // les articles qui parlent de la même news et calcule la popularité.
 // Lancement : npm run collect   (variables SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY)
-import { db, must } from "./lib/db";
+import { db, isDbTimeout, must } from "./lib/db";
 import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
 import { articleText, htmlToText, linkHosts } from "./lib/fulltext";
@@ -618,7 +618,7 @@ async function main() {
     // Recalcul des clusters par paquets de 500 : un paquet en échec n'empêche pas les suivants
     for (let i = 0; i < ids.length; i += 500) {
       await step(`recalcul des clusters ${i + 1}-${Math.min(i + 500, ids.length)}`, async () => {
-        must(await supabase.rpc("refresh_clusters", { p_ids: ids.slice(i, i + 500) }), "recalcul des clusters");
+        await rpcSplit((part) => supabase.rpc("refresh_clusters", { p_ids: part }), ids.slice(i, i + 500), "recalcul des clusters");
       });
     }
     // Résumé X des news (posts, vues, pépites), fusions de l'IA comprises
@@ -630,7 +630,7 @@ async function main() {
     // Sujets suivis : rattache les news touchées aux sujets d'Emmanuel
     for (let i = 0; i < ids.length; i += 500) {
       await step(`sujets suivis ${i + 1}-${Math.min(i + 500, ids.length)}`, async () => {
-        must(await supabase.rpc("refresh_topic_matches", { p_topic: null, p_ids: ids.slice(i, i + 500), p_days: 14 }), "sujets suivis");
+        await rpcSplit((part) => supabase.rpc("refresh_topic_matches", { p_topic: null, p_ids: part, p_days: 14 }), ids.slice(i, i + 500), "sujets suivis");
       });
     }
     if (!ONLY_X) {
@@ -715,3 +715,22 @@ main().catch((e) => {
   console.error(e);
   process.exit(1);
 });
+
+/**
+ * Appel par paquet d'ids : si la base dépasse son délai, le paquet est recoupé en deux et chaque moitié réessayée
+ * (jusqu'à 60 ids). Une fonction qui dépasse son délai n'a rien écrit : réessayer est sans risque. Le 07/12, « sujets
+ * suivis » échouait ainsi environ une collecte sur quinze, et ses news n'étaient plus rattachées aux sujets.
+ */
+async function rpcSplit(
+  call: (part: number[]) => PromiseLike<{ error: { message: string; code?: string } | null }>,
+  ids: number[],
+  what: string,
+): Promise<void> {
+  const res = await call(ids);
+  if (!res.error) return;
+  if (!isDbTimeout(res.error) || ids.length <= 60) throw new Error(`${what} : ${res.error.message}`);
+  const half = Math.ceil(ids.length / 2);
+  console.warn(`${what} : délai dépassé en base sur ${ids.length} news, nouvel essai en deux paquets.`);
+  await rpcSplit(call, ids.slice(0, half), what);
+  await rpcSplit(call, ids.slice(half), what);
+}
