@@ -330,7 +330,7 @@ async function ConsoTab() {
                       <td className={cell}>{k(r.cache_write_tokens)}</td>
                       <td className={cell}>{k(r.input_tokens)}</td>
                       <td className={cell}>{k(r.output_tokens)}</td>
-                      <td className={`${cell} font-semibold text-fg`}>{usd(r.cost_usd, r.cost_complete)}</td>
+                      <td className={`${cell} font-semibold text-fg`}>{r.turns === 0 && !r.cost_complete ? "non relevé" : usd(r.cost_usd, r.cost_complete)}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -24,22 +24,16 @@ jobs:
     # Collecte de secours arrêtée par sa garde : rien de neuf, on passe quand même (le calcul est rejouable)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: collector
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-          sparse-checkout: collector
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: collector/package-lock.json
-      - run: npm ci --omit=dev --no-audit --no-fund
-      - run: npx tsx ai/events.ts --jours "$JOURS"
+      # events_run prend une dizaine de secondes : au-delà des 8 s permises aux appels par l'API (échecs répétés
+      # relevés le 07/12). Appel direct à la base avec un délai de 90 s, dans la même requête que le réglage.
+      - name: Rattachement et rang miroir
+        run: |
+          case "$JOURS" in ''|*[!0-9]*) echo "jours : nombre entier attendu" >&2; exit 1 ;; esac
+          if [ "$JOURS" -lt 1 ] || [ "$JOURS" -gt 60 ]; then echo "jours : entre 1 et 60" >&2; exit 1; fi
+          out=$(psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -X -q -t -A \
+            -c "set statement_timeout = '90s'; select events_run(now() - make_interval(days => $JOURS));")
+          echo "Événements : $out"
         env:
           JOURS: ${{ github.event.inputs.jours || '3' }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
