@@ -19,6 +19,14 @@ import { LIGHT_SELECT, fetchPaged, rankInputs, rankWith, type LightRow, type Ran
  */
 export const RANKED_MAX_HOURS = 24;
 
+/**
+ * Âge maximal d'une période gardée (07/12). Passé 2 minutes, la mémoire de Next sert quand même l'ancienne valeur
+ * et ne la recalcule qu'en arrière-plan. Après une nuit sans onglet ouvert, la valeur gardée avait plusieurs heures :
+ * une fois retirées les news sorties de la période, il ne restait rien, et le Briefing affichait « 0 news » jusqu'au
+ * clic suivant. Au-delà de cet âge, on relit directement (comme avant la mémoire) pendant que la mémoire se refait.
+ */
+const MAX_AGE_MS = 10 * 60_000;
+
 export type WindowRow = LightRow & {
   kind: string | null;
   scored_at: string | null;
@@ -33,6 +41,8 @@ const WINDOW_SELECT = `${LIGHT_SELECT}, kind, scored_at, ai_hidden, first_seen_a
 
 type Stored = {
   since: string;
+  /** Heure de la lecture gardée (ms) */
+  at: number;
   rows: WindowRow[];
   editors: [number, number][];
   topicIds: [number, number[]][];
@@ -68,6 +78,7 @@ const windowCached = unstable_cache(
     if (!inputs) throw new Error(rankError?.message ?? "lecture du classement");
     return {
       since,
+      at: Date.now(),
       rows: clean,
       editors: [...inputs.editors],
       topicIds: [...inputs.topicIds],
@@ -105,6 +116,8 @@ export async function rankedWindow(opts: {
     console.error("rankedWindow", e instanceof Error ? e.message : e);
     return null;
   }
+  // Valeur gardée trop vieille (ou d'avant ce correctif, sans heure) : lecture directe, la mémoire se refait en arrière-plan
+  if (typeof stored.at !== "number" || Date.now() - stored.at > MAX_AGE_MS) return null;
   // Avis actuels de la période : quelques dizaines de lignes. Une news sans ligne ici n'a plus d'avis.
   const { data: verdicts, error } = await db().from("clusters").select("id, verdict").gte("first_at", stored.since).not("verdict", "is", null);
   if (error) return null;
