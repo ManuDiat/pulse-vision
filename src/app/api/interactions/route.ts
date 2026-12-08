@@ -5,6 +5,8 @@ import { db } from "@/lib/supabase";
 const KINDS = new Set(["impression", "open_source", "open_long_fr", "expand", "date_cle", "lang_toggle", "dwell", "skip"]);
 /** Types arrivés avec les migrations 0056 (dwell) et 0070 (skip, « Passer » du tri rapide) : si la base n'a pas encore sa contrainte élargie, ils sont mis de côté */
 const NEWER_KINDS = new Set(["dwell", "skip"]);
+/** « Lire » sur la carte (texte de l'article affiché sur place) : c'est une ouverture d'article, comptée comme open_source */
+const ALIASES: Record<string, string> = { open_article_text: "open_source" };
 const MAX_BYTES = 100_000;
 const MAX_EVENTS = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -32,7 +34,8 @@ function sameOrigin(req: NextRequest): boolean {
 /** Événement valide ou null (un événement invalide ou d'un type inconnu est ignoré, jamais tout le lot) */
 function parseEvent(e: unknown): { event: Event | null; unknownKind: boolean } {
   if (!e || typeof e !== "object") return { event: null, unknownKind: false };
-  const r = e as Record<string, unknown>;
+  const r = { ...(e as Record<string, unknown>) };
+  if (typeof r.kind === "string" && ALIASES[r.kind]) r.kind = ALIASES[r.kind];
   if (typeof r.kind !== "string" || !KINDS.has(r.kind)) return { event: null, unknownKind: true };
   const cid = Number(r.cluster_id);
   const rank = r.rank == null ? null : Number(r.rank);
