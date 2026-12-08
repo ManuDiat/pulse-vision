@@ -16,6 +16,8 @@ import { TierTitle } from "@/components/Magnitude";
 import { serverChrono } from "@/lib/server-chrono";
 import { rankedWindow } from "@/lib/ranked-window";
 import { LIGHT_SELECT, buildTiers, fetchPaged, forMeScore, loadFull, rankRows, type LightRow, type Tiers } from "@/lib/tiers";
+import { loadPending, type Pending } from "@/lib/pending";
+import { PendingBlock } from "@/components/PendingBlock";
 import { WEIGHT_MIN } from "@/lib/priority";
 import { BriefList, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
 import { Peremption } from "@/components/Peremption";
@@ -81,13 +83,6 @@ const SIGNAL_MIN_RELIABILITY = 4;
 // Pour toi : pertinence ≥ 58, soit au moins « dans ses thèmes » et « un fait nouveau clair » (fit 2, value 2)
 const TIER_LIMITS = { une: 4, pourToi: 6, pourToiMinRelevance: 58, notables: 20, brief: 60 };
 const BRIEF_SHOWN = 12;
-/** Fin estimée du prochain tri : la notation part chaque heure à la minute 59 (UTC) et dure une dizaine de minutes */
-function nextScoring(now = Date.now()): Date {
-  const d = new Date(now);
-  d.setUTCMinutes(59, 0, 0);
-  if (d.getTime() <= now) d.setUTCHours(d.getUTCHours() + 1);
-  return new Date(d.getTime() + 10 * 60_000);
-}
 
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>
   key !== undefined && Object.hasOwn(obj, key) ? (key as keyof T) : fallback;
@@ -241,7 +236,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
 
   // Importantes : une news pas encore notée n'a ni note, ni traduction, ni regroupement avec l'affaire qu'elle
   // suit (souvent un sujet déjà vu) ; elle attend le prochain tri, et on dit combien attendent
-  let pending = 0;
+  let pending: Pending | null = null;
   const loadTiers = async (): Promise<{ tiers: Tiers | null; error: { message: string } | null }> => {
     if (sort !== "importance") return { tiers: null, error: null };
     // Période gardée en mémoire 2 minutes (jusqu'à 24 h, onglet News), avis relus maintenant ; sinon lecture directe comme avant
@@ -252,19 +247,21 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
     if (win) {
       const rows = hideSeen ? win.rows.filter((c) => c.first_seen_at > prevIso!) : win.rows;
       const scored = rows.filter((c) => c.scored_at);
-      pending = rows.length - scored.length;
-      return buildTiers(supabase, win.rank(scored), TIER_LIMITS);
+      const [tiersRes, waiting] = await Promise.all([buildTiers(supabase, win.rank(scored), TIER_LIMITS), loadPending(supabase, rows)]);
+      pending = waiting;
+      return tiersRes;
     }
-    const { data, error } = await fetchPaged<LightRow & { scored_at: string | null }>((from, to) =>
-      filtered(supabase.from("clusters").select(`${LIGHT_SELECT}, scored_at${topicJoin}` as typeof LIGHT_SELECT))
+    const { data, error } = await fetchPaged<LightRow & { scored_at: string | null; kind: string | null }>((from, to) =>
+      filtered(supabase.from("clusters").select(`${LIGHT_SELECT}, scored_at, kind${topicJoin}` as typeof LIGHT_SELECT))
         .order("first_at", { ascending: false })
         .order("id", { ascending: false })
         .range(from, to),
     );
     if (error) return { tiers: null, error };
     const scored = data.filter((c) => c.scored_at);
-    pending = data.length - scored.length;
-    const ranked = await rankRows(supabase, scored, PERIODS[period]);
+    // Les news en attente sont chargées pendant le classement des notées (version brute, sans appel IA)
+    const [ranked, waiting] = await Promise.all([rankRows(supabase, scored, PERIODS[period]), loadPending(supabase, data)]);
+    pending = waiting;
     if (ranked.error) return { tiers: null, error: ranked.error };
     return buildTiers(supabase, ranked.rows, TIER_LIMITS);
   };
@@ -284,6 +281,8 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
   chrono.done();
 
   const error = listError ?? tiersError;
+  // Lu après coup : TypeScript ne suit pas l'affectation faite dans loadTiers
+  const waiting = pending as Pending | null;
   const catName = new Map((categories ?? []).map((c) => [c.slug, c.name]));
   const hasNext = rows.length > PAGE_SIZE;
   const list = tiers ? [...tiers.une, ...tiers.pourToi, ...tiers.notables, ...tiers.brief] : rows.slice(0, PAGE_SIZE);
@@ -471,15 +470,15 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
             </div>
           </section>
         )}
-        {tiers && pending > 0 && (
+        {tiers && waiting && waiting.total > 0 && list.length > 0 && (
           <p className="m-0 mb-2 text-sm text-subtle">
             <IconClock size={14} className="mr-1.5 inline align-[-2px]" />
-            {pending === 1 ? "1 news arrivée attend" : `${pending} news arrivées attendent`} le prochain tri, vers {formatTime(nextScoring())} : note, traduction et regroupement avec les sujets déjà vus.
-{" "}
-            <FilLink href={href(p, { tri: "recent" })} className={link}>Les voir tout de suite</FilLink>
+            {waiting.total === 1 ? "1 news arrivée attend" : `${waiting.total} news arrivées attendent`} le prochain tri, à {formatTime(new Date(waiting.next))} : note, traduction et regroupement avec les sujets déjà vus.{" "}
+            <a href="#en-attente" className={link}>Les voir en bas</a>
           </p>
         )}
-        {list.length === 0 && !error && !(tiers && pending > 0) && (
+        {tiers && waiting && list.length === 0 && <PendingBlock p={waiting} ctx={ctx} moreHref={href(p, { tri: "recent" })} className="mb-6" />}
+        {list.length === 0 && !error && !(tiers && waiting && waiting.total > 0) && (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
             <IconEmpty size={24} className="text-subtle" />
             <p className="m-0">
@@ -542,6 +541,7 @@ export default async function Fil({ searchParams }: { searchParams: Promise<Para
                 )}
               </section>
             )}
+            {waiting && list.length > 0 && <PendingBlock p={waiting} ctx={ctx} moreHref={href(p, { tri: "recent" })} className="mt-10" />}
           </div>
         ) : (
           <div>

@@ -117,6 +117,12 @@ export function TriPage({ data, hours, autoStart }: { data: TriData; hours: numb
           ))}
         </nav>
         {data.error && <p className="m-0 text-sm text-rose-300">Une partie des news n&apos;a pas pu être chargée.</p>}
+        {!!data.pending && (
+          <p className="m-0 text-sm text-subtle">
+            {data.pending === 1 ? "1 news arrivée attend" : `${data.pending} news arrivées attendent`} le prochain tri, à{" "}
+            {new Date(data.nextAt).toLocaleTimeString("fr-FR", { timeZone: "Asia/Dubai", hour: "2-digit", minute: "2-digit" })} : elles rejoindront le tri rapide ensuite.
+          </p>
+        )}
         <button
           type="button"
           onClick={() => setOpen(true)}
