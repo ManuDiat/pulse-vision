@@ -197,10 +197,14 @@ async function runSteps(stats: Record<string, number>) {
     "présélection des questions",
   ) as number;
   const unlinked = must(await db().rpc("semantic_links_purge"), "purge des liens de sens") as number;
-  const tracked = must(await db().rpc("source_track_refresh"), "bilan des émetteurs") as number;
-  Object.assign(stats, { done, saved, purged, links, unlinked, tracked, questions: qTodo.length, candidates, text_fr: mode === "fr" ? 1 : 0 });
+  // Bilan des émetteurs : 30 jours recalculés, plus de 8 s depuis le 10/12 (délai permis aux appels par l'API, job en
+  // échec presque chaque heure). Dans le workflow, il passe à part par la base directe (délai 90 s) : EMBED_TRACK_SEPARE=1
+  const tracked = process.env.EMBED_TRACK_SEPARE === "1"
+    ? "à part"
+    : (must(await db().rpc("source_track_refresh"), "bilan des émetteurs") as number);
+  Object.assign(stats, { done, saved, purged, links, unlinked, ...(typeof tracked === "number" ? { tracked } : {}), questions: qTodo.length, candidates, text_fr: mode === "fr" ? 1 : 0 });
   console.log(
-    `${done} empreinte(s) calculée(s) (texte ${mode === "fr" ? "français dès la notation" : "d'origine"}), ${saved} enregistrée(s), ${purged} purgée(s) ; ${links} news reliée(s), ${unlinked} lien(s) orphelin(s) retiré(s) ; bilan de ${tracked} émetteur(s) ; ${qTodo.length} question(s) calculée(s), ${candidates} news présélectionnée(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`,
+    `${done} empreinte(s) calculée(s) (texte ${mode === "fr" ? "français dès la notation" : "d'origine"}), ${saved} enregistrée(s), ${purged} purgée(s) ; ${links} news reliée(s), ${unlinked} lien(s) orphelin(s) retiré(s) ; bilan des émetteurs ${typeof tracked === "number" ? `: ${tracked}` : "fait à part"} ; ${qTodo.length} question(s) calculée(s), ${candidates} news présélectionnée(s), en ${((Date.now() - t0) / 1000).toFixed(1)} s`,
   );
 }
 

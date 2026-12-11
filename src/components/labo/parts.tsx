@@ -448,7 +448,7 @@ export function SectionBody({ c, theme, onTheme }: { c: Ctx; theme?: string | nu
           <div className="lb-set-row">
             <span>
               Rythme
-              <small>Collecte chaque heure à :39, tri à :59 ; la page se met à jour seule</small>
+              <small>Collecte chaque heure à :39, tri à :14 ; la page se met à jour seule</small>
             </span>
           </div>
           <Link className="lb-more" href="/statut">

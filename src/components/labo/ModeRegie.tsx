@@ -260,7 +260,7 @@ export function ModeRegie({ c }: { c: Ctx }) {
       const L = live.current;
       if (++fr % 30 === 0) measure();
 
-      // Horloge : l'heure réelle (Dubaï) et le rythme réel du site, collecte à :39 et tri à :59
+      // Horloge : l'heure réelle (Dubaï) et le rythme réel du site, collecte à :39 et tri à :14
       const wall = Date.now();
       const sec = Math.floor(wall / 1000);
       if (sec !== lastSec) {
@@ -787,7 +787,7 @@ export function ModeRegie({ c }: { c: Ctx }) {
               <span className="tn" ref={clk}>
                 --:--:--
               </span>
-              <small ref={nxt}>Collecte à :39 · tri à :59</small>
+              <small ref={nxt}>Collecte à :39 · tri à :14</small>
               <small>
                 {d.lastScore ? `Dernier tri ${ago(d.lastScore, d.now)}` : "Dernier tri inconnu"}
                 {d.pending !== null && d.pending > 0 ? ` · ${d.pending} en attente` : ""}

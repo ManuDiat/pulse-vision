@@ -335,7 +335,7 @@ export function ModeOptique({ c }: { c: Ctx }) {
                 <Clock size={14} strokeWidth={SW} aria-hidden="true" />
                 <span>
                   {plural(d.pending, "news brute", "news brutes")} en attente du tri
-                  <small>Elles arrivent sur le banc au prochain passage, vers :59</small>
+                  <small>Elles arrivent sur le banc au prochain tri, vers :14</small>
                 </span>
               </div>
             )}

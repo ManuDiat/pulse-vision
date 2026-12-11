@@ -153,8 +153,20 @@ jobs:
       - run: npx tsx embed/embed.ts
         env:
           EMBED_CACHE: /home/runner/.cache/pulse-embed
+          EMBED_TRACK_SEPARE: "1"
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      # Bilan des émetteurs (30 jours) : plus de 8 s depuis le 10/12, au-delà du délai des appels par l'API (job en échec
+      # presque chaque heure). Appel direct à la base avec un délai de 90 s, comme events.yml. Passe même si les
+      # empreintes ont échoué : il ne dépend que des news et des liens déjà en base.
+      - name: Bilan des émetteurs
+        if: ${{ !cancelled() }}
+        run: |
+          out=$(psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -X -q -t -A \
+            -c "set statement_timeout = '90s'; select source_track_refresh();")
+          echo "Bilan des émetteurs : $out"
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
 
   # Relance (2026-12-01) : le planning GitHub (schedule) ne se déclenche jamais sur ce dépôt. Chaque passage
   # programme donc le suivant : ce job attend la prochaine minute 39, puis relance ce workflow (le jeton GitHub a le
