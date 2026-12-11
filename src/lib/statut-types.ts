@@ -81,11 +81,14 @@ export const DB_LIMIT_MB = 500;
 export const DB_WARN_MB = 400;
 
 /**
- * Minutes de départ. Depuis le 2026-12-01 : collecte chaque heure à :39 (chaque passage relance le suivant), tri IA
- * toutes les NOTATION_EVERY heures à :59 (heures UTC multiples de 4). Plus de collecte de secours : `secours` reste
+ * Minutes de départ. Depuis le 2026-12-01 : collecte chaque heure à :39 (chaque passage relance le suivant). Tri IA
+ * toutes les NOTATION_EVERY heures à :14, aux heures UTC 1, 5, 9, 13, 17, 21 (heure locale 5, 9, 13, 17, 21, 1) depuis
+ * le 11/12 : à :59 il arrivait au regroupement vers :07, pile à la fin de la collecte X qui sature la base. Plus de collecte de secours : `secours` reste
  * pour l'affichage des anciens passages, aucun départ n'est attendu à cette minute.
  */
-export const SCHEDULE = { collect: 39, x: 43, secours: 54, notation: 59 } as const;
+export const SCHEDULE = { collect: 39, x: 43, secours: 54, notation: 14 } as const;
+/** Heures UTC du tri : celles dont le reste par NOTATION_EVERY vaut NOTATION_HOUR (1 : 1 h, 5 h, 9 h… UTC) */
+export const NOTATION_HOUR = 1;
 /** Le tri IA tourne toutes les 4 heures (choix d'Emmanuel du 2026-12-01, limite d'abonnement) */
 export const NOTATION_EVERY = 4;
 

@@ -598,7 +598,7 @@ export function ModeStrates({ c }: { c: Ctx }) {
             <b>{d.pending ?? "?"}</b>
             en attente
             <br />
-            <span>tri à :59</span>
+            <span>tri à :14</span>
           </div>
         </div>
         <div className="lb-str-ctl lb-glass">

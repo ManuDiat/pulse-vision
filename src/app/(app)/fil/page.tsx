@@ -20,6 +20,7 @@ import { WEIGHT_MIN } from "@/lib/priority";
 import { BriefList, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
 import { Peremption } from "@/components/Peremption";
 import { TriFil } from "@/components/TriFil";
+import { NOTATION_EVERY, NOTATION_HOUR, SCHEDULE } from "@/lib/statut-types";
 
 export const dynamic = "force-dynamic";
 
@@ -81,12 +82,14 @@ const SIGNAL_MIN_RELIABILITY = 4;
 // Pour toi : pertinence ≥ 58, soit au moins « dans ses thèmes » et « un fait nouveau clair » (fit 2, value 2)
 const TIER_LIMITS = { une: 4, pourToi: 6, pourToiMinRelevance: 58, notables: 20, brief: 60 };
 const BRIEF_SHOWN = 12;
-/** Fin estimée du prochain tri : la notation part chaque heure à la minute 59 (UTC) et dure une dizaine de minutes */
+/** Fin estimée du prochain tri : il part toutes les NOTATION_EVERY heures à la minute SCHEDULE.notation (UTC, heures
+ *  du tri selon NOTATION_HOUR) et dure une dizaine de minutes */
 function nextScoring(now = Date.now()): Date {
-  const d = new Date(now);
-  d.setUTCMinutes(59, 0, 0);
-  if (d.getTime() <= now) d.setUTCHours(d.getUTCHours() + 1);
-  return new Date(d.getTime() + 10 * 60_000);
+  const HOUR = 3_600_000;
+  let t = Math.floor(now / HOUR) * HOUR + SCHEDULE.notation * 60_000;
+  if (t + 10 * 60_000 <= now) t += HOUR;
+  while (Math.floor(t / HOUR) % NOTATION_EVERY !== NOTATION_HOUR) t += HOUR;
+  return new Date(t + 10 * 60_000);
 }
 
 const pick = <T extends object>(obj: T, key: string | undefined, fallback: keyof T): keyof T =>

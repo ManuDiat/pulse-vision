@@ -175,7 +175,7 @@ export function StatutApp({ data, initialStyle = DEFAULT_STYLE, chrono }: { data
       </main>
       <ChronoPanel chrono={chrono} />
       <p className="foot">
-        Heures de Dubaï. Collecte prévue à :39 chaque heure (UTC et Dubaï ont les mêmes minutes), comptes X juste après, tri IA à :59 toutes les 4 heures. Les comptes rendus arrivent à la fin de chaque passage.
+        Heures de Dubaï. Collecte prévue à :39 chaque heure (UTC et Dubaï ont les mêmes minutes), comptes X juste après, tri IA à :14 toutes les 4 heures. Les comptes rendus arrivent à la fin de chaque passage.
       </p>
     </div>
   );

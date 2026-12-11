@@ -3,7 +3,7 @@
  * recalculé chaque seconde côté client, partagé par tous les styles de la page Statut.
  * Heures affichées en heure de Dubaï (UTC+4, sans heure d'été), comme formatTime dans CollectStatus.
  */
-import { DB_LIMIT_MB, DB_WARN_MB, NOTATION_EVERY, SCHEDULE, type FailingSource, type StatutData, type StatutRun } from "@/lib/statut-types";
+import { DB_LIMIT_MB, DB_WARN_MB, NOTATION_EVERY, NOTATION_HOUR, SCHEDULE, type FailingSource, type StatutData, type StatutRun } from "@/lib/statut-types";
 
 export const MIN = 60_000;
 export const HOUR = 3_600_000;
@@ -108,16 +108,16 @@ export function nextAt(m: number, now: number) {
   const t = hourStart(now) + m * MIN;
   return t <= now ? t + HOUR : t;
 }
-/** Dernier départ prévu du tri IA (minute 59 des heures UTC multiples de NOTATION_EVERY) */
+/** Dernier départ prévu du tri IA (minute SCHEDULE.notation des heures UTC du tri, voir NOTATION_HOUR) */
 export function lastNotationAt(now: number) {
   let t = lastAt(SCHEDULE.notation, now);
-  while (Math.floor(t / HOUR) % NOTATION_EVERY !== 0) t -= HOUR;
+  while (Math.floor(t / HOUR) % NOTATION_EVERY !== NOTATION_HOUR) t -= HOUR;
   return t;
 }
 /** Prochain départ prévu du tri IA */
 export function nextNotationAt(now: number) {
   let t = nextAt(SCHEDULE.notation, now);
-  while (Math.floor(t / HOUR) % NOTATION_EVERY !== 0) t += HOUR;
+  while (Math.floor(t / HOUR) % NOTATION_EVERY !== NOTATION_HOUR) t += HOUR;
   return t;
 }
 const plural = (n: number, one: string, many: string) => `${fr(n)} ${n > 1 ? many : one}`;

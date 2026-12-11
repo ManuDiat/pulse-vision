@@ -57,6 +57,9 @@ const APPLY_ORDER = ["xlink", "analysis", "questions", "magnitude", "dossiers", 
 /** Étape facultative : peut manquer dans les résultats sans avertissement */
 const OPTIONAL = new Set(["long"]);
 
+/** Pause avant le second essai des étapes en échec (assez pour laisser passer la fin de la collecte X) */
+const RETRY_PAUSE_MS = 90_000;
+
 type State = "ok" | "rien à faire" | "à corriger" | "échec technique" | "à repréparer";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -90,26 +93,40 @@ async function prepare(out: string, token: string) {
   try {
     const sections: Record<string, unknown> = {};
     const summary: string[] = [];
+    const failed: Step[] = [];
+    const load = (step: Step, file: string) => {
+      sections[step.key] = JSON.parse(readFileSync(file, "utf8")) as unknown;
+      logStep(step.log, "in", file);
+    };
     for (const step of STEPS) {
       const file = join(dir, `${step.key}.json`);
       try {
+        await step.prepare(file, token);
+        load(step, file);
+      } catch (e) {
+        // Délai dépassé en base : nouvel essai après les autres étapes (11/12 : la fin de la collecte X, vers la
+        // minute 7, sature la base une à deux minutes ; un essai 15 s plus tard tombait encore dedans)
+        console.warn(`Préparation de ${step.key} en échec (${message(e)}) : nouvel essai après les autres étapes.`);
+        sections[step.key] = { items: [], error: message(e) }; // place gardée dans l'ordre des étapes
+        failed.push(step);
+      }
+    }
+    if (failed.length) {
+      console.warn(`Pause de ${RETRY_PAUSE_MS / 1000} s avant de réessayer : ${failed.map((s) => s.key).join(", ")}.`);
+      await new Promise((r) => setTimeout(r, RETRY_PAUSE_MS));
+      for (const step of failed) {
+        const file = join(dir, `${step.key}.json`);
         try {
           await step.prepare(file, token);
+          load(step, file);
         } catch (e) {
-          // Délai dépassé en base (magnitude, 01/12 21 h UTC) : un second essai, 15 s plus tard
-          console.warn(`Préparation de ${step.key} en échec (${message(e)}) : nouvel essai dans 15 s.`);
-          await new Promise((r) => setTimeout(r, 15_000));
-          await step.prepare(file, token);
+          // Une étape en échec ne bloque pas les autres : elle repassera au passage suivant
+          console.warn(`Avertissement : préparation de ${step.key} en échec (${message(e)}) ; étape laissée vide.`);
+          sections[step.key] = { items: [], error: message(e) };
         }
-        sections[step.key] = JSON.parse(readFileSync(file, "utf8")) as unknown;
-        logStep(step.log, "in", file);
-      } catch (e) {
-        // Une étape en échec ne bloque pas les autres : elle repassera au passage suivant
-        console.warn(`Avertissement : préparation de ${step.key} en échec (${message(e)}) ; étape laissée vide.`);
-        sections[step.key] = { items: [], error: message(e) };
       }
-      summary.push(`${step.key} ${count(sections[step.key])}`);
     }
+    for (const step of STEPS) summary.push(`${step.key} ${count(sections[step.key])}`);
     writeFileSync(
       out,
       JSON.stringify(

@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { IconClock } from "@/components/Icons";
 import { IChevron } from "./common";
 import { dateTime, daySummary, dur, fr, hm, HOUR, hourStart, journalSince, MIN, QUEUE_HIGH, type DaySummary, type HourState, type JournalLine, type Model } from "./model";
-import { DB_LIMIT_MB, DB_WARN_MB, NOTATION_EVERY, SCHEDULE, type StatutRun } from "@/lib/statut-types";
+import { DB_LIMIT_MB, DB_WARN_MB, NOTATION_EVERY, NOTATION_HOUR, SCHEDULE, type StatutRun } from "@/lib/statut-types";
 import "./style4.css";
 
 const WORDS = ["Aucun", "Un", "Deux", "Trois", "Quatre", "Cinq", "Six", "Sept", "Huit", "Neuf", "Dix"];
@@ -118,8 +118,8 @@ function collectCell(h: HourState, k: number, m: Model, runs: StatutRun[]): Cell
   if (h.col === "late") return k === 23 ? "now" : "warn";
   return k === 23 ? "now" : "";
 }
-/** Le tri tourne à :59 des heures UTC multiples de NOTATION_EVERY : une heure sans tri ailleurs n'est pas un manque */
-const triDue = (h: HourState) => Math.floor(h.start / HOUR) % NOTATION_EVERY === 0;
+/** Le tri tourne aux heures UTC du tri (NOTATION_HOUR, toutes les NOTATION_EVERY heures) : une heure sans tri ailleurs n'est pas un manque */
+const triDue = (h: HourState) => Math.floor(h.start / HOUR) % NOTATION_EVERY === NOTATION_HOUR;
 
 /* ---------- Mise en page ---------- */
 const WIDE_Q = "(min-width: 1000px)";
