@@ -23,17 +23,28 @@ type IndexedArticle = { cluster_id: number; tokens: Set<string> };
 async function loadRecentIndex(): Promise<IndexedArticle[]> {
   const since = new Date(Date.now() - CLUSTER_WINDOW_DAYS * 86400_000).toISOString();
   const out: IndexedArticle[] = [];
-  for (let from = 0; ; from += 1000) {
+  // Point de départ : le plus petit id de la fenêtre, trouvé par l'index sur first_seen_at. Sans lui, la base
+  // parcourait la clé primaire depuis le tout premier article (des dizaines de milliers de lignes écartées) et
+  // dépassait son délai quand elle était chargée (collecte X en erreur le 12/12). Pages par id (pas de décalage).
+  const first = must(
+    await supabase.from("articles").select("id").gte("first_seen_at", since).order("first_seen_at").limit(1),
+    "lecture des articles récents (début de fenêtre)",
+  );
+  if (!first.length) return out;
+  let lastId = first[0].id - 1;
+  for (;;) {
     const data = must(
       await supabase
         .from("articles")
-        .select("cluster_id, title_norm")
+        .select("id, cluster_id, title_norm")
+        .gt("id", lastId)
         .eq("fuzzy", true)
         .gte("first_seen_at", since)
         .order("id")
-        .range(from, from + 999),
+        .limit(1000),
       "lecture des articles récents",
     );
+    if (data.length) lastId = data[data.length - 1].id;
     for (const a of data) {
       const tokens = titleTokens(a.title_norm);
       if (tokens.size >= MIN_TOKENS_FOR_FUZZY) out.push({ cluster_id: a.cluster_id, tokens });
