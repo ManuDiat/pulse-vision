@@ -7,7 +7,7 @@
 //   npm run regroup -- prepare [ai-regroup.json]                          propose les doublons possibles
 //   npm run regroup -- apply [ai-regroup-results.json] [ai-regroup.json]  envoie les décisions de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
-import { must, publicDb, rpcRetry } from "../lib/db";
+import { isDbTimeout, must, publicDb, rpcRetry } from "../lib/db";
 import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import { pairsToCheck, type RegroupItem, type RegroupRow } from "./regroup-match";
@@ -26,58 +26,95 @@ const short = (it: RegroupItem): RegroupItem => ({
   candidates: it.candidates.map((c) => ({ ...c, summary_fr: cut(c.summary_fr, SUMMARY_CAND) })),
 });
 
-/** Taille des lots de regroup_sem : ~7 ms par news au calme (0,35 s le lot), ~40 ms base chargée (2 s), sous les 3 s. */
+/** Taille des lots de regroup_sem : ~2 à 7 ms par news au calme (0,1 à 0,35 s le lot), jusqu'à ~40 ms base
+ *  chargée (2 s), sous les 3 s de la clé publique. La base accepte 200 ids au plus par appel. */
 export const SEM_BATCH = 50;
 
-type SemPart = { sem: Record<string, number[]>; sem_fr: Record<string, FrNeighbour[]> };
+type SemPart = { sem: Record<string, number[]>; sem_fr: Record<string, FrNeighbour[]>; done: number[] };
 
-/** Voisines par le sens, lot par lot. Sans 'todo' (base pas encore passée à 0078), garde celles de regroup_recent. */
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Voisines par le sens, lot par lot (regroup_sem, 0078). Un lot dont la base dépasse le délai, ou un id qu'elle n'a
+ *  pas pu comparer (absent de done), est gardé pour le passage suivant : jamais examinée → skipped (pas marquée),
+ *  relecture → failedRecheck (pas relue ni marquée). Toute autre erreur (droits, fonction, réponse mal formée)
+ *  arrête l'étape, comme avant. */
 export async function semInBatches(
-  todo: number[] | undefined,
+  todo: number[],
   frRecheck: number[],
-  token: string,
-  old: { sem?: Record<string, number[]>; sem_fr?: Record<string, FrNeighbour[]> } = {},
-  call: (ids: number[]) => Promise<SemPart> = async (ids) =>
-    (await rpcRetry("regroup_sem", { p_token: token, p_ids: ids }, "voisines par le sens", [10_000])) as SemPart,
+  call: (ids: number[]) => Promise<unknown>,
 ) {
-  const sem: Record<string, number[]> = { ...(old.sem ?? {}) };
-  const semFr: Record<string, FrNeighbour[]> = { ...(old.sem_fr ?? {}) };
+  const sem: Record<string, number[]> = {};
+  const semFr: Record<string, FrNeighbour[]> = {};
   const skipped: number[] = [];
   const failedRecheck = new Set<number>();
-  if (!todo) return { sem, semFr, skipped, failedRecheck };
   const again = new Set(frRecheck);
+  const keep = (id: number) => (again.has(id) ? failedRecheck.add(id) : skipped.push(id));
+  let failedLots = 0;
   for (let i = 0; i < todo.length; i += SEM_BATCH) {
     const ids = todo.slice(i, i + SEM_BATCH);
+    let part: unknown;
     try {
-      const part = await call(ids);
-      Object.assign(sem, part.sem ?? {});
-      Object.assign(semFr, part.sem_fr ?? {});
+      part = await call(ids);
     } catch (e) {
-      console.warn(`Voisines par le sens indisponibles pour ${ids.length} news (${e instanceof Error ? e.message : e}) ; gardées pour le passage suivant.`);
-      for (const id of ids) (again.has(id) ? failedRecheck.add(id) : skipped.push(id));
+      if (!isDbTimeout({ message: e instanceof Error ? e.message : String(e) })) throw e;
+      failedLots++;
+      console.warn(`Voisines par le sens : délai dépassé pour ${ids.length} news, gardées pour le passage suivant.`);
+      ids.forEach(keep);
+      continue;
+    }
+    if (!isObj(part) || !isObj(part.sem) || !isObj(part.sem_fr) || !Array.isArray(part.done))
+      throw new Error("voisines par le sens : réponse de la base mal formée");
+    const p = part as SemPart;
+    const done = new Set(p.done);
+    for (const id of ids) {
+      if (!done.has(id)) {
+        keep(id);
+        continue;
+      }
+      if (p.sem[String(id)]) sem[String(id)] = p.sem[String(id)];
+      if (p.sem_fr[String(id)]) semFr[String(id)] = p.sem_fr[String(id)];
     }
   }
+  if (failedLots) console.warn(`Voisines par le sens : ${failedLots} lot(s) sur ${Math.ceil(todo.length / SEM_BATCH)} en délai dépassé.`);
   return { sem, semFr, skipped, failedRecheck };
 }
 
+type RecentData = {
+  as_of: string;
+  news: RegroupRow[];
+  todo?: number[];
+  sem?: Record<string, number[]>;
+  sem_fr?: Record<string, FrNeighbour[]>;
+  sem_skipped?: number[];
+  fr_recheck?: number[];
+};
+
+/** Lecture des news et de leurs voisines. Depuis 0078 : regroup_todo puis regroup_sem par lots ; si la base n'a pas
+ *  encore 0078 (fonction absente), l'ancien appel unique regroup_recent. */
+async function readRecent(token: string) {
+  const first = await publicDb().rpc("regroup_todo", { p_token: token });
+  if (first.error && (first.error.code === "PGRST202" || /could not find the function/i.test(first.error.message))) {
+    const data = (await rpcRetry("regroup_recent", { p_token: token }, "lecture des news notées")) as RecentData;
+    return { data, sem: data.sem ?? {}, semFr: data.sem_fr ?? {}, skipped: [] as number[], frRecheck: data.fr_recheck ?? [] };
+  }
+  const data = (first.error
+    ? await rpcRetry("regroup_todo", { p_token: token }, "lecture des news notées")
+    : first.data) as RecentData;
+  if (!Array.isArray(data?.todo) || !Array.isArray(data.news)) throw new Error("lecture des news notées : réponse de la base mal formée");
+  const frAll = data.fr_recheck ?? [];
+  const r = await semInBatches(data.todo, frAll, (ids) =>
+    rpcRetry("regroup_sem", { p_token: token, p_ids: ids, p_as_of: data.as_of }, "voisines par le sens", [10_000]),
+  );
+  return { data, sem: r.sem, semFr: r.semFr, skipped: r.skipped, frRecheck: frAll.filter((id) => !r.failedRecheck.has(id)) };
+}
+
 export async function prepare(out: string, token: string) {
-  const data = (await rpcRetry("regroup_recent", { p_token: token }, "lecture des news notées")) as {
-    as_of: string;
-    news: RegroupRow[];
-    todo?: number[];
-    sem?: Record<string, number[]>;
-    sem_fr?: Record<string, FrNeighbour[]>;
-    sem_skipped?: number[];
-    fr_recheck?: number[];
-  };
   // sem : voisines par le sens (empreintes gratuites) au seuil, en plus des mots partagés ;
   // sem_fr : voisines françaises par rang (0068), ajoutées après les 5 places ; fr_recheck : news déjà examinées
   // dont l'empreinte française est arrivée depuis, relues une fois avec ces seules voisines.
-  // Depuis 0078 (16/12), les voisines se demandent à part, par lots (regroup_sem) : les 400 recherches d'un coup
-  // dépassaient le délai de 3 s de la base, même au calme. Un lot en échec ne perd rien : ses news jamais
-  // examinées sont gardées pour le passage suivant, ses relectures attendent aussi.
-  const { sem, semFr, skipped, failedRecheck } = await semInBatches(data.todo, data.fr_recheck ?? [], token, data);
-  const frRecheck = (data.fr_recheck ?? []).filter((id) => !failedRecheck.has(id));
+  // Depuis 0078 (16/12), les voisines se demandent par lots (voir readRecent) : les 400 recherches d'un coup
+  // dépassaient le délai de 3 s de la base, même au calme.
+  const { data, sem, semFr, skipped, frRecheck } = await readRecent(token);
   const { items, deferred, recheck } = pairsToCheck(data.news, sem, [...(data.sem_skipped ?? []), ...skipped], semFr, frRecheck);
   const cands: Record<string, number[]> = {};
   // Les news jamais examinées sans doublon possible sont marquées examinées tout de suite

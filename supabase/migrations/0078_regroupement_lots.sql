@@ -1,13 +1,17 @@
 -- Regroupement (16/12) : regroup_recent dépassait le délai de 3 s de la clé publique MÊME base au calme
--- (mesure du 16/12 21 h 30 UTC : 3,0 s, dont 2,9 s pour les 400 recherches de voisines HNSW, ~7 ms chacune).
--- Regroupement sauté aux tris des 16 et 17/12 (6 essais en échec à chaque fois).
--- Même remède que xlink (0072) : les voisines par le sens sortent de regroup_recent et se demandent à part,
--- par lots (regroup_sem, 100 news par appel dans regroup.ts) ; regroup.ts assemble.
--- Les règles ne changent pas : mêmes news, même ordre, mêmes 400 au plus, même recherche (30 voisines HNSW,
--- gardées si elles sont dans les 72 h), mêmes seuils. regroup_recent renvoie en plus 'todo' (les ids à comparer
--- par le sens, dans l'ordre d'avant) et ne renvoie plus 'sem' ni 'sem_fr'.
+-- (mesure du 16/12 21 h 30 UTC : 3,0 s, dont 2,9 s pour les 400 recherches de voisines HNSW, ~7 ms chacune ;
+-- la vitesse de la base varie de 0,7 à 42 ms par recherche selon le moment). Regroupement sauté aux tris des
+-- 16 et 17/12 (6 essais en échec à chaque fois).
+-- Même remède que xlink (0072) : les voisines par le sens se demandent à part, par lots (50 news par appel
+-- dans regroup.ts, 200 au plus côté base). Les règles ne changent pas : mêmes news, même ordre, mêmes 400 au
+-- plus, même recherche (30 voisines HNSW, gardées si elles sont dans les 72 h), mêmes seuils.
+-- regroup_recent (0068) est GARDÉE telle quelle : un collecteur d'avant ce correctif continue de marcher
+-- (relecture Codex). Le nouveau collecteur appelle regroup_todo puis regroup_sem, avec le même instant de
+-- référence (as_of) pour que la fenêtre des 72 h soit la même dans tous les appels.
 
-create or replace function regroup_recent(p_token text)
+-- Ce que regroup_recent renvoyait, sans les voisines, plus 'todo' : les ids à comparer par le sens, dans
+-- l'ordre d'avant (jamais examinées puis relectures, les plus récentes d'abord, 400 au plus).
+create or replace function regroup_todo(p_token text)
 returns jsonb
 language plpgsql
 security definer
@@ -21,7 +25,7 @@ begin
       where not x_only and source_count > 0 and scored_at is not null and title_fr is not null
         and (ai_hidden is null or verdict = 1)
         and first_at > now() - interval '72 hours'
-      order by first_at desc
+      order by first_at desc, id desc
       limit 5000
     ),
     waiting as (
@@ -45,12 +49,14 @@ begin
   );
 end;
 $$;
-revoke execute on function regroup_recent(text) from public, authenticated;
-grant execute on function regroup_recent(text) to anon;
+revoke execute on function regroup_todo(text) from public, authenticated;
+grant execute on function regroup_todo(text) to anon;
 
--- Voisines par le sens d'un lot de news (ids pris dans 'todo' de regroup_recent). Même calcul que l'ancien
--- regroup_recent (0068), limité au lot. Renvoie { sem: {id: [ids]}, sem_fr: {id: [[id, sim]]} }.
-create or replace function regroup_sem(p_token text, p_ids bigint[])
+-- Voisines par le sens d'un lot de news (ids pris dans 'todo' de regroup_todo, p_as_of = son as_of). Même
+-- calcul que regroup_recent (0068), limité au lot. Renvoie { sem: {id: [ids]}, sem_fr: {id: [[id, sim]]},
+-- done: [ids vraiment comparés] } : un id demandé absent de done (sorti de la fenêtre, empreinte disparue) n'a
+-- pas été comparé, le collecteur le garde pour le passage suivant au lieu de le croire examiné.
+create or replace function regroup_sem(p_token text, p_ids bigint[], p_as_of timestamptz)
 returns jsonb
 language plpgsql
 security definer
@@ -58,16 +64,19 @@ set search_path = public, extensions, pg_temp
 as $$
 begin
   perform public._check_scorer(p_token);
-  if coalesce(array_length(p_ids, 1), 0) > 200 then
-    raise exception 'au plus 200 news par appel';
+  if p_ids is null or array_ndims(p_ids) > 1 or cardinality(p_ids) > 200 then
+    raise exception 'liste d''ids invalide (une dimension, 200 au plus)';
+  end if;
+  if p_as_of is null or p_as_of > now() + interval '1 minute' or p_as_of < now() - interval '2 hours' then
+    raise exception 'as_of invalide';
   end if;
   return (
     with recent as (
       select id from public.clusters
       where not x_only and source_count > 0 and scored_at is not null and title_fr is not null
         and (ai_hidden is null or verdict = 1)
-        and first_at > now() - interval '72 hours'
-      order by first_at desc
+        and first_at > p_as_of - interval '72 hours'
+      order by first_at desc, id desc
       limit 5000
     ),
     todo as (
@@ -106,10 +115,11 @@ begin
     )
     select jsonb_build_object(
       'sem', (select coalesce(jsonb_object_agg(id::text, ids), '{}'::jsonb) from sem),
-      'sem_fr', (select coalesce(jsonb_object_agg(id::text, ids), '{}'::jsonb) from sem_fr)
+      'sem_fr', (select coalesce(jsonb_object_agg(id::text, ids), '{}'::jsonb) from sem_fr),
+      'done', (select coalesce(jsonb_agg(id), '[]'::jsonb) from todo)
     )
   );
 end;
 $$;
-revoke execute on function regroup_sem(text, bigint[]) from public, authenticated;
-grant execute on function regroup_sem(text, bigint[]) to anon;
+revoke execute on function regroup_sem(text, bigint[], timestamptz) from public, authenticated;
+grant execute on function regroup_sem(text, bigint[], timestamptz) to anon;
