@@ -13,7 +13,6 @@ import { applyHiddenActors, visibleActors } from "@/lib/actors";
 import { getHiddenActors } from "@/lib/actors-server";
 import { FilterPanel, InfoButton, MoreMenu, PeriodMenu, type FilterGroup } from "./Toolbar";
 import { CountOpen } from "./CountOpen";
-import { ViewTime } from "./ViewTime";
 import { BackToViews, RememberIndex } from "./BackToViews";
 import { ViewRating } from "./ViewRating";
 import { RATING_LABEL, type RatingEntry, type ViewRating as Rating } from "@/lib/viewratings";
@@ -486,7 +485,6 @@ export default async function Vues({ searchParams }: { searchParams: Promise<Par
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="flex flex-col gap-3 border-b border-line pb-4">
         <CountOpen slug={view.slug} />
-        <ViewTime slug={view.slug} />
         <CardPeek />
         <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
           <div className="flex min-w-0 flex-1 basis-72 items-center gap-1.5">
