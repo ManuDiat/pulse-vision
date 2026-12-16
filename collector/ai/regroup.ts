@@ -65,6 +65,9 @@ export async function semInBatches(
     if (!isObj(part) || !isObj(part.sem) || !isObj(part.sem_fr) || !Array.isArray(part.done))
       throw new Error("voisines par le sens : réponse de la base mal formée");
     const p = part as SemPart;
+    const lists = [...Object.values(p.sem), ...Object.values(p.sem_fr)];
+    if (!lists.every(Array.isArray) || !p.done.every(Number.isInteger))
+      throw new Error("voisines par le sens : réponse de la base mal formée");
     const done = new Set(p.done);
     for (const id of ids) {
       if (!done.has(id)) {
@@ -93,7 +96,7 @@ type RecentData = {
  *  encore 0078 (fonction absente), l'ancien appel unique regroup_recent. */
 async function readRecent(token: string) {
   const first = await publicDb().rpc("regroup_todo", { p_token: token });
-  if (first.error && (first.error.code === "PGRST202" || /could not find the function/i.test(first.error.message))) {
+  if (first.error?.code === "PGRST202") {
     const data = (await rpcRetry("regroup_recent", { p_token: token }, "lecture des news notées")) as RecentData;
     return { data, sem: data.sem ?? {}, semFr: data.sem_fr ?? {}, skipped: [] as number[], frRecheck: data.fr_recheck ?? [] };
   }

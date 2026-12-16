@@ -62,3 +62,7 @@ test("une news gardée par un lot en échec n'est pas marquée examinée", async
   const { deferred } = pairsToCheck(rows, {}, skipped, {}, []);
   assert.ok(deferred.has(1) && deferred.has(2));
 });
+
+test("semInBatches : une liste de voisines nulle est refusée", async () => {
+  await assert.rejects(semInBatches([1], [], async () => ({ sem: { 1: null }, sem_fr: {}, done: [1] })), /mal formée/);
+});

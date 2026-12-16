@@ -7,7 +7,8 @@
 -- plus, même recherche (30 voisines HNSW, gardées si elles sont dans les 72 h), mêmes seuils.
 -- regroup_recent (0068) est GARDÉE telle quelle : un collecteur d'avant ce correctif continue de marcher
 -- (relecture Codex). Le nouveau collecteur appelle regroup_todo puis regroup_sem, avec le même instant de
--- référence (as_of) pour que la fenêtre des 72 h soit la même dans tous les appels.
+-- référence (as_of) pour que la fenêtre des 72 h soit la même dans tous les appels (news arrivées après as_of
+-- exclues des voisines, comme avant). Égalités départagées par id (ordre stable).
 
 -- Ce que regroup_recent renvoyait, sans les voisines, plus 'todo' : les ids à comparer par le sens, dans
 -- l'ordre d'avant (jamais examinées puis relectures, les plus récentes d'abord, 400 au plus).
@@ -41,7 +42,7 @@ begin
     )
     select jsonb_build_object(
       'as_of', now(),
-      'news', (select coalesce(jsonb_agg(jsonb_build_array(id, title, title_fr, left(summary_fr, 400), first_at, regroup_checked_at, source_count)), '[]'::jsonb) from recent),
+      'news', (select coalesce(jsonb_agg(jsonb_build_array(id, title, title_fr, left(summary_fr, 400), first_at, regroup_checked_at, source_count) order by first_at desc, id desc), '[]'::jsonb) from recent),
       'todo', (select coalesce(jsonb_agg(id order by pos), '[]'::jsonb) from todo),
       'fr_recheck', (select coalesce(jsonb_agg(id order by pos), '[]'::jsonb) from todo where recheck),
       'sem_skipped', (select coalesce(jsonb_agg(w.id), '[]'::jsonb) from waiting w where not w.recheck and w.id not in (select id from todo))
@@ -75,7 +76,7 @@ begin
       select id from public.clusters
       where not x_only and source_count > 0 and scored_at is not null and title_fr is not null
         and (ai_hidden is null or verdict = 1)
-        and first_at > p_as_of - interval '72 hours'
+        and first_at > p_as_of - interval '72 hours' and first_at <= p_as_of
       order by first_at desc, id desc
       limit 5000
     ),
@@ -99,13 +100,13 @@ begin
       where n.cluster_id in (select id from recent)
     ),
     sem as (
-      select id, jsonb_agg(cluster_id order by sim desc) as ids
+      select id, jsonb_agg(cluster_id order by sim desc, cluster_id) as ids
       from near
       where sim >= public.embedding_seuil('regroupe', both_fr)
       group by id
     ),
     sem_fr as (
-      select id, jsonb_agg(jsonb_build_array(cluster_id, round(sim::numeric, 3)) order by sim desc) as ids
+      select id, jsonb_agg(jsonb_build_array(cluster_id, round(sim::numeric, 3)) order by sim desc, cluster_id) as ids
       from (
         select id, cluster_id, sim, row_number() over (partition by id order by sim desc, cluster_id) as r
         from near where both_fr
