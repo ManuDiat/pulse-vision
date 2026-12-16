@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIE, verifySession } from "@/lib/auth";
 import { db } from "@/lib/supabase";
-import { isPageUsageSend } from "@/lib/page-usage";
+import { dubaiDay, isPageUsageSend } from "@/lib/page-usage";
 import { viewBySlug } from "@/lib/views";
 
 const MAX_BYTES = 500;
@@ -22,8 +22,8 @@ function sameOrigin(req: NextRequest): boolean {
 }
 
 /**
- * Usage d'une page (src/components/PageUsage.tsx) : visite, secondes actives, défilement.
- * Le temps passé sur une vue (/vues?v=…) alimente aussi view_usage, lu dans Réglages (ancien /api/vue-temps).
+ * Usage d'une page (src/components/PageUsage.tsx) : visite, secondes actives, défilement, jour de Dubaï.
+ * Le temps passé sur une vue (/vues?v=…) alimente aussi view_usage (Réglages), dans la même écriture en base.
  */
 export async function POST(req: NextRequest) {
   if (!(await verifySession(req.cookies.get(AUTH_COOKIE)?.value))) return new NextResponse(null, { status: 401 });
@@ -33,22 +33,24 @@ export async function POST(req: NextRequest) {
   if (Number(req.headers.get("content-length") ?? "0") > MAX_BYTES) return new NextResponse(null, { status: 413 });
   let body: unknown;
   try {
-    const text = await req.text();
-    if (text.length > MAX_BYTES) return new NextResponse(null, { status: 413 });
-    body = JSON.parse(text);
+    const buf = await req.arrayBuffer();
+    if (buf.byteLength > MAX_BYTES) return new NextResponse(null, { status: 413 });
+    body = JSON.parse(new TextDecoder().decode(buf));
   } catch {
     return new NextResponse(null, { status: 400 });
   }
   if (!isPageUsageSend(body)) return new NextResponse(null, { status: 400 });
   const u = body;
-  const supabase = db();
-  const isView = u.page === "vues" && u.detail !== "" && viewBySlug.get(u.detail)?.ready === true;
-  const [page, view] = await Promise.all([
-    supabase.rpc("page_usage_add", { p_page: u.page, p_detail: u.detail, p_visit: u.visit, p_seconds: u.seconds, p_scroll: u.scroll, p_deep: u.deep }),
-    isView && u.seconds > 0 ? supabase.rpc("view_usage_time", { p_view: u.detail, p_seconds: u.seconds }) : Promise.resolve({ error: null }),
-  ]);
-  if (page.error) console.error("page_usage_add", page.error.code, page.error.message);
-  if (view.error) console.error(`view_usage_time(${u.detail})`, view.error.message);
-  if (page.error || view.error) return new NextResponse(null, { status: 500 });
+  // Jour de Dubaï : aujourd'hui, ou hier pour un envoi parti juste avant minuit
+  const now = Date.now();
+  if (u.day !== dubaiDay(new Date(now)) && u.day !== dubaiDay(new Date(now - 86_400_000))) return new NextResponse(null, { status: 400 });
+  const viewTime = u.page === "vues" && u.detail !== "" && viewBySlug.get(u.detail)?.ready === true;
+  const { error } = await db().rpc("page_usage_add", {
+    p_page: u.page, p_detail: u.detail, p_day: u.day, p_visit: u.visit, p_seconds: u.seconds, p_scroll: u.scroll, p_deep: u.deep, p_view_time: viewTime,
+  });
+  if (error) {
+    console.error("page_usage_add", error.code, error.message);
+    return new NextResponse(null, { status: 500 });
+  }
   return new NextResponse(null, { status: 204 });
 }

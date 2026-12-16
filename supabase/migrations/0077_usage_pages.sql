@@ -24,18 +24,24 @@ alter table public.page_usage enable row level security;
 revoke all on public.page_usage from public, anon, authenticated;
 grant select, insert, update on public.page_usage to service_role;
 
--- Ajoute un envoi du navigateur au jour en cours. Le navigateur envoie la visite une seule fois (p_visit),
--- puis seulement ce qui a changé depuis le dernier envoi : secondes en plus, pourcentage de défilement en plus.
+-- Ajoute un envoi du navigateur au jour donné (Dubaï, vérifié par le site : aujourd'hui ou hier).
+-- Le navigateur envoie la visite une seule fois par jour (p_visit), puis seulement ce qui a changé depuis
+-- le dernier envoi : secondes en plus, pourcentage de défilement en plus.
 -- Bornes : 30 minutes et 100 % par envoi, pour qu'un onglet oublié ou un envoi faussé ne pèse pas trop.
-create or replace function public.page_usage_add(p_page text, p_detail text, p_visit boolean, p_seconds int, p_scroll int, p_deep boolean)
+-- p_view_time : la page est une vue (/vues?v=…) ; son temps s'ajoute aussi à view_usage (lu dans Réglages),
+-- dans la même transaction (relecture Codex : jamais l'un sans l'autre). Comme view_usage_time (0044),
+-- aucune ouverture comptée et last_at inchangé.
+create or replace function public.page_usage_add(
+  p_page text, p_detail text, p_day date, p_visit boolean, p_seconds int, p_scroll int, p_deep boolean, p_view_time boolean
+)
 returns void
 language sql
 security invoker
 set search_path = ''
 as $$
-  insert into public.page_usage (page, detail, visits, seconds, scroll_sum, deep_visits)
+  insert into public.page_usage (page, detail, day, visits, seconds, scroll_sum, deep_visits)
   values (
-    p_page, coalesce(p_detail, ''),
+    p_page, coalesce(p_detail, ''), p_day,
     case when p_visit then 1 else 0 end,
     least(greatest(p_seconds, 0), 1800),
     least(greatest(p_scroll, 0), 100),
@@ -47,9 +53,27 @@ as $$
     scroll_sum = public.page_usage.scroll_sum + excluded.scroll_sum,
     deep_visits = public.page_usage.deep_visits + excluded.deep_visits,
     last_at = now();
+  insert into public.view_usage (view, day, opens, seconds)
+  select p_detail, p_day, 0, least(greatest(p_seconds, 0), 1800)
+  where p_view_time and p_page = 'vues' and p_seconds > 0
+  on conflict (view, day) do update
+    set seconds = public.view_usage.seconds + excluded.seconds;
 $$;
-revoke execute on function public.page_usage_add(text, text, boolean, int, int, boolean) from public, anon, authenticated;
-grant execute on function public.page_usage_add(text, text, boolean, int, int, boolean) to service_role;
+revoke execute on function public.page_usage_add(text, text, date, boolean, int, int, boolean, boolean) from public, anon, authenticated;
+grant execute on function public.page_usage_add(text, text, date, boolean, int, int, boolean, boolean) to service_role;
+
+-- Taille de la table, index compris, pour surveiller la base (lue au point hebdo)
+create or replace function public.page_usage_size()
+returns table (bytes bigint, rows bigint, pairs bigint)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select pg_total_relation_size('public.page_usage'), count(*), count(distinct (page, detail)) from public.page_usage;
+$$;
+revoke execute on function public.page_usage_size() from public, anon, authenticated;
+grant execute on function public.page_usage_size() to service_role;
 
 -- Totaux par page sur 7 et 30 jours (jours de Dubaï, aujourd'hui compris), calculés en base
 create or replace view public.page_usage_totals

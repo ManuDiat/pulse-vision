@@ -1,26 +1,25 @@
 "use client";
 import { useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { MAX_SECONDS, pageDetail, pageKey, type PageUsageSend } from "@/lib/page-usage";
+import { MAX_SECONDS, dubaiDay, pageDetail, pageKey, type PageUsageSend } from "@/lib/page-usage";
 
 /**
  * Usage des pages (toutes, vues comprises), sans action d'Emmanuel : une visite, le temps actif passé et
- * jusqu'où la page a été descendue. Temps actif = onglet visible et souris bougée, défilement, touche ou
- * toucher dans la dernière minute (un onglet oublié ne compte pas) ; même règle que l'ancien ViewTime des vues.
- * Envoi quand la page passe en arrière-plan, quand on change de page, et toutes les 5 minutes ;
- * chaque envoi ne porte que ce qui a changé depuis le précédent. Rien ne bloque la page si l'envoi échoue.
+ * jusqu'où la page a été descendue. Temps actif = onglet visible et souris bougée, clic, touche ou toucher
+ * dans la dernière minute (un onglet oublié ne compte pas) ; même règle que l'ancien ViewTime des vues.
+ * Envoi quand la page passe en arrière-plan, quand on change de page, et toutes les 5 minutes ; chaque envoi
+ * ne porte que ce qui a changé depuis le précédent, et un envoi refusé est remis dans les compteurs.
+ * Relecture Codex (16/12) :
+ * - la profondeur n'est lue que pendant la visite (défilement, toutes les 5 s), jamais au moment du départ,
+ *   où l'écran montre déjà la page suivante ; elle se calcule sur la hauteur la plus récente de la page,
+ *   pour qu'une page qui grandit après coup ne reste pas figée à 100 % ;
+ * - une visite à cheval sur minuit (Dubaï) devient une nouvelle visite le lendemain, avec son jour envoyé ;
+ * - un retour sur l'onglet ou une page restaurée par « Précédent » ne compte pas d'activité sans geste réel.
+ * Rien ne bloque la page si l'envoi échoue.
  */
 const IDLE_MS = 60_000;
 const TICK_MS = 5_000;
 const URL_API = "/api/usage-page";
-
-/** Point le plus bas atteint dans la page, en %, ou null tant que le squelette de chargement est affiché */
-function depthNow(): number | null {
-  if (document.querySelector("[data-pv-loading]")) return null;
-  const h = document.documentElement.scrollHeight;
-  if (!h) return null;
-  return Math.max(0, Math.min(100, Math.round(((window.scrollY + window.innerHeight) / h) * 100)));
-}
 
 export function PageUsage() {
   const pathname = usePathname();
@@ -29,78 +28,134 @@ export function PageUsage() {
   const detail = pageDetail(pathname, new URLSearchParams(search.toString()));
 
   useEffect(() => {
+    let alive = true;
     let acc = 0;
     let visible = document.visibilityState === "visible";
+    // Le clic ou l'adresse tapée qui a ouvert la page est un geste réel
     let lastActive = performance.now();
     let lastTick = lastActive;
+    let day = dubaiDay();
     let visitSent = false;
-    let maxDepth = 0;
+    let maxBottom = 0; // point le plus bas vu, en pixels depuis le haut de la page
+    let height = 0; // hauteur de la page à la dernière lecture
     let sentDepth = 0;
     let deepSent = false;
+
     const tick = () => {
       const now = performance.now();
       if (visible) acc += Math.max(0, Math.min(now, lastActive + IDLE_MS) - Math.max(lastTick, lastActive));
       lastTick = now;
     };
+    /** Lecture de l'écran : seulement pendant la visite, jamais pendant le chargement */
     const measure = () => {
-      const d = depthNow();
-      if (d !== null && d > maxDepth) maxDepth = d;
+      if (!alive || document.querySelector("[data-pv-loading]")) return;
+      const h = document.documentElement.scrollHeight;
+      if (!h) return;
+      height = h;
+      maxBottom = Math.max(maxBottom, window.scrollY + window.innerHeight);
     };
+    const depth = () => (height ? Math.min(100, (maxBottom / height) * 100) : 0);
     const active = () => {
       tick();
       lastActive = performance.now();
     };
-    const onScroll = () => {
-      active();
-      measure();
-    };
     const send = (leaving: boolean) => {
       tick();
-      measure();
-      const seconds = Math.min(Math.floor(acc / 1000), MAX_SECONDS);
-      const scroll = Math.max(0, maxDepth - sentDepth);
-      const deep = !deepSent && maxDepth >= 75;
+      const today = dubaiDay();
+      if (today !== day) {
+        // Minuit passé : ce qui suit compte comme une nouvelle visite du nouveau jour
+        day = today;
+        visitSent = false;
+        sentDepth = 0;
+        deepSent = false;
+      }
+      // Au départ, la fraction de seconde restante est arrondie plutôt que perdue
+      const seconds = Math.min(leaving ? Math.round(acc / 1000) : Math.floor(acc / 1000), MAX_SECONDS);
+      const d = depth();
+      const scroll = Math.max(0, Math.round(d) - sentDepth);
+      const deep = !deepSent && d >= 75;
       const visit = !visitSent;
       if (!visit && seconds < 1 && scroll === 0 && !deep) return;
       acc -= seconds * 1000;
       visitSent = true;
-      sentDepth = maxDepth;
+      sentDepth += scroll;
       if (deep) deepSent = true;
-      const payload: PageUsageSend = { page, detail, visit, seconds, scroll, deep };
+      const payload: PageUsageSend = { page, detail, day, visit, seconds, scroll, deep };
       const body = JSON.stringify(payload);
+      const undo = () => {
+        if (day !== payload.day) return; // un autre jour a commencé : la mesure est perdue
+        acc += seconds * 1000;
+        if (visit) visitSent = false;
+        sentDepth -= scroll;
+        if (deep) deepSent = false;
+      };
       try {
         if (leaving && navigator.sendBeacon?.(URL_API, new Blob([body], { type: "text/plain;charset=UTF-8" }))) return;
-        void fetch(URL_API, { method: "POST", body, keepalive: true, credentials: "same-origin", headers: { "content-type": "text/plain;charset=UTF-8" } }).catch(() => undefined);
+        void fetch(URL_API, { method: "POST", body, keepalive: true, credentials: "same-origin", headers: { "content-type": "text/plain;charset=UTF-8" } })
+          .then((r) => {
+            if (!r.ok && r.status >= 500) undo();
+          })
+          .catch(undo);
       } catch {
-        // Mesure perdue, sans effet sur la page
+        undo();
       }
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
+        measure();
         send(true);
         visible = false;
       } else {
         tick();
         visible = true;
-        lastActive = performance.now();
+        // Revenir sur l'onglet n'est pas une activité : il faut un geste
+        lastActive = -Infinity;
       }
     };
-    const onHide = () => send(true);
+    const onHide = () => {
+      measure();
+      send(true);
+      tick();
+      visible = false;
+    };
+    const onShow = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      // Page restaurée par « Précédent » : nouvelle visite, sans activité tant qu'il n'y a pas de geste
+      tick();
+      visible = document.visibilityState === "visible";
+      lastActive = -Infinity;
+      visitSent = false;
+      sentDepth = 0;
+      deepSent = false;
+      maxBottom = 0;
+      measure();
+    };
     const events = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"] as const;
     for (const e of events) window.addEventListener(e, active, { passive: true, capture: true });
-    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    // Le défilement ne compte pas comme activité (il peut venir du code), il sert à la profondeur
+    window.addEventListener("scroll", measure, { passive: true, capture: true });
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onHide);
-    const ticker = window.setInterval(tick, TICK_MS);
+    window.addEventListener("pageshow", onShow);
+    measure();
+    const first = window.setTimeout(measure, 1000);
+    const ticker = window.setInterval(() => {
+      tick();
+      measure();
+    }, TICK_MS);
     const flusher = window.setInterval(() => send(false), 5 * 60_000);
     return () => {
+      // L'écran montre déjà la page suivante : plus aucune lecture, on envoie ce qui a été vu
+      alive = false;
       for (const e of events) window.removeEventListener(e, active, { capture: true });
-      window.removeEventListener("scroll", onScroll, { capture: true });
+      window.removeEventListener("scroll", measure, { capture: true });
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onShow);
+      window.clearTimeout(first);
       window.clearInterval(ticker);
       window.clearInterval(flusher);
-      send(false);
+      send(true);
     };
   }, [page, detail]);
   return null;

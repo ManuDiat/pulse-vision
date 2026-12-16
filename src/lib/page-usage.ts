@@ -2,7 +2,7 @@
  * Usage des pages : forme d'un envoi, partagée par le navigateur (PageUsage) et l'API (/api/usage-page).
  * Aucune IA : une page, une précision, des secondes actives et un défilement.
  */
-export type PageUsageSend = { page: string; detail: string; visit: boolean; seconds: number; scroll: number; deep: boolean };
+export type PageUsageSend = { page: string; detail: string; day: string; visit: boolean; seconds: number; scroll: number; deep: boolean };
 
 export const PAGE_RE = /^[a-z0-9/_-]{1,60}$/;
 export const DETAIL_RE = /^[a-z0-9:_-]{0,60}$/;
@@ -11,11 +11,21 @@ export const MAX_SECONDS = 1800;
 
 const clean = (s: string | null, max = 50) => (s ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, max);
 
-/** Page vue : premier niveau de l'adresse (deux pour /archives/jour…), « briefing » pour l'accueil « / » */
+/** Pages du site mesurées (celles de la mise en page principale) ; toute autre adresse compte comme « autre » */
+const PAGES = new Set(["accueil", "archives", "bilans", "fil", "frise", "questions", "reglages", "tri", "vues"]);
+
+/** Page vue : premier niveau de l'adresse (« archives/jour » pour une journée d'archives), « briefing » pour « / » */
 export function pageKey(pathname: string): string {
-  const parts = pathname.toLowerCase().split("/").filter(Boolean).map((p) => clean(p, 30)).filter(Boolean);
+  const parts = pathname.toLowerCase().split("/").filter(Boolean);
   if (!parts.length) return "briefing";
-  return parts.slice(0, 2).join("/");
+  if (!PAGES.has(parts[0])) return "autre";
+  if (parts[0] === "archives" && parts[1] === "jour") return "archives/jour";
+  return parts[0];
+}
+
+/** Jour en cours à Dubaï (AAAA-MM-JJ), le jour des compteurs en base */
+export function dubaiDay(at = new Date()): string {
+  return new Date(at.getTime() + 4 * 3600_000).toISOString().slice(0, 10);
 }
 
 /**
@@ -42,6 +52,7 @@ export function isPageUsageSend(e: unknown): e is PageUsageSend {
   return (
     typeof r.page === "string" && PAGE_RE.test(r.page) &&
     typeof r.detail === "string" && DETAIL_RE.test(r.detail) &&
+    typeof r.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.day) &&
     typeof r.visit === "boolean" && typeof r.deep === "boolean" &&
     typeof r.seconds === "number" && Number.isInteger(r.seconds) && r.seconds >= 0 && r.seconds <= MAX_SECONDS &&
     typeof r.scroll === "number" && Number.isInteger(r.scroll) && r.scroll >= 0 && r.scroll <= 100 &&
