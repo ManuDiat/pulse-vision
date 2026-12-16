@@ -26,10 +26,45 @@ const short = (it: RegroupItem): RegroupItem => ({
   candidates: it.candidates.map((c) => ({ ...c, summary_fr: cut(c.summary_fr, SUMMARY_CAND) })),
 });
 
+/** Taille des lots de regroup_sem : ~7 ms par news au calme (0,35 s le lot), ~40 ms base chargée (2 s), sous les 3 s. */
+export const SEM_BATCH = 50;
+
+type SemPart = { sem: Record<string, number[]>; sem_fr: Record<string, FrNeighbour[]> };
+
+/** Voisines par le sens, lot par lot. Sans 'todo' (base pas encore passée à 0078), garde celles de regroup_recent. */
+export async function semInBatches(
+  todo: number[] | undefined,
+  frRecheck: number[],
+  token: string,
+  old: { sem?: Record<string, number[]>; sem_fr?: Record<string, FrNeighbour[]> } = {},
+  call: (ids: number[]) => Promise<SemPart> = async (ids) =>
+    (await rpcRetry("regroup_sem", { p_token: token, p_ids: ids }, "voisines par le sens", [10_000])) as SemPart,
+) {
+  const sem: Record<string, number[]> = { ...(old.sem ?? {}) };
+  const semFr: Record<string, FrNeighbour[]> = { ...(old.sem_fr ?? {}) };
+  const skipped: number[] = [];
+  const failedRecheck = new Set<number>();
+  if (!todo) return { sem, semFr, skipped, failedRecheck };
+  const again = new Set(frRecheck);
+  for (let i = 0; i < todo.length; i += SEM_BATCH) {
+    const ids = todo.slice(i, i + SEM_BATCH);
+    try {
+      const part = await call(ids);
+      Object.assign(sem, part.sem ?? {});
+      Object.assign(semFr, part.sem_fr ?? {});
+    } catch (e) {
+      console.warn(`Voisines par le sens indisponibles pour ${ids.length} news (${e instanceof Error ? e.message : e}) ; gardées pour le passage suivant.`);
+      for (const id of ids) (again.has(id) ? failedRecheck.add(id) : skipped.push(id));
+    }
+  }
+  return { sem, semFr, skipped, failedRecheck };
+}
+
 export async function prepare(out: string, token: string) {
   const data = (await rpcRetry("regroup_recent", { p_token: token }, "lecture des news notées")) as {
     as_of: string;
     news: RegroupRow[];
+    todo?: number[];
     sem?: Record<string, number[]>;
     sem_fr?: Record<string, FrNeighbour[]>;
     sem_skipped?: number[];
@@ -37,8 +72,13 @@ export async function prepare(out: string, token: string) {
   };
   // sem : voisines par le sens (empreintes gratuites) au seuil, en plus des mots partagés ;
   // sem_fr : voisines françaises par rang (0068), ajoutées après les 5 places ; fr_recheck : news déjà examinées
-  // dont l'empreinte française est arrivée depuis, relues une fois avec ces seules voisines
-  const { items, deferred, recheck } = pairsToCheck(data.news, data.sem ?? {}, data.sem_skipped ?? [], data.sem_fr ?? {}, data.fr_recheck ?? []);
+  // dont l'empreinte française est arrivée depuis, relues une fois avec ces seules voisines.
+  // Depuis 0078 (16/12), les voisines se demandent à part, par lots (regroup_sem) : les 400 recherches d'un coup
+  // dépassaient le délai de 3 s de la base, même au calme. Un lot en échec ne perd rien : ses news jamais
+  // examinées sont gardées pour le passage suivant, ses relectures attendent aussi.
+  const { sem, semFr, skipped, failedRecheck } = await semInBatches(data.todo, data.fr_recheck ?? [], token, data);
+  const frRecheck = (data.fr_recheck ?? []).filter((id) => !failedRecheck.has(id));
+  const { items, deferred, recheck } = pairsToCheck(data.news, sem, [...(data.sem_skipped ?? []), ...skipped], semFr, frRecheck);
   const cands: Record<string, number[]> = {};
   // Les news jamais examinées sans doublon possible sont marquées examinées tout de suite
   for (const n of data.news) if (!n[5] && !deferred.has(n[0])) cands[String(n[0])] = [];
