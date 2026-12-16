@@ -13,7 +13,8 @@ import { MAX_SECONDS, dubaiDay, pageDetail, pageKey, type PageUsageSend } from "
  * - la profondeur n'est lue que pendant la visite (défilement, toutes les 5 s), jamais au moment du départ,
  *   où l'écran montre déjà la page suivante ; elle se calcule sur la hauteur la plus récente de la page,
  *   pour qu'une page qui grandit après coup ne reste pas figée à 100 % ;
- * - une visite à cheval sur minuit (Dubaï) devient une nouvelle visite le lendemain, avec son jour envoyé ;
+ * - à minuit (Dubaï), le reste de la veille part sous la veille, puis le lendemain repart de zéro ; une nouvelle
+ *   visite n'y est comptée qu'avec du temps actif (pas pour un onglet resté caché toute la nuit) ;
  * - un retour sur l'onglet ou une page restaurée par « Précédent » ne compte pas d'activité sans geste réel.
  * Rien ne bloque la page si l'envoi échoue.
  */
@@ -40,6 +41,7 @@ export function PageUsage() {
     let height = 0; // hauteur de la page à la dernière lecture
     let sentDepth = 0;
     let deepSent = false;
+    let carried = false; // visite ouverte par le passage de minuit, pas par Emmanuel
 
     const tick = () => {
       const now = performance.now();
@@ -59,16 +61,8 @@ export function PageUsage() {
       tick();
       lastActive = performance.now();
     };
-    const send = (leaving: boolean) => {
-      tick();
-      const today = dubaiDay();
-      if (today !== day) {
-        // Minuit passé : ce qui suit compte comme une nouvelle visite du nouveau jour
-        day = today;
-        visitSent = false;
-        sentDepth = 0;
-        deepSent = false;
-      }
+    /** Envoie ce qui a changé, sous le jour en cours des compteurs */
+    const emit = (leaving: boolean) => {
       // Au départ, la fraction de seconde restante est arrondie plutôt que perdue
       const seconds = Math.min(leaving ? Math.round(acc / 1000) : Math.floor(acc / 1000), MAX_SECONDS);
       const d = depth();
@@ -76,8 +70,12 @@ export function PageUsage() {
       const deep = !deepSent && d >= 75;
       const visit = !visitSent;
       if (!visit && seconds < 1 && scroll === 0 && !deep) return;
+      // Visite ouverte par le passage de minuit : seulement s'il y a eu du temps actif ce jour-là
+      // (un onglet resté caché toute la nuit ne crée pas de visite le lendemain)
+      if (visit && carried && seconds < 1) return;
       acc -= seconds * 1000;
       visitSent = true;
+      carried = false;
       sentDepth += scroll;
       if (deep) deepSent = true;
       const payload: PageUsageSend = { page, detail, day, visit, seconds, scroll, deep };
@@ -99,6 +97,29 @@ export function PageUsage() {
       } catch {
         undo();
       }
+    };
+    /**
+     * Minuit passé (Dubaï) : le reste de la veille part sous la veille (au plus 5 s de temps actif mal rangé,
+     * le pas de l'horloge), puis tout repart de zéro pour le nouveau jour : visite, temps, profondeur.
+     */
+    const rollover = () => {
+      const today = dubaiDay();
+      if (today === day) return;
+      emit(false);
+      day = today;
+      acc = 0;
+      visitSent = false;
+      carried = true;
+      sentDepth = 0;
+      deepSent = false;
+      maxBottom = 0;
+      height = 0;
+      if (visible) measure();
+    };
+    const send = (leaving: boolean) => {
+      tick();
+      rollover();
+      emit(leaving);
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
@@ -141,6 +162,7 @@ export function PageUsage() {
     const first = window.setTimeout(measure, 1000);
     const ticker = window.setInterval(() => {
       tick();
+      rollover();
       measure();
     }, TICK_MS);
     const flusher = window.setInterval(() => send(false), 5 * 60_000);
