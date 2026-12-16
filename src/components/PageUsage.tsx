@@ -57,8 +57,11 @@ export function PageUsage() {
       maxBottom = Math.max(maxBottom, window.scrollY + window.innerHeight);
     };
     const depth = () => (height ? Math.min(100, (maxBottom / height) * 100) : 0);
+    // rollover est défini plus bas : appelé ici seulement après le montage (relecture Codex 3 : un geste juste
+    // après minuit, minuteurs en pause dans un onglet caché, doit compter pour le nouveau jour)
     const active = () => {
       tick();
+      rollover();
       lastActive = performance.now();
     };
     /** Envoie ce qui a changé, sous le jour en cours des compteurs */
@@ -129,6 +132,7 @@ export function PageUsage() {
       } else {
         tick();
         visible = true;
+        rollover();
         // Revenir sur l'onglet n'est pas une activité : il faut un geste
         lastActive = -Infinity;
       }
