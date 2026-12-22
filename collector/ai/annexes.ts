@@ -64,6 +64,9 @@ type State = "ok" | "rien à faire" | "à corriger" | "échec technique" | "à r
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** Message sur une ligne pour le bilan : la raison d'un refus est souvent après la première ligne */
+const oneLine = (t: string) => t.trim().replace(/ ?:\s*\n\s*/, " : ").replace(/\s*\n\s*/g, " ; ");
+
 /** Nombre d'éléments à traiter dans une section préparée */
 function count(section: unknown): number {
   const s = (section ?? {}) as { items?: unknown; dossiers?: unknown };
@@ -214,7 +217,7 @@ async function apply(resultsFile: string, pendingFile: string, token: string, re
   console.log("\nBilan des étapes annexes :");
   for (const step of STEPS) {
     const s = states.get(step.key)!;
-    console.log(`- ${step.key} : ${s.state}${s.detail ? ` (${s.detail.split("\n")[0]})` : ""}`);
+    console.log(`- ${step.key} : ${s.state}${s.detail ? ` (${oneLine(s.detail)})` : ""}`);
   }
   const toFix = STEPS.filter((s) => states.get(s.key)!.state === "à corriger");
   const broken = STEPS.filter((s) => states.get(s.key)!.state === "échec technique");

@@ -1,0 +1,11 @@
+/** Texte ramené à `max` caractères au plus : coupé à la dernière phrase entière, sinon au dernier mot, avec « … ». */
+export function shorten(text: string, max: number): string {
+  const t = text.trim();
+  if (t.length <= max) return t;
+  const ends = [...t.slice(0, max + 1).matchAll(/[.!?…](?=\s)/g)].map((m) => m.index + 1);
+  const end = ends.at(-1) ?? 0;
+  if (end >= max / 2) return t.slice(0, end);
+  const cut = t.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space >= max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/, "")}…`;
+}

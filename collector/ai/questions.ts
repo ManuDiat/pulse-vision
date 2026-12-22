@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
 import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
+import { shorten } from "../lib/shorten";
 
 type Pending = { id: number; version: string; question: string; news: { id: number }[] }[];
 const STATUS = new Set(["ouverte", "partielle", "repondue"]);
@@ -34,50 +35,71 @@ export async function prepare(out: string, token: string) {
   console.log(`${items.length} question(s), ${items.reduce((t, q) => t + (q.news?.length ?? 0), 0)} news à trier → ${out}`);
 }
 
-export async function apply(resultsFile: string, pendingFile: string, token: string) {
-  const pending = (JSON.parse(readFileSync(pendingFile, "utf8")) as { items: Pending }).items;
-  const byId = new Map(pending.map((q) => [q.id, new Set((q.news ?? []).map((n) => n.id))]));
-  const versionOf = new Map(pending.map((q) => [q.id, q.version]));
-  const raw = JSON.parse(readFileSync(resultsFile, "utf8")) as unknown;
-  if (!Array.isArray(raw)) throw new InputError(`${resultsFile} doit contenir un tableau JSON (éventuellement vide).`);
+/**
+ * Vérifie le tri question par question : une question mal formée n'emporte pas les autres. Un texte trop long est
+ * raccourci (22/12 : un résumé de 440 caractères pour 400 avait fait refuser les deux questions).
+ */
+export function checkResults(raw: unknown[], pending: Pending) {
+  const byId = new Map(pending.map((q) => [q.id, q]));
   const errors: string[] = [];
   const seen = new Set<number>();
-  const items = raw.map((r, i) => {
+  const items: Record<string, unknown>[] = [];
+  raw.forEach((r, i) => {
     const o = (r ?? {}) as { id?: unknown; judged?: unknown; hits?: unknown; status?: unknown; summary?: unknown; open?: unknown };
-    const news = Number.isInteger(o.id) ? byId.get(o.id as number) : undefined;
-    if (!news) errors.push(`élément ${i} : question ${String(o.id)} absente du lot`);
-    else if (seen.has(o.id as number)) errors.push(`élément ${i} : question ${String(o.id)} en double`);
-    else seen.add(o.id as number);
-    const judged = Array.isArray(o.judged) ? o.judged : [];
-    if (!Array.isArray(o.judged)) errors.push(`élément ${i} : judged doit être un tableau d'ids`);
-    for (const j of judged) if (!Number.isInteger(j) || !news?.has(j as number)) errors.push(`élément ${i} : news ${String(j)} absente de la question`);
-    const hits = Array.isArray(o.hits) ? (o.hits as { id?: unknown; apport?: unknown }[]) : [];
-    if (!Array.isArray(o.hits)) errors.push(`élément ${i} : hits doit être un tableau (éventuellement vide)`);
+    const q = Number.isInteger(o.id) ? byId.get(o.id as number) : undefined;
+    if (!q) return void errors.push(`élément ${i} : question ${String(o.id)} absente du lot`);
+    if (seen.has(q.id)) return void errors.push(`élément ${i} : question ${q.id} en double`);
+    seen.add(q.id);
+    const news = new Set((q.news ?? []).map((n) => n.id));
+    const bad: string[] = [];
+    if (!Array.isArray(o.judged)) bad.push("judged doit être un tableau d'ids");
+    if (!Array.isArray(o.hits)) bad.push("hits doit être un tableau (éventuellement vide)");
+    const judged = Array.isArray(o.judged) ? (o.judged as unknown[]) : [];
+    for (const j of judged) if (!news.has(j as number)) bad.push(`news ${String(j)} absente de la question`);
+    const hits = (Array.isArray(o.hits) ? (o.hits as { id?: unknown; apport?: unknown }[]) : []).map((h) => ({
+      id: h?.id as number,
+      apport: typeof h?.apport === "string" ? shorten(h.apport, 300) : "",
+    }));
     for (const h of hits) {
-      if (!Number.isInteger(h?.id) || !news?.has(h.id as number)) errors.push(`élément ${i} : news retenue ${String(h?.id)} absente de la question`);
-      const a = typeof h?.apport === "string" ? h.apport.trim() : "";
-      if (a.length < 10 || a.length > 300) errors.push(`élément ${i} : apport de la news ${String(h?.id)} de 10 à 300 caractères attendu`);
+      if (!news.has(h.id)) bad.push(`news retenue ${String(h.id)} absente de la question`);
+      if (h.apport.length < 10) bad.push(`apport de la news ${String(h.id)} de 10 à 300 caractères attendu`);
     }
+    const summary = typeof o.summary === "string" ? shorten(o.summary, 400) : "";
     if (hits.length) {
-      if (typeof o.status !== "string" || !STATUS.has(o.status)) errors.push(`élément ${i} : status ouverte, partielle ou repondue attendu`);
-      if (typeof o.summary !== "string" || !o.summary.trim() || o.summary.length > 400) errors.push(`élément ${i} : summary de 1 à 400 caractères attendu`);
-      if (o.open !== null && (typeof o.open !== "string" || o.open.length > 300)) errors.push(`élément ${i} : open = texte de 300 caractères au plus, ou null`);
+      if (typeof o.status !== "string" || !STATUS.has(o.status)) bad.push("status ouverte, partielle ou repondue attendu");
+      if (!summary) bad.push("summary de 1 à 400 caractères attendu");
+      if (o.open !== null && typeof o.open !== "string") bad.push("open = texte de 300 caractères au plus, ou null");
     }
     // Les news retenues sont lues aussi
-    const all = new Set<number>([...judged.filter((j) => Number.isInteger(j)) as number[], ...hits.map((h) => h.id as number)]);
-    if (news && all.size < news.size) errors.push(`élément ${i} : ${news.size - all.size} news de la question ni lues ni retenues (les mettre dans judged)`);
-    return hits.length
-      ? { id: o.id, version: versionOf.get(o.id as number), judged: [...all], hits: hits.map((h) => ({ id: h.id, apport: String(h.apport).trim() })), status: o.status, summary: String(o.summary).trim(), open: typeof o.open === "string" ? o.open.trim() : null }
-      : { id: o.id, version: versionOf.get(o.id as number), judged: [...all], hits: [], status: null, summary: null, open: null };
+    const all = new Set<number>([...(judged as number[]), ...hits.map((h) => h.id)]);
+    const missing = [...news].filter((id) => !all.has(id)).length;
+    if (missing) bad.push(`${missing} news ni lues ni retenues (les mettre dans judged)`);
+    if (bad.length) return void errors.push(...bad.map((b) => `question ${q.id} : ${b}`));
+    items.push(
+      hits.length
+        ? { id: q.id, version: q.version, judged: [...all], hits, status: o.status, summary, open: typeof o.open === "string" ? shorten(o.open, 300) : null }
+        : { id: q.id, version: q.version, judged: [...all], hits: [], status: null, summary: null, open: null },
+    );
   });
   // Chaque question du lot doit avoir son résultat (sinon ses news restent en attente sans qu'on le voie)
   for (const q of pending) if (!seen.has(q.id) && (q.news?.length ?? 0) > 0) errors.push(`question ${q.id} absente des résultats`);
-  if (errors.length) throw new InputError("Tri des questions refusé :\n" + errors.join("\n"));
-  if (!items.length) return console.log("Rien à envoyer.");
-  const res = must(await publicDb().rpc("questions_apply", { p_token: token, p_items: items }), "enregistrement du tri des questions") as { judged: number; hits: number; stale: number };
-  console.log(`${res.judged} news triées, ${res.hits} retenues pour une question.`);
-  if (res.stale) console.log(`${res.stale} question(s) modifiée(s) ou rangée(s) depuis la préparation : tri ignoré, elles reviendront au prochain passage.`);
-  return res.judged;
+  return { items, errors };
+}
+
+export async function apply(resultsFile: string, pendingFile: string, token: string) {
+  const pending = (JSON.parse(readFileSync(pendingFile, "utf8")) as { items: Pending }).items;
+  const raw = JSON.parse(readFileSync(resultsFile, "utf8")) as unknown;
+  if (!Array.isArray(raw)) throw new InputError(`${resultsFile} doit contenir un tableau JSON (éventuellement vide).`);
+  const { items, errors } = checkResults(raw, pending);
+  let judged = 0;
+  if (items.length) {
+    const res = must(await publicDb().rpc("questions_apply", { p_token: token, p_items: items }), "enregistrement du tri des questions") as { judged: number; hits: number; stale: number };
+    judged = res.judged;
+    console.log(`${res.judged} news triées, ${res.hits} retenues pour une question.`);
+    if (res.stale) console.log(`${res.stale} question(s) modifiée(s) ou rangée(s) depuis la préparation : tri ignoré, elles reviendront au prochain passage.`);
+  } else if (!errors.length) console.log("Rien à envoyer.");
+  if (errors.length) throw new InputError("Tri des questions refusé en partie :\n" + errors.join("\n"), items.length ? judged : undefined);
+  return judged;
 }
 
 async function main() {
