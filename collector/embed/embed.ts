@@ -186,7 +186,7 @@ async function runSteps(stats: Record<string, number>) {
   // les liens orphelins sont retirés, puis le bilan des émetteurs est recalculé sur 30 jours
   // Petits lots : une recherche de voisines va de 1 à 40 ms selon la charge de la base
   const LINK_PAGE = 200;
-  for (let round = 0; round < 40; round++) {
+  for (let round = 0; round < 50; round++) {
     const n = must(await db().rpc("semantic_links_link", { p_min: LINK_MIN, p_limit: LINK_PAGE }), "liens de sens") as number;
     if (!n) break;
     links += n;

@@ -63,13 +63,16 @@ async function exportDay(supabase: SupabaseClient, day: string): Promise<TextRow
   let bytes = 0;
   for (let after = 0; ; ) {
     const rows = must(await supabase.rpc("article_texts_page", { p_day: day, p_after: after, p_limit: PAGE }), `textes du ${day}`) as TextRow[];
+    // Jusqu'à une page vide : une réponse raccourcie par l'API ne fait oublier aucun texte
+    if (!rows.length) return out;
     for (const r of rows) {
       bytes += Buffer.byteLength(r.content);
       if (bytes > MAX_RAW_BYTES) throw new Error(`${day} : plus de ${MAX_RAW_BYTES / 1024 ** 2} Mio de textes`);
       out.push({ ...r, id: Number(r.id), cluster_id: Number(r.cluster_id) });
     }
-    if (rows.length < PAGE) return out;
-    after = out[out.length - 1].id;
+    const last = out[out.length - 1].id;
+    if (!Number.isSafeInteger(last) || last <= after) throw new Error(`${day} : pagination incohérente (${last} après ${after})`);
+    after = last;
   }
 }
 
@@ -132,7 +135,7 @@ async function main() {
   for (const t of todo) {
     try {
       const r = await archiveTextDay(supabase, gh, t);
-      if (r.texts) console.log(`${t.day} : ${r.name} vérifié (${r.texts} textes, ${(r.bytes / 1024).toFixed(0)} Ko), ${r.cleared} vidés de la base`);
+      if (r.texts) console.log(`${t.day} : ${r.name} vérifié (${r.texts} textes, ${(r.bytes / 1024).toFixed(0)} Ko), ${r.cleared} vidés de la base${r.cleared < r.texts ? ` (${r.texts - r.cleared} changés entre-temps, laissés tels quels)` : ""}`);
     } catch (e) {
       // Un jour en échec garde ses textes en base et sera repris au passage suivant
       failed++;
