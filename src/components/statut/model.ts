@@ -8,8 +8,11 @@ import { DB_LIMIT_MB, DB_WARN_MB, NOTATION_EVERY, NOTATION_HOUR, SCHEDULE, type 
 export const MIN = 60_000;
 export const HOUR = 3_600_000;
 const DUBAI_OFFSET_MIN = 240;
-/** File de tri au-delà de laquelle une réserve s'affiche */
-export const QUEUE_HIGH = 150;
+/**
+ * File de tri au-delà de laquelle une réserve s'affiche. Le tri passe toutes les 4 heures et note jusqu'à 400 news :
+ * la file monte normalement vers 400 juste avant un passage.
+ */
+export const QUEUE_HIGH = 600;
 /** Retard toléré avant de déclarer une collecte manquée (incident) */
 const MISS_AFTER = 20 * MIN;
 /** Une collecte dure 3 à 4 minutes et n'écrit son compte rendu qu'à la fin : avant, on la présume en cours */

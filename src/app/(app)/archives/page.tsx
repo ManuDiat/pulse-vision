@@ -162,7 +162,7 @@ export default async function Archives({ searchParams }: { searchParams: Promise
           <div className="flex flex-col gap-1">
             <p className="m-0 inline-flex items-center gap-1.5 text-sm font-semibold uppercase tracking-widest text-accent">
               {liked ? <IconInteresting size={16} /> : topic ? <IconFollow size={16} /> : <IconArchive size={16} />}
-              {liked ? "Gardés pour toujours" : topic ? "Chronologie du sujet" : "30 jours complets, puis mémoire longue"}
+              {liked ? "Gardés pour toujours" : topic ? "Chronologie du sujet" : "30 jours complets (texte des articles : 7 jours), puis mémoire longue"}
             </p>
             <h1 className="m-0 font-serif text-4xl font-bold">{title}</h1>
             {topic && (

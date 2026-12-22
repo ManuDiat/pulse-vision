@@ -20,16 +20,24 @@ const MIN_PAGE_CHARS = 500;
 /** Pages qu'on ne lit pas : vidéos, PDF, dépôts, fiches de modèles, discussions, papiers arXiv. */
 const SKIP_HOSTS = /(^|\.)(youtube\.com|youtu\.be|github\.com|huggingface\.co|arxiv\.org|news\.ycombinator\.com|reddit\.com|x\.com|twitter\.com|linkedin\.com)$/i;
 
+/**
+ * Texte que la base accepte : sans caractère nul (PostgreSQL le refuse, l'article repartait en échec à chaque
+ * collecte), borné, sans moitié d'emoji laissée par la coupe.
+ */
+export function storable(s: string, max = MAX_CHARS): string {
+  return s.replace(/\u0000/g, "").slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+}
+
 /** Texte brut propre : paragraphes séparés par une ligne vide, espaces normalisés, longueur bornée. */
 export function cleanText(s: string | null | undefined): string | null {
   if (!s) return null;
   const text = s
-    .replace(/\r/g, "")
+    .replace(/[\r\u0000]/g, "")
     .split(/\n\s*\n/)
     .map((p) => p.replace(/\s+/g, " ").trim())
     .filter(Boolean)
     .join("\n\n");
-  return text ? text.slice(0, MAX_CHARS) : null;
+  return text ? storable(text) : null;
 }
 
 /** HTML → texte, en gardant les paragraphes. */
