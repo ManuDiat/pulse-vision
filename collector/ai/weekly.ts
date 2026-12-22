@@ -6,7 +6,7 @@
 //                                              qui doit porter la même semaine que weekly-pending.json du même dossier
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { must, publicDb } from "../lib/db";
+import { must, publicDb, rpcRetry } from "../lib/db";
 
 type Brief = {
   week_start: string;
@@ -47,7 +47,7 @@ async function main() {
   const [mode, file] = process.argv.slice(2);
   if (mode === "claim") {
     const out = join(dirname(file ?? "weekly-pending.json"), "weekly-pending.json");
-    const data = must(await publicDb().rpc("weekly_claim", { p_token: token() }), "lecture de la semaine") as {
+    const data = (await rpcRetry("weekly_claim", { p_token: token() }, "lecture de la semaine")) as {
       week_start: string;
       already_published: boolean;
       news?: unknown[];

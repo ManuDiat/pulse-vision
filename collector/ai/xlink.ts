@@ -4,12 +4,32 @@
 //   npm run xlink -- prepare [ai-xlink.json]                       propose les news proches de chaque post X seul
 //   npm run xlink -- apply [ai-xlink-results.json] [ai-xlink.json]  envoie les décisions de l'IA
 import { readFileSync, writeFileSync } from "node:fs";
-import { must, publicDb, rpcRetry } from "../lib/db";
+import { isDbTimeout, must, publicDb, rpcRetry } from "../lib/db";
 import { InputError, isMain } from "../lib/cli";
 import { logStep } from "../lib/steplog";
 import { matchPosts, type NewsRow, type XRow } from "./xlink-match";
 import type { FrNeighbour } from "./voisines-fr";
 import { applyInBatches } from "./apply-lots";
+
+/** Posts par appel de xlink_sem_fr : ~770 pages lues par post, soit ~0,1 s le lot de 20 au calme et ~2 s base chargée,
+ *  sous les 3 s de la clé publique (les lots de 100 les dépassaient par moments). */
+export const SEM_FR_BATCH = 20;
+
+type SemFrAnswer = { data: unknown; error: { message: string; code?: string } | null };
+
+/** Voisines françaises, lot par lot. Un lot qui dépasse le délai est redemandé une fois (le premier appel a chauffé
+ *  le cache) ; un lot en échec est sauté : les candidates des mots suffisent pour ce passage. */
+export async function semFrInBatches(ids: number[], call: (ids: number[]) => PromiseLike<SemFrAnswer>) {
+  const out: Record<string, FrNeighbour[]> = {};
+  for (let i = 0; i < ids.length; i += SEM_FR_BATCH) {
+    const lot = ids.slice(i, i + SEM_FR_BATCH);
+    let res = await call(lot);
+    if (isDbTimeout(res.error)) res = await call(lot);
+    if (res.error) console.warn(`Voisines françaises indisponibles pour un lot de ${lot.length} posts X : ${res.error.message}`);
+    else Object.assign(out, res.data as Record<string, FrNeighbour[]>);
+  }
+  return out;
+}
 
 export async function prepare(out: string, token: string) {
   const data = (await rpcRetry("xlink_recent", { p_token: token }, "lecture des posts et des news")) as {
@@ -21,15 +41,11 @@ export async function prepare(out: string, token: string) {
   };
   // sem_fr : voisines françaises par rang (0068), ajoutées aux candidates des mots ; fr_new : posts dont
   // l'empreinte française est arrivée depuis leur dernier examen. Depuis 0072, les voisines se demandent à part,
-  // par lots de 100 posts (xlink_recent seul approchait le délai de 3 s de la base). Un lot en échec est sauté :
-  // les candidates des mots suffisent pour ce passage.
-  const semFr: Record<string, FrNeighbour[]> = { ...(data.sem_fr ?? {}) };
-  const ids = data.x.map((x) => x[0]);
-  for (let i = 0; i < ids.length; i += 100) {
-    const { data: part, error } = await publicDb().rpc("xlink_sem_fr", { p_token: token, p_ids: ids.slice(i, i + 100) });
-    if (error) console.warn(`Voisines françaises indisponibles pour un lot de posts X : ${error.message}`);
-    else Object.assign(semFr, part as Record<string, FrNeighbour[]>);
-  }
+  // par petits lots (xlink_recent seul approchait le délai de 3 s de la base).
+  const semFr = {
+    ...(data.sem_fr ?? {}),
+    ...(await semFrInBatches(data.x.map((x) => x[0]), (ids) => publicDb().rpc("xlink_sem_fr", { p_token: token, p_ids: ids }))),
+  };
   const items = matchPosts(data.x, data.news, semFr, data.fr_new ?? []);
   const cands: Record<string, number[]> = {};
   for (const x of data.x) cands[String(x[0])] = [];
