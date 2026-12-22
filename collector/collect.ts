@@ -1,7 +1,7 @@
 // Collecte horaire : lit toutes les sources actives, dédoublonne, regroupe
 // les articles qui parlent de la même news et calcule la popularité.
 // Lancement : npm run collect   (variables SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY)
-import { db, isDbTimeout, must } from "./lib/db";
+import { db, isDbTimeout, must, onceMoreOnTimeout } from "./lib/db";
 import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
 import { articleText, htmlToText, linkHosts, storable } from "./lib/fulltext";
@@ -657,7 +657,7 @@ async function main() {
       });
       // Tendances : compte des news par semaine terminée
       await step("tendances", async () => {
-        must(await supabase.rpc("refresh_weekly_counts", { p_recent: 2 }), "tendances");
+        must(await onceMoreOnTimeout(() => supabase.rpc("refresh_weekly_counts", { p_recent: 2 }), "tendances"), "tendances");
       });
       await step("nettoyage", async () => {
         pruned = must(await supabase.rpc("prune", { p_days: RETENTION_DAYS }), "nettoyage");

@@ -41,6 +41,22 @@ export const isDbTimeout = (e: { message?: string; code?: string } | null | unde
   !!e && (e.code === "57014" || /statement timeout/i.test(e.message ?? ""));
 
 /**
+ * Appel refait une seule fois, après une pause, s'il dépasse le délai de la base ; toute autre erreur est rendue telle
+ * quelle. Réservé aux fonctions rejouables : un délai dépassé annule la transaction, rien n'est écrit à moitié.
+ */
+export async function onceMoreOnTimeout<R extends { error: { message: string; code?: string } | null }>(
+  call: () => PromiseLike<R>,
+  what: string,
+  waitMs = 15_000,
+): Promise<R> {
+  const res = await call();
+  if (!isDbTimeout(res.error)) return res;
+  console.warn(`${what} : délai dépassé en base, nouvel essai dans ${waitMs / 1000} s.`);
+  await new Promise((r) => setTimeout(r, waitMs));
+  return call();
+}
+
+/**
  * Appel d'une fonction de la base avec de nouveaux essais si elle dépasse son délai : base froide ou chargée
  * (sauvegarde, collecte), le second appel profite du cache chauffé par le premier (tris des 01/12 21 h et 02/12 1 h UTC).
  * Une fonction qui dépasse son délai n'a rien écrit (la transaction est annulée) : réessayer est sans risque.
