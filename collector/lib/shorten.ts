@@ -5,7 +5,8 @@ export function shorten(text: string, max: number): string {
   const ends = [...t.slice(0, max + 1).matchAll(/[.!?…](?=\s)/g)].map((m) => m.index + 1);
   const end = ends.at(-1) ?? 0;
   if (end >= max / 2) return t.slice(0, end);
-  const cut = t.slice(0, max - 1);
+  // Jamais au milieu d'un caractère double (emoji) : la base refuse un demi-caractère
+  const cut = t.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "");
   const space = cut.lastIndexOf(" ");
   return `${(space >= max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/, "")}…`;
 }

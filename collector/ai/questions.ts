@@ -47,7 +47,7 @@ export function checkResults(raw: unknown[], pending: Pending) {
   raw.forEach((r, i) => {
     const o = (r ?? {}) as { id?: unknown; judged?: unknown; hits?: unknown; status?: unknown; summary?: unknown; open?: unknown };
     const q = Number.isInteger(o.id) ? byId.get(o.id as number) : undefined;
-    if (!q) return void errors.push(`élément ${i} : question ${String(o.id)} absente du lot`);
+    if (!q) return void errors.push(`élément ${i} : question ${JSON.stringify(o.id)} absente du lot`);
     if (seen.has(q.id)) return void errors.push(`élément ${i} : question ${q.id} en double`);
     seen.add(q.id);
     const news = new Set((q.news ?? []).map((n) => n.id));
@@ -55,14 +55,14 @@ export function checkResults(raw: unknown[], pending: Pending) {
     if (!Array.isArray(o.judged)) bad.push("judged doit être un tableau d'ids");
     if (!Array.isArray(o.hits)) bad.push("hits doit être un tableau (éventuellement vide)");
     const judged = Array.isArray(o.judged) ? (o.judged as unknown[]) : [];
-    for (const j of judged) if (!news.has(j as number)) bad.push(`news ${String(j)} absente de la question`);
+    for (const j of judged) if (!news.has(j as number)) bad.push(`news ${JSON.stringify(j)} absente de la question`);
     const hits = (Array.isArray(o.hits) ? (o.hits as { id?: unknown; apport?: unknown }[]) : []).map((h) => ({
       id: h?.id as number,
       apport: typeof h?.apport === "string" ? shorten(h.apport, 300) : "",
     }));
     for (const h of hits) {
-      if (!news.has(h.id)) bad.push(`news retenue ${String(h.id)} absente de la question`);
-      if (h.apport.length < 10) bad.push(`apport de la news ${String(h.id)} de 10 à 300 caractères attendu`);
+      if (!news.has(h.id)) bad.push(`news retenue ${JSON.stringify(h.id)} absente de la question`);
+      if (h.apport.length < 10) bad.push(`apport de la news ${JSON.stringify(h.id)} de 10 à 300 caractères attendu`);
     }
     const summary = typeof o.summary === "string" ? shorten(o.summary, 400) : "";
     if (hits.length) {

@@ -33,4 +33,12 @@ test("shorten : texte court inchangé, coupe au mot sans fin de phrase, jamais a
   assert.equal(shorten("mot ".repeat(50), 21), "mot mot mot mot mot…");
   assert.ok(shorten("x".repeat(500), 400).length <= 400);
   assert.equal(shorten("Version 5.6 prévue. Puis la suite arrive", 25), "Version 5.6 prévue.");
+  // Un emoji à cheval sur la limite est retiré en entier
+  assert.equal(shorten("x".repeat(8) + "\u{1F600}".repeat(5), 10), `${"x".repeat(8)}…`);
+});
+
+test("un id illisible est signalé sans arrêter les autres questions", () => {
+  const { items, errors } = checkResults([{ ...none(1), id: { toString: null } }, none(1), none(2)], pending);
+  assert.equal(items.length, 2);
+  assert.equal(errors.length, 1);
 });

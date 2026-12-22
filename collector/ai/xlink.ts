@@ -76,7 +76,8 @@ export function newestNeeds(xs: XRow[], frNew: Iterable<number>): number[] {
 /**
  * Posts à envoyer à l'IA et candidates à enregistrer. Un post sans réponse de la base n'est jamais marqué examiné sur
  * la seule foi des mots (une news proche par le sens, déjà notée, ne serait plus proposée) : il est laissé de côté,
- * sauf s'il attend depuis WAIT_MS et que les mots lui donnent des candidates.
+ * sauf s'il attend depuis WAIT_MS et que les mots lui donnent des candidates. L'attente est bornée : xlink_recent ne rend
+ * que les posts de 48 h, les plus récents d'abord, donc un post en attente ne passe jamais devant un nouveau.
  */
 export function toExamine<T extends { id: number; candidates: { id: number }[] }>(xs: XRow[], items: T[], failed: Set<number>, now = Date.now()) {
   const byId = new Map(items.map((it) => [it.id, it]));
