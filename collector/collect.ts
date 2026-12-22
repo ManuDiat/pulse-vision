@@ -4,7 +4,7 @@
 import { db, isDbTimeout, must } from "./lib/db";
 import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
-import { articleText, htmlToText, linkHosts } from "./lib/fulltext";
+import { articleText, htmlToText, linkHosts, storable } from "./lib/fulltext";
 import { interactions, xAccountsReport, xFollowedNow, xHomeReport, xReadsPaused, xScore, xThreadParts } from "./lib/x";
 import { isShortener, matchableLinks, resolveLinks, shortLinkStats } from "./lib/shortlinks";
 
@@ -249,7 +249,7 @@ async function saveXPosts(src: SourceWithCache, items: RawItem[]) {
     if (!a || (a.content_status && a.content_status !== "vide") || !it.x!.text) continue;
     const { error } = await supabase
       .from("articles")
-      .update({ content: it.x!.text.slice(0, 12000), content_source: "flux", content_status: "ok", content_at: now })
+      .update({ content: storable(it.x!.text), content_source: "flux", content_status: "ok", content_at: now })
       .eq("id", a.id);
     if (error) console.warn(`Texte du post X ${it.x!.id} : ${error.message}`);
   }

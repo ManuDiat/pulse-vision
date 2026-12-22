@@ -472,7 +472,7 @@ export function derive(f: ArchiveFile, docs: Map<number, Doc>) {
 type Release = { id: number; tag_name: string };
 type Asset = { id: number; name: string; size: number; state: string; digest?: string | null };
 
-class GitHub {
+export class GitHub {
   constructor(private readonly token: string) {}
 
   async call(method: string, url: string, body?: unknown, extra: Record<string, string> = {}): Promise<Response> {

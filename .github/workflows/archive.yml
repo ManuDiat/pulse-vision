@@ -46,8 +46,17 @@ jobs:
           cache: npm
           cache-dependency-path: collector/package-lock.json
       - run: npm ci --omit=dev --no-audit --no-fund
-      - name: Archiver les jours de plus de 30 jours
+      # Textes complets de plus de 7 jours : copiés, vérifiés, puis vidés de la base (migration 0080)
+      - name: Ranger les textes de plus de 7 jours
         if: ${{ !inputs.dry_run }}
+        run: npx tsx archive-texts.ts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ARCHIVE_TOKEN: ${{ secrets.ARCHIVE_TOKEN }}
+      # Même si l'étape précédente a échoué
+      - name: Archiver les jours de plus de 30 jours
+        if: ${{ !cancelled() && !inputs.dry_run }}
         run: npx tsx archive.ts
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

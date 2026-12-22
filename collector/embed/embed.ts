@@ -160,11 +160,14 @@ async function runSteps(stats: Record<string, number>) {
   let done = 0;
   let saved = 0;
   let links = 0;
-  // Chaque appel examine au plus PAGE candidates ; on s'arrête quand plus rien n'est à calculer
-  const PAGE = 400;
+  // Chaque appel relit toutes les news de 30 jours (0,8 s au calme, 10 s base chargée) : le moins d'appels possible.
+  // On s'arrête quand plus rien n'est à calculer, ou dès qu'une page revient incomplète
+  // (1 000 lignes : plafond d'une réponse de l'API)
+  const PAGE = 1000;
   for (let round = 0; round < 20 && done < MAX_PER_RUN; round++) {
+    const limit = Math.min(PAGE, MAX_PER_RUN - done);
     const todo = must(
-      await db().rpc("embedding_todo", { p_model: MODEL, p_limit: Math.min(PAGE, MAX_PER_RUN - done) }),
+      await db().rpc("embedding_todo", { p_model: MODEL, p_limit: limit }),
       "news à traiter",
     ) as { id: number; txt: string | null; src_hash: string }[];
     if (!todo.length) break;
@@ -177,11 +180,14 @@ async function runSteps(stats: Record<string, number>) {
       saved += must(await db().rpc("embedding_save", { p_model: MODEL, p_items: items }), "enregistrement des empreintes") as number;
     }
     done += work.length;
+    if (todo.length < limit) break;
   }
   // Idée 18 : chaque empreinte nouvelle ou recalculée est reliée à ses voisines (rejouable après une panne),
   // les liens orphelins sont retirés, puis le bilan des émetteurs est recalculé sur 30 jours
-  for (let round = 0; round < 20; round++) {
-    const n = must(await db().rpc("semantic_links_link", { p_min: LINK_MIN, p_limit: 500 }), "liens de sens") as number;
+  // Petits lots : une recherche de voisines va de 1 à 40 ms selon la charge de la base
+  const LINK_PAGE = 200;
+  for (let round = 0; round < 50; round++) {
+    const n = must(await db().rpc("semantic_links_link", { p_min: LINK_MIN, p_limit: LINK_PAGE }), "liens de sens") as number;
     if (!n) break;
     links += n;
   }

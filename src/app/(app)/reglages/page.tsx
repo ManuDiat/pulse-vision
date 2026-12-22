@@ -585,12 +585,12 @@ async function BaseTab() {
       ) : (
         <>
           <p className="m-0 mb-3 max-w-prose text-sm text-muted">
-            {dbMb} Mo utilisés sur 500 Mo gratuits. Les news et leur texte complet sont gardés 90 jours, les « Plus comme ça » et les dates clés pour toujours.
+            {dbMb} Mo utilisés sur 500 Mo gratuits. Les news sont gardées 30 jours, leur texte complet 7 jours, puis tout est rangé dans les archives privées ; les « Plus comme ça » et les dates clés pour toujours.
           </p>
           <div className="h-2 w-full max-w-md overflow-hidden rounded-full bg-line" aria-hidden="true">
             <div className={`h-full ${dbMb > 400 ? "bg-rose-400" : "bg-accent"}`} style={{ width: `${Math.min(100, (dbMb / 500) * 100)}%` }} />
           </div>
-          {dbMb > 400 && <p className="mt-2 text-sm text-rose-300">La base approche de la limite gratuite : il faudra réduire la durée de conservation du texte.</p>}
+          {dbMb > 400 && <p className="mt-2 text-sm text-rose-300">La base approche de la limite gratuite : au-delà de 500 Mo, plus rien ne peut s&apos;enregistrer.</p>}
         </>
       )}
     </section>

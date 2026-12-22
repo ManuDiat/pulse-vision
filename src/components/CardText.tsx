@@ -290,7 +290,7 @@ export function ArticlePanel({ id, res, pending }: { id: string; res: ArticleTex
   if (res.status === "none")
     return (
       <span id={id} className="mt-3 text-sm text-muted">
-        Le texte complet n&apos;est pas lisible ici (article payant ou page illisible) : la source ou l&apos;archive, juste au-dessus.
+        Le texte complet n&apos;est pas lisible ici (article payant, page illisible ou texte de plus de 7 jours, rangé dans les archives) : la source ou l&apos;archive, juste au-dessus.
       </span>
     );
   const words = res.paragraphs.join(" ").split(/\s+/).length;

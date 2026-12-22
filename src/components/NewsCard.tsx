@@ -141,6 +141,8 @@ const RELIABILITY = ["", "Très peu fiable", "Peu fiable", "Moyenne", "Fiable", 
 /** « Chaud » : popularité ≥ 37, soit au moins 3 rédactions, ou 2 avec une vraie discussion (Hacker News…), en moins de 24 h */
 const HOT_POPULARITY = 37;
 const HOT_HOURS = 24;
+/** Le texte complet reste en base 7 jours pleins, plus le jour en cours (migration 0080) */
+const TEXT_DAYS = 8;
 /** En dessous, une publication plus récente n'est pas comptée comme une reprise. */
 const RELAY_MIN_MS = 3600_000;
 
@@ -229,8 +231,8 @@ export function describe(c: Cluster) {
     excerpt,
     // Traduction française seule : affichée comme un texte français, sans bascule
     originalIsFrench: frenchOnly || (!foreignLang && isFrench(title)),
-    /** Texte de l'article déjà lu par la collecte : lisible sur place (jamais pour une langue étrangère) */
-    readable: !foreignLang && press.some((a) => a.content_status === "ok"),
+    /** Texte de l'article déjà lu par la collecte : lisible sur place 7 jours (ensuite rangé dans les archives), jamais pour une langue étrangère */
+    readable: !foreignLang && Date.now() - new Date(c.latest_at).getTime() < TEXT_DAYS * 86400_000 && press.some((a) => a.content_status === "ok"),
     /** Drapeau de la carte : langue d'origine traduite, sinon français, sinon pays du média anglophone */
     flag: foreignLang ?? nativeFlag(!foreignLang && isFrench(title), main?.url, main?.origin_host),
     /** Langue d'origine d'une source étrangère (ja, zh, ko, de…), sinon null : drapeau et bascule EN | FR */
