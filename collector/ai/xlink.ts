@@ -11,24 +11,89 @@ import { matchPosts, type NewsRow, type XRow } from "./xlink-match";
 import type { FrNeighbour } from "./voisines-fr";
 import { applyInBatches } from "./apply-lots";
 
-/** Posts par appel de xlink_sem_fr : ~770 pages lues par post, soit ~0,1 s le lot de 20 au calme et ~2 s base chargée,
- *  sous les 3 s de la clé publique (les lots de 100 les dépassaient par moments). */
-export const SEM_FR_BATCH = 20;
+/** Posts par appel de xlink_sem_fr, sous les 3 s de la clé publique : la vitesse de la base varie de 1 à 10 pour la
+ *  même recherche (22/12 : 0,3 s puis plus de 4 s le lot de 20, tout en mémoire). */
+export const SEM_FR_BATCH = 10;
+/** Pause avant de redemander les lots en échec : un ralentissement dure une à deux minutes, un second essai immédiat
+ *  tombait dedans (22/12, 13:22 UTC : 18 délais dépassés) */
+const SEM_FR_PAUSE_MS = 20_000;
+/** Temps total accordé à cette recherche : au-delà, les posts restants attendent le passage suivant */
+const SEM_FR_BUDGET_MS = 90_000;
+/** Un post plus récent, sans réponse de la base, attend le passage suivant ; au-delà, les mots suffisent */
+export const WAIT_MS = 12 * 3600_000;
 
 type SemFrAnswer = { data: unknown; error: { message: string; code?: string } | null };
 
-/** Voisines françaises, lot par lot. Un lot qui dépasse le délai est redemandé une fois (le premier appel a chauffé
- *  le cache) ; un lot en échec est sauté : les candidates des mots suffisent pour ce passage. */
-export async function semFrInBatches(ids: number[], call: (ids: number[]) => PromiseLike<SemFrAnswer>) {
-  const out: Record<string, FrNeighbour[]> = {};
-  for (let i = 0; i < ids.length; i += SEM_FR_BATCH) {
-    const lot = ids.slice(i, i + SEM_FR_BATCH);
-    let res = await call(lot);
-    if (isDbTimeout(res.error)) res = await call(lot);
-    if (res.error) console.warn(`Voisines françaises indisponibles pour un lot de ${lot.length} posts X : ${res.error.message}`);
-    else Object.assign(out, res.data as Record<string, FrNeighbour[]>);
+/**
+ * Voisines françaises, lot par lot, dans l'ordre reçu. Les lots qui dépassent le délai sont redemandés une fois, tous
+ * ensemble, après une pause. `failed` : posts restés sans réponse (délai, autre erreur ou temps écoulé).
+ */
+export async function semFrInBatches(
+  ids: number[],
+  call: (ids: number[]) => PromiseLike<SemFrAnswer>,
+  { pauseMs = SEM_FR_PAUSE_MS, budgetMs = SEM_FR_BUDGET_MS, now = Date.now }: { pauseMs?: number; budgetMs?: number; now?: () => number } = {},
+) {
+  const found: Record<string, FrNeighbour[]> = {};
+  const failed = new Set<number>();
+  const end = now() + budgetMs;
+  const pass = async (lots: number[][]) => {
+    const late: number[][] = [];
+    for (const lot of lots) {
+      if (now() >= end) {
+        for (const id of lot) failed.add(id);
+        continue;
+      }
+      const res = await call(lot);
+      if (!res.error) {
+        Object.assign(found, res.data as Record<string, FrNeighbour[]>);
+        for (const id of lot) failed.delete(id);
+        continue;
+      }
+      for (const id of lot) failed.add(id);
+      if (isDbTimeout(res.error)) late.push(lot);
+      else console.warn(`Voisines françaises indisponibles pour un lot de ${lot.length} posts X : ${res.error.message}`);
+    }
+    return late;
+  };
+  const lots: number[][] = [];
+  for (let i = 0; i < ids.length; i += SEM_FR_BATCH) lots.push(ids.slice(i, i + SEM_FR_BATCH));
+  const late = await pass(lots);
+  if (late.length && now() + pauseMs < end) {
+    await new Promise((r) => setTimeout(r, pauseMs));
+    await pass(late);
   }
-  return out;
+  if (failed.size) console.warn(`Voisines françaises : ${failed.size} posts X sur ${ids.length} sans réponse de la base.`);
+  return { found, failed };
+}
+
+/** Posts à chercher en premier : jamais examinés, ou dont l'empreinte française vient d'arriver */
+export function newestNeeds(xs: XRow[], frNew: Iterable<number>): number[] {
+  const fresh = new Set(frNew);
+  const first = (x: XRow) => !x[4] || fresh.has(x[0]);
+  return [...xs.filter(first), ...xs.filter((x) => !first(x))].map((x) => x[0]);
+}
+
+/**
+ * Posts à envoyer à l'IA et candidates à enregistrer. Un post sans réponse de la base n'est jamais marqué examiné sur
+ * la seule foi des mots (une news proche par le sens, déjà notée, ne serait plus proposée) : il est laissé de côté,
+ * sauf s'il attend depuis WAIT_MS et que les mots lui donnent des candidates. L'attente est bornée : xlink_recent ne rend
+ * que les posts de 48 h, les plus récents d'abord, donc un post en attente ne passe jamais devant un nouveau.
+ */
+export function toExamine<T extends { id: number; candidates: { id: number }[] }>(xs: XRow[], items: T[], failed: Set<number>, now = Date.now()) {
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const cands: Record<string, number[]> = {};
+  const send: T[] = [];
+  let waiting = 0;
+  for (const x of xs) {
+    const it = byId.get(x[0]);
+    if (failed.has(x[0]) && (!it || now - Date.parse(x[3]) < WAIT_MS)) {
+      waiting++;
+      continue;
+    }
+    cands[String(x[0])] = it ? it.candidates.map((c) => c.id) : [];
+    if (it) send.push(it);
+  }
+  return { items: send, cands, waiting };
 }
 
 export async function prepare(out: string, token: string) {
@@ -42,14 +107,10 @@ export async function prepare(out: string, token: string) {
   // sem_fr : voisines françaises par rang (0068), ajoutées aux candidates des mots ; fr_new : posts dont
   // l'empreinte française est arrivée depuis leur dernier examen. Depuis 0072, les voisines se demandent à part,
   // par petits lots (xlink_recent seul approchait le délai de 3 s de la base).
-  const semFr = {
-    ...(data.sem_fr ?? {}),
-    ...(await semFrInBatches(data.x.map((x) => x[0]), (ids) => publicDb().rpc("xlink_sem_fr", { p_token: token, p_ids: ids }))),
-  };
-  const items = matchPosts(data.x, data.news, semFr, data.fr_new ?? []);
-  const cands: Record<string, number[]> = {};
-  for (const x of data.x) cands[String(x[0])] = [];
-  for (const it of items) cands[String(it.id)] = it.candidates.map((c) => c.id);
+  const frNew = data.fr_new ?? [];
+  const sem = await semFrInBatches(newestNeeds(data.x, frNew), (ids) => publicDb().rpc("xlink_sem_fr", { p_token: token, p_ids: ids }));
+  const matched = matchPosts(data.x, data.news, { ...(data.sem_fr ?? {}), ...sem.found }, frNew);
+  const { items, cands, waiting } = toExamine(data.x, matched, sem.failed);
   // Les posts sans news proche sont marqués examinés tout de suite : rien à demander à l'IA
   if (Object.keys(cands).length) must(await publicDb().rpc("xlink_set_candidates", { p_token: token, p_cands: cands, p_as_of: data.as_of }), "enregistrement des candidates");
   writeFileSync(
@@ -65,7 +126,7 @@ export async function prepare(out: string, token: string) {
       2,
     ),
   );
-  console.log(`${data.x.length} posts X seuls examinés, ${items.length} avec des news proches à départager → ${out}`);
+  console.log(`${data.x.length} posts X seuls${waiting ? `, dont ${waiting} laissés au passage suivant` : ""}, ${items.length} avec des news proches à départager → ${out}`);
 }
 
 export async function apply(resultsFile: string, pendingFile: string, token: string) {

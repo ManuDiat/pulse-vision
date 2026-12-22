@@ -286,7 +286,7 @@ function fin() {
     const bilan = r.out.split("\n").filter((l) => /^- \w+ : /.test(l)).map((l) => {
       // Garder la cause d'un échec (02/12 : « xlink : échec technique » sans raison, il a fallu fouiller les journaux)
       const t = l.slice(2);
-      return /: (ok|rien à faire)( |$)/.test(t) ? t.split(" (")[0] : t.slice(0, 200);
+      return /: (ok|rien à faire)( |$)/.test(t) ? t.split(" (")[0] : t.slice(0, 300);
     });
     if (bilan.length) console.log(`  Annexes : ${bilan.join(", ")}`);
   }
