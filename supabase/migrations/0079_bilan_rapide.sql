@@ -3,15 +3,15 @@
 --   - refresh_weekly_counts relisait les ~8 400 news de la semaine une fois pour le total, une fois pour les thèmes,
 --     puis TOUTES les news de tous les sujets une par une, pour chacune des deux semaines recalculées
 --     (~3,1 s en moyenne et 7,8 s au pire à la collecte, dont l'API coupe à 8 s) ;
---   - weekly_claim relançait ce calcul alors que la collecte vient de le faire (toutes les heures) ;
+--   - weekly_claim lance ce calcul avant de lire la semaine, dans le même délai de 3 s ;
 --   - weekly_claim relisait aussi chaque news de chaque sujet une par une (_weekly_eligible).
--- Mêmes contrats et mêmes résultats : chaque semaine est lue une seule fois.
+-- Mêmes contrats et mêmes résultats : chaque fonction lit une semaine en une seule passe.
 
 create or replace function refresh_weekly_counts(p_recent int default 2)
 returns int
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
   cur date := date_trunc('week', now() at time zone 'Asia/Dubai')::date;
@@ -77,7 +77,7 @@ create or replace function weekly_claim(p_token text)
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
   w date := _last_closed_week();
@@ -88,14 +88,8 @@ begin
   if exists (select 1 from weekly_briefs where week_start = w) then
     return jsonb_build_object('week_start', w, 'already_published', true);
   end if;
-  -- La collecte recalcule ces comptes toutes les heures : on ne le refait que si elle ne l'a pas encore fait
-  -- depuis la fin de la semaine.
-  if not exists (
-    select 1 from weekly_counts
-    where week_start = w and dimension = 'total' and dimension_key = 'all' and computed_at >= w_to
-  ) then
-    perform refresh_weekly_counts(1);
-  end if;
+  -- Toujours recalculé, comme avant : des news ont pu être notées ou rattachées depuis la dernière collecte
+  perform refresh_weekly_counts(2);
 
   return (
     -- News citables de la semaine (mêmes conditions que _weekly_eligible), lues une seule fois
@@ -135,11 +129,12 @@ begin
       -- Sujets suivis actifs, et ceux où l'IA peut proposer des dates clés
       'topics', coalesce((
         select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'ai_key_dates', t.ai_key_dates,
-          'news_ids', coalesce((select p.ids from par_sujet p where p.topic_id = t.id), '[]'),
+          'news_ids', coalesce(p.ids, '[]'),
           'recent_key_dates', (select coalesce(jsonb_agg(jsonb_build_object('date', m.event_date, 'title', m.title) order by m.event_date desc), '[]')
                                from (select * from topic_milestones m where m.topic_id = t.id and m.removed_at is null
                                      order by m.event_date desc limit 10) m)) order by t.position, t.name)
-        from topics t where t.archived_at is null), '[]')
+        from topics t left join par_sujet p on p.topic_id = t.id
+        where t.archived_at is null), '[]')
     )
   );
 end;
