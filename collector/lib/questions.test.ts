@@ -33,6 +33,7 @@ test("shorten : texte court inchangé, coupe au mot sans fin de phrase, jamais a
   assert.equal(shorten("mot ".repeat(50), 21), "mot mot mot mot mot…");
   assert.ok(shorten("x".repeat(500), 400).length <= 400);
   assert.equal(shorten("Version 5.6 prévue. Puis la suite arrive", 25), "Version 5.6 prévue.");
+  assert.equal(shorten("a\uD800b\u{1F600}\0c", 10), "ab\u{1F600}c");
   // Un emoji à cheval sur la limite est retiré en entier
   assert.equal(shorten("x".repeat(8) + "\u{1F600}".repeat(5), 10), `${"x".repeat(8)}…`);
 });
