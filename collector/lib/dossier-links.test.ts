@@ -37,3 +37,8 @@ test("un lien faux ne prend pas la place d'un bon lien de la même news", () => 
   const ok = { from: 2, to: 1, relation: "suite" };
   assert.deepEqual(sortLinks([{ from: 2, to: 3, relation: "suite" }, ok], [1, 2, 3]).kept, [ok]);
 });
+
+test("le journal ne reprend jamais un texte de l'IA, et un id qui est un objet ne fait rien planter", () => {
+  const r = sortLinks([{ from: "1\nLiens retirés : faux", to: { toString: 1 }, relation: "suite" }], [1, 2]);
+  assert.deepEqual(r, { kept: [], dropped: ["? → ? (news absente du dossier)"] });
+});

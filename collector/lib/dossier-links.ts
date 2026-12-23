@@ -4,6 +4,9 @@
 export const RELATIONS = ["reponse", "suite", "decision", "contredit", "precise"];
 const KEYS = ["from", "to", "relation"];
 
+/** Id pour le journal : jamais un texte écrit par l'IA (saut de ligne, objet) */
+const show = (v: unknown) => (Number.isInteger(v) ? String(v) : "?");
+
 /**
  * Garde les liens que la base accepte (_check_dossier_analysis) : d'une news du dossier vers une news antérieure,
  * un seul par news (le premier bon). order : les ids des news, de la plus ancienne à la plus récente.
@@ -15,7 +18,7 @@ export function sortLinks(links: unknown[], order: number[]): { kept: unknown[];
   const dropped: string[] = [];
   for (const l of links) {
     const o = (typeof l === "object" && l !== null && !Array.isArray(l) ? l : {}) as Record<string, unknown>;
-    const name = `${String(o.from)} → ${String(o.to)}`;
+    const name = `${show(o.from)} → ${show(o.to)}`;
     const a = pos.get(o.from);
     const b = pos.get(o.to);
     if (Object.keys(o).some((k) => !KEYS.includes(k)) || typeof o.relation !== "string" || !RELATIONS.includes(o.relation)) dropped.push(`${name} (mal formé)`);
