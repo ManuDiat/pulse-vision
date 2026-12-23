@@ -289,6 +289,8 @@ function fin() {
       return /: (ok|rien à faire)( |$)/.test(t) ? t.split(" (")[0] : t.slice(0, 300);
     });
     if (bilan.length) console.log(`  Annexes : ${bilan.join(", ")}`);
+    // Liens faux retirés d'une analyse de dossier : le reste est enregistré, à recopier dans le résumé
+    for (const l of r.out.split("\n").filter((l) => l.startsWith("Liens retirés"))) console.log(`  ${l.slice(0, 300)}`);
   }
   run("usage", ["record"], 1);
   console.log(`Durée ${elapsedMin(s)} min${s.notes.length ? ` ; ${s.notes.join(" ; ")}` : ""}. Passage terminé : recopie la ligne « Consommation du passage » dans ton résumé.`);

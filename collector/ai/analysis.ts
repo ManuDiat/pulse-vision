@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
 import { InputError, isMain, StaleError } from "../lib/cli";
+import { RELATIONS, sortLinks } from "../lib/dossier-links";
 import { logStep } from "../lib/steplog";
 import { arr, date, isNull, items, jsonbBytes, obj, objKeys, oneOf, str, withTimeout } from "./fields";
 
@@ -16,7 +17,6 @@ type Dossier = { dossier_id: number; title_fr: string; version: string; news: { 
 const KEYS = ["links", "contribution", "open_questions", "promises", "precedents", "decisions"];
 const MAX_BYTES = 12000;
 const MAX_ITEMS = 60;
-const RELATIONS = ["reponse", "suite", "decision", "contredit", "precise"];
 const TIMEOUT = 30_000;
 
 export async function prepare(out: string, token: string) {
@@ -112,7 +112,14 @@ export async function apply(resultsFile: string, pendingFile: string, token: str
     if (seen.has(d.dossier_id)) return errors.push(`entrée ${i} : dossier ${d.dossier_id} en double`);
     seen.add(d.dossier_id);
     if (version !== undefined && version !== d.version) return errors.push(`entrée ${i} (dossier ${d.dossier_id}) : version différente de celle préparée`);
-    const errs = check(analysis, d.news.map((n) => n.id));
+    const order = d.news.map((n) => n.id);
+    // Un lien faux est retiré, le reste de l'analyse est gardé
+    if (Array.isArray(analysis.links)) {
+      const { kept, dropped } = sortLinks(analysis.links, order);
+      analysis.links = kept;
+      if (dropped.length) console.log(`Liens retirés du dossier ${d.dossier_id} : ${dropped.join(", ")}`);
+    }
+    const errs = check(analysis, order);
     if (errs.length) return errors.push(...errs.map((err) => `entrée ${i} (dossier ${d.dossier_id}) : ${err}`));
     valid.push({ dossier_id: d.dossier_id, version: d.version, analysis });
   });
