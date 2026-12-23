@@ -223,7 +223,9 @@ qu'Opus sur ces étapes (mesuré le 30/11) pour environ 3 % du prix. **Ne lis pa
    - `dossier_id` : l'id du dossier, inchangé ;
    - `contribution` : **une** entrée par news listée, `{ "id", "new": "ce qu'elle apporte de neuf, en 12 mots au plus" }` ;
    - `links` : pour chaque news sauf la première, au plus un lien vers une news **antérieure** de la liste,
-     `{ "from", "to", "relation": "reponse"|"suite"|"decision"|"contredit"|"precise" }` ;
+     `{ "from", "to", "relation": "reponse"|"suite"|"decision"|"contredit"|"precise" }`. « Antérieure » = placée **plus haut
+     dans la liste** (ni l'id ni la date du fait ne comptent). Une réaction peut être listée avant l'article de l'annonce
+     qu'elle commente : ne pas les relier dans ce sens ; choisir une news plus haut, ou ne mettre aucun lien ;
    - `open_questions` (3 au plus, 15 mots chacune) ; `promises` : `{ "what", "due": "AAAA-MM-JJ" ou null, "state": "en_attente"|"tenue"|"echue" }` ;
      `precedents` (2 au plus) : les faits **datés** que les news rappellent et qui ont eu lieu avant leur épisode le plus
      récent, `{ "what", "date": "AAAA-MM-JJ" ou "AAAA-MM" }`. Les étapes clés de l'affaire elle-même comptent

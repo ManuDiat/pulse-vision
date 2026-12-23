@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { must, publicDb } from "../lib/db";
 import { InputError, isMain, StaleError } from "../lib/cli";
+import { RELATIONS, sortLinks } from "../lib/dossier-links";
 import { logStep } from "../lib/steplog";
 import { arr, date, isNull, items, jsonbBytes, obj, objKeys, oneOf, str, withTimeout } from "./fields";
 
@@ -16,7 +17,6 @@ type Dossier = { dossier_id: number; title_fr: string; version: string; news: { 
 const KEYS = ["links", "contribution", "open_questions", "promises", "precedents", "decisions"];
 const MAX_BYTES = 12000;
 const MAX_ITEMS = 60;
-const RELATIONS = ["reponse", "suite", "decision", "contredit", "precise"];
 const TIMEOUT = 30_000;
 
 export async function prepare(out: string, token: string) {
@@ -104,6 +104,7 @@ export async function apply(resultsFile: string, pendingFile: string, token: str
   const errors: string[] = [];
   const seen = new Set<number>();
   const valid: { dossier_id: number; version: string; analysis: Record<string, unknown> }[] = [];
+  const cuts: string[] = []; // pour les seules analyses envoyées
   raw.forEach((r, i) => {
     if (!obj(r)) return errors.push(`entrée ${i} : pas un objet`);
     const { dossier_id, version, ...analysis } = r;
@@ -112,9 +113,18 @@ export async function apply(resultsFile: string, pendingFile: string, token: str
     if (seen.has(d.dossier_id)) return errors.push(`entrée ${i} : dossier ${d.dossier_id} en double`);
     seen.add(d.dossier_id);
     if (version !== undefined && version !== d.version) return errors.push(`entrée ${i} (dossier ${d.dossier_id}) : version différente de celle préparée`);
-    const errs = check(analysis, d.news.map((n) => n.id));
+    const order = d.news.map((n) => n.id);
+    // Un lien faux est retiré, le reste de l'analyse est gardé
+    let cut: string[] = [];
+    if (Array.isArray(analysis.links)) {
+      const { kept, dropped } = sortLinks(analysis.links, order);
+      analysis.links = kept;
+      cut = dropped;
+    }
+    const errs = check(analysis, order);
     if (errs.length) return errors.push(...errs.map((err) => `entrée ${i} (dossier ${d.dossier_id}) : ${err}`));
     valid.push({ dossier_id: d.dossier_id, version: d.version, analysis });
+    if (cut.length) cuts.push(`Liens retirés avant l'envoi (dossier ${d.dossier_id}) : ${cut.join(", ")}`);
   });
   const omitted = dossiers.filter((d) => !seen.has(d.dossier_id)).map((d) => d.dossier_id);
   if (omitted.length) console.warn(`Dossiers sans analyse (ils reviendront) : ${omitted.join(", ")}`);
@@ -132,6 +142,7 @@ export async function apply(resultsFile: string, pendingFile: string, token: str
     const count = typeof res.rejected_count === "number" ? res.rejected_count : res.rejected.length;
     if (count > res.rejected.length) console.log(`… et ${count - res.rejected.length} autres.`);
   }
+  for (const c of cuts) console.log(c);
   console.log(`${saved} dossiers analysés sur ${dossiers.length}.`);
   if (valid.length && !saved) throw new StaleError("Aucune analyse enregistrée alors que des analyses valides ont été envoyées (dossiers changés entre-temps ?).");
   // Les analyses valides sont déjà enregistrées ; les autres sont à corriger puis renvoyer
