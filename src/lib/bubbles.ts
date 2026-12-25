@@ -5,17 +5,12 @@ import type { Ranked } from "@/lib/tiers";
 
 export const RANK: Record<Magnitude, number> = { majeure: 2, notable: 1, mineure: 0 };
 
-/** Un rond par dossier présent dans la période, sinon par news seule */
-export function toBubbles(
-  rows: Ranked[],
-  dossierNames: Map<number, string>,
-  shown: Set<number> | null,
-  max: number,
-  hrefOf?: (id: number) => string,
-  /** Lien d'un épisode absent de la liste sous la carte (Briefing) */
-  fallbackOf?: (id: number) => string,
-): Bubble[] {
-  const itemHref = (id: number) => (hrefOf ? hrefOf(id) : shown?.has(id) ? `#n-${id}` : fallbackOf ? fallbackOf(id) : "#bref");
+/**
+ * Un rond par dossier présent dans la période, sinon par news seule. `hrefOf` : lien de chaque news (la loupe ;
+ * CardPeek ouvre alors sa carte par-dessus la page). Jamais une ancre de la page : la carte peut montrer une
+ * news absente des listes.
+ */
+export function toBubbles(rows: Ranked[], dossierNames: Map<number, string>, max: number, hrefOf: (id: number) => string): Bubble[] {
   const groups = new Map<string, Ranked[]>();
   for (const r of rows) {
     const key = r.dossier_id != null ? `d${r.dossier_id}` : `n${r.id}`;
@@ -34,14 +29,9 @@ export function toBubbles(
       category: top.category,
       magnitude: top.m,
       weight: top.weight,
-      // Vers un épisode affiché dans la liste, sinon vers « En bref »
-      href: (() => {
-        if (hrefOf) return hrefOf(top.id);
-        const target = sorted.find((i) => shown?.has(i.id));
-        return target ? `#n-${target.id}` : "#bref";
-      })(),
+      href: hrefOf(top.id),
       editors: Math.max(...sorted.map((i) => i.editors)),
-      items: sorted.map((i) => ({ id: i.id, title: label(i), weight: i.weight, editors: i.editors, href: itemHref(i.id) })),
+      items: sorted.map((i) => ({ id: i.id, title: label(i), weight: i.weight, editors: i.editors, href: hrefOf(i.id) })),
       forMe: top.forMe,
     };
   });

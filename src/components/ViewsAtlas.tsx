@@ -163,7 +163,7 @@ export async function SujetView({ supabase, rows, dossiers, cats, scope, params,
     const test = ACTORS.find(([n]) => n === pick.name)![1];
     list = rows.filter((r) => test(r.title_fr ?? ""));
   }
-  const bubbles = toBubbles(list, dossiers, null, 14, (id) => loupe(base, id));
+  const bubbles = toBubbles(list, dossiers, 14, (id) => loupe(base, id));
   const top = [...list].sort(byImportance).slice(0, 12);
   return (
     <div className="flex flex-col gap-5">
@@ -533,7 +533,7 @@ export async function MosaiqueView({ supabase, rows, dossiers, cats, scope, para
   }
   const themes = cols
     .map((c) => {
-      const groups = toBubbles(c.zr, dossiers, null, 7, (id) => loupe(base, id));
+      const groups = toBubbles(c.zr, dossiers, 7, (id) => loupe(base, id));
       const total = c.zr.reduce((s, r) => s + r.weight, 0);
       const shown = groups.reduce((s, g) => s + g.weight * Math.max(1, g.items.length ** 0.5), 0);
       return { ...c, groups, total, shown };

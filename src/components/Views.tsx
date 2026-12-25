@@ -66,7 +66,7 @@ function NewsLink({ c, className = "" }: { c: Cluster; className?: string }) {
 
 // 1. La carte en ronds
 export function CarteView({ rows, dossiers, cats, scope, base }: ViewProps) {
-  const bubbles = toBubbles(rows, dossiers, null, 22, loupeOf(base));
+  const bubbles = toBubbles(rows, dossiers, 22, loupeOf(base));
   if (!bubbles.length) return <Empty>Aucune news notée {scope}.</Empty>;
   return (
     <div className="flex flex-col gap-3">
@@ -100,7 +100,7 @@ export function QuartiersView({ rows, dossiers, cats, scope, base }: ViewProps) 
               {zr.length} news · {zr.filter((r) => r.m === "majeure").length} majeure{zr.filter((r) => r.m === "majeure").length > 1 ? "s" : ""}
             </span>
           </div>
-          <BubbleMap bubbles={toBubbles(zr, dossiers, null, 7, loupeOf(base))} width={460} height={360} label={`Affaires en ${c.name}`} />
+          <BubbleMap bubbles={toBubbles(zr, dossiers, 7, loupeOf(base))} width={460} height={360} label={`Affaires en ${c.name}`} />
           <Link href={`/fil?${new URLSearchParams({ cat: c.slug, periode: base.periode ?? "24h" })}`} className={`w-fit text-sm ${link}`}>
             Le thème dans le fil
           </Link>
