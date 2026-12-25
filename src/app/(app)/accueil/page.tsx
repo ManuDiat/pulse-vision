@@ -328,7 +328,7 @@ export default async function Accueil() {
   // Carte du jour (dayRows et names lus plus haut)
   await withShown(dayRows as (Ranked & TitleFields)[]);
   chrono.done();
-  const bubbles = toBubbles(dayRows, names, null, 7, (id) => viewHref({ periode: "24h" }, "loupe", { news: id }));
+  const bubbles = toBubbles(dayRows, names, 7, (id) => viewHref({ periode: "24h" }, "loupe", { news: id }));
 
   // Échéances des 14 prochains jours (date au jour près), sans doublon
   const today = new Date(now).toLocaleDateString("en-CA", { timeZone: "Asia/Dubai" });

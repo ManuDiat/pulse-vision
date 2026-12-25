@@ -27,6 +27,8 @@ export function BubbleSatellites({ items }: { items: Satellite[] }) {
   const [tapped, setTapped] = useState<string | null>(null);
   // Type du dernier pointeur posé (souris, doigt, stylet) : un appareil hybride peut avoir les deux
   const pointer = useRef<string>("mouse");
+  // Au doigt, le premier toucher ne fait que montrer le titre : CardPeek doit laisser passer ce clic (data-no-peek)
+  const [touch, setTouch] = useState(false);
   const closing = useRef<ReturnType<typeof setTimeout> | null>(null);
   const root = useRef<SVGGElement>(null);
   const active = items.find((s) => s.key === (tapped ?? hover));
@@ -67,8 +69,10 @@ export function BubbleSatellites({ items }: { items: Satellite[] }) {
           <a
             href={s.href}
             tabIndex={-1}
+            data-no-peek={touch && tapped !== s.key ? "" : undefined}
             onPointerDown={(e) => {
               pointer.current = e.pointerType;
+              setTouch(e.pointerType !== "mouse");
             }}
             onPointerEnter={(e) => {
               if (e.pointerType !== "mouse") return;

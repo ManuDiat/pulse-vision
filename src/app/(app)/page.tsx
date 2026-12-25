@@ -17,6 +17,7 @@ import { toBubbles } from "@/lib/bubbles";
 import { viewHref } from "@/lib/viewdata";
 import { TierTitle } from "@/components/Magnitude";
 import { BriefList, Card, TierCard, UneCard, type CardCtx } from "@/components/TierCards";
+import { CardPeek } from "./vues/CardPeek";
 import { Peremption } from "@/components/Peremption";
 import { serverChrono } from "@/lib/server-chrono";
 import { rankedWindow } from "@/lib/ranked-window";
@@ -121,10 +122,9 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
   chrono.step("etages");
   const tiers = tiersRes.tiers;
   const error = main.error ?? tiersRes.error;
-  const shown = new Set(tiers ? [...tiers.une, ...tiers.pourToi, ...tiers.notables, ...tiers.brief].map((c) => c.id) : []);
   await withShown(main.rows as (Ranked & TitleFields)[]);
   chrono.done();
-  const bubbles = toBubbles(main.rows, main.names, shown, period === "7j" ? BUBBLES_MAX.week : BUBBLES_MAX.short, undefined, (id) =>
+  const bubbles = toBubbles(main.rows, main.names, period === "7j" ? BUBBLES_MAX.week : BUBBLES_MAX.short, (id) =>
     viewHref({ periode: period, theme: theme?.slug }, "loupe", { news: id }),
   );
   const tMap = topicMap(topicList);
@@ -353,6 +353,8 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
           </p>
         )}
       </Peremption>
+      {/* Un clic sur un rond ouvre la carte de la news par-dessus le Briefing */}
+      <CardPeek />
 
       {anyNews && (
         <aside className="hidden w-52 shrink-0 lg:block">

@@ -30,7 +30,7 @@ export function CardPeek() {
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | SVGAElement | null;
       if (!a || a.closest("[data-no-peek]")) return;
       let id: number | null = null;
       let loupe: string;
@@ -46,7 +46,8 @@ export function CardPeek() {
         u.searchParams.set("news", String(id));
         loupe = u.pathname + u.search;
       } else {
-        const u = new URL(a.href, here);
+        // getAttribute : dans un SVG (carte en ronds), a.href n'est pas un texte
+        const u = new URL(a.getAttribute("href")!, here);
         if (u.origin !== here.origin || u.pathname !== "/vues" || u.searchParams.get("v") !== "loupe") return;
         id = Number(u.searchParams.get("news"));
         loupe = u.pathname + u.search;

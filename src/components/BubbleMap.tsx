@@ -26,7 +26,7 @@ export type Bubble = {
   magnitude: Magnitude;
   /** Poids de la news la plus lourde (0 à 6,5) */
   weight: number;
-  /** Ancre de la news principale dans la liste sous la carte */
+  /** Lien de la news principale (loupe, ouverte en carte par-dessus la page) */
   href: string;
   items: BubbleItem[];
   editors: number;
