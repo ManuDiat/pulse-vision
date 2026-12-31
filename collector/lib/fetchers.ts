@@ -90,9 +90,10 @@ export function aggregatorOrigin(link: string, title: string, source: unknown): 
   return { title: cleanTitle || title, origin_host: originHost ?? `nom:${originName!.toLowerCase()}`, origin_name: originName };
 }
 
-/** Google News liste aussi les pages de rubrique d'un site (« Artificial Intelligence – Page 49 ») : pas des articles */
+/** Google News liste aussi les pages de rubrique d'un site (« Artificial Intelligence – Page 49 ») : pas des articles.
+ *  Tiret demi-cadratin seulement : « Test … - Page 2 » est un vrai article en plusieurs pages. */
 export function isSectionPage(o: { title: string; origin_host: string | null }): boolean {
-  return o.origin_host !== null && /\s[–—|-]\s*Page \d+$/i.test(o.title);
+  return o.origin_host !== null && /\s–\s*Page \d+$/.test(o.title);
 }
 
 /** Analyse un flux ; en cas de XML mal formé (« & » non échappé), on corrige puis on réessaie. */

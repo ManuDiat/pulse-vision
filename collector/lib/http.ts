@@ -75,7 +75,7 @@ function throttle(host: string): Promise<void> {
 }
 
 export async function readCapped(res: Response, host = ""): Promise<string> {
-  const max = MAX_BYTES_HOST[host] ?? MAX_BYTES;
+  const max = Object.hasOwn(MAX_BYTES_HOST, host) ? MAX_BYTES_HOST[host] : MAX_BYTES;
   const len = Number(res.headers.get("content-length") ?? 0);
   if (len > max) throw new Error(`réponse trop grosse (${len} octets)`);
   if (!res.body) return "";

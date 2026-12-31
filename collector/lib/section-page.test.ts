@@ -13,6 +13,7 @@ test("Google News : pages de rubrique écartées", () => {
 test("articles gardés", () => {
   assert.equal(gn("10 charts that explain Europe's 2026 — and what comes next - politico.eu"), false);
   assert.equal(gn("Google rewrites its search page 2 - politico.eu"), false);
+  assert.equal(gn("RTX 5090 Review - Page 2 - politico.eu"), false);
   // Flux direct : jamais filtré
   assert.equal(isSectionPage(aggregatorOrigin("https://exemple.org/a", "Bilan – Page 2", null)), false);
 });
