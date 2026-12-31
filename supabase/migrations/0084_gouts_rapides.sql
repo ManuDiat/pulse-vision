@@ -47,7 +47,7 @@ as $$
   ),
   ref as (
     select e.embedding::extensions.vector as v
-    from pick join cluster_embeddings e on e.cluster_id = pick.id
+    from pick join cluster_embeddings e on e.cluster_id = pick.id and e.model = (select model from m)
   )
   select (select model from m),
          (select count(*) from sig where s = 1)::int,
@@ -81,7 +81,7 @@ as $$
   ),
   ref as (
     select e.embedding::extensions.vector as v
-    from pick join cluster_embeddings e on e.cluster_id = pick.id
+    from pick join cluster_embeddings e on e.cluster_id = pick.id and e.model = (select model from b)
   ),
   pts as (
     select e.cluster_id as id, e.embedding::extensions.vector as v, true as target
