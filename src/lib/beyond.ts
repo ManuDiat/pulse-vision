@@ -14,7 +14,7 @@ function mainSourceOf(c: Cluster, d: ReturnType<typeof describe>): string | null
   return d.sources.find((s) => s.url === d.href && !talk.has(s.name))?.name ?? d.mainSource;
 }
 
-/** Un calcul par tranche de 10 minutes pour des lectures qui se suivent (Beyond est le seul lecteur) : la base n'est lue que là */
+/** Un calcul par tranche de 10 minutes (par serveur Vercel si plusieurs démarrent à la fois) : la base n'est lue que là */
 export const BEYOND_CACHE_SECONDS = 600;
 
 /**
@@ -94,4 +94,18 @@ const feedCached = unstable_cache(
   { revalidate: BEYOND_CACHE_SECONDS, tags: ["memoire-courte"] },
 );
 
-export const getBeyondFeed = (origin: string, now = Date.now()) => feedCached(origin, Math.floor(now / (BEYOND_CACHE_SECONDS * 1000)));
+/** Calcul en cours : des lectures simultanées sur le même serveur attendent le même résultat au lieu d'en lancer un chacune */
+let pending: { key: string; feed: Promise<BeyondFeed> } | null = null;
+
+export function getBeyondFeed(origin: string, now = Date.now()): Promise<BeyondFeed> {
+  const slot = Math.floor(now / (BEYOND_CACHE_SECONDS * 1000));
+  const key = `${origin} ${slot}`;
+  if (pending?.key === key) return pending.feed;
+  const mine = { key, feed: feedCached(origin, slot) };
+  pending = mine;
+  const clear = () => {
+    if (pending === mine) pending = null;
+  };
+  mine.feed.then(clear, clear);
+  return mine.feed;
+}
