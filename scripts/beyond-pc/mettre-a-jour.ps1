@@ -63,7 +63,7 @@ function Controler([byte[]]$octets) {
         }
         if ($vus.ContainsKey($n.id)) { throw 'FICHIER : id en double' }
         $vus[$n.id] = $true
-        if ($n.titre.Length -gt 110) { throw "FICHIER : titre de $($n.id)" }
+        if ($n.titre.Length -gt 1000) { throw "FICHIER : titre de $($n.id)" }
         if ($n.resume -and $n.resume.Length -gt 400) { throw "FICHIER : résumé de $($n.id)" }
         if (@('ia', 'robotique', 'technologie') -notcontains $n.categorie) { throw "FICHIER : catégorie de $($n.id)" }
         if ($n.adresse -notmatch '^https://[^\s/]+\.[^\s]+$') { throw "FICHIER : adresse de $($n.id)" }

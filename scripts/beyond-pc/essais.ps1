@@ -21,6 +21,7 @@ Mettre-Cle $bonne
 Essai 'lecture normale' '/ok' 0 $true
 $o = [IO.File]::ReadAllBytes($c); if ($o[0] -ne 123) { $script:rates++; Write-Host 'RATE le fichier commence par une marque' }
 Essai '503 puis bon' '/reprise' 0 $true
+Essai 'titre de 500 signes' '/titre-long' 0 $true
 Essai '503' '/503' 1 $false
 Essai 'compte faux' '/compte' 1 $false
 Essai 'fichier coupe' '/coupe' 1 $false
