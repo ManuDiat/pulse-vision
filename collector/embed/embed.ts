@@ -154,7 +154,8 @@ async function run() {
 async function runSteps(stats: Record<string, number>) {
   const t0 = Date.now();
   // Purge d'abord : un échec du calcul ne doit pas laisser grossir la table
-  const purged = must(await db().rpc("embedding_purge", { p_days: 30 }), "purge des anciennes empreintes") as number;
+  // 35 jours : l'archive d'un jour se fait vers le 31e, une empreinte retirée ensuite rendrait la news différente de son archive
+  const purged = must(await db().rpc("embedding_purge", { p_days: 35 }), "purge des anciennes empreintes") as number;
   // Texte demandé par l'interrupteur (0065) : 'src' (origine) ou 'fr' ; la base choisit le texte, on ne fait que le noter
   const mode = (await db().rpc("embedding_text_mode")).data as string | null;
   let done = 0;
