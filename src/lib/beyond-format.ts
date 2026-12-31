@@ -29,7 +29,7 @@ export type BeyondNews = {
 export type BeyondFeed = { maj: string; news: BeyondNews[] };
 
 /** Titre envoyé entier : simple garde-fou (le plus long vu : 293 signes). Le programme du PC (scripts/beyond-pc) refuse au-delà de 1 000 */
-export const TITRE_MAX = 500;
+export const TITRE_MAX = 1000;
 export const RESUME_MAX = 400;
 export const SUJET_MAX = 40;
 export const SOURCE_MAX = 80;
