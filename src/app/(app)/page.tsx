@@ -21,7 +21,7 @@ import { CardPeek } from "./vues/CardPeek";
 import { Peremption } from "@/components/Peremption";
 import { serverChrono } from "@/lib/server-chrono";
 import { rankedWindow } from "@/lib/ranked-window";
-import { LIGHT_SELECT, buildTiers, chunks, fetchPaged, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
+import { BRIEFING_HOURS, BRIEFING_LIMITS, LIGHT_SELECT, buildTiers, chunks, fetchPaged, inBriefing, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
 
@@ -30,11 +30,9 @@ export const dynamic = "force-dynamic";
 // le bilan et les tendances. Rien n'est généré ici : tout vient de la notation.
 // Règle : une news entre dans le Briefing si elle est apparue (publiée, ou repérée quand la source
 // ne donne pas de date) dans la période. Une reprise récente d'une vieille news ne suffit pas.
-const PERIODS = { "1h": ["1 h", 1], "4h": ["4 h", 4], "6h": ["6 h", 6], "12h": ["12 h", 12], "24h": ["24 h", 24], "7j": ["7 jours", 168] } as const;
+const PERIODS = { "1h": ["1 h", 1], "4h": ["4 h", 4], "6h": ["6 h", 6], "12h": ["12 h", 12], "24h": ["24 h", BRIEFING_HOURS], "7j": ["7 jours", 168] } as const;
 type Period = keyof typeof PERIODS;
 const DEFAULT_PERIOD: Period = "24h";
-// Pour toi : pertinence ≥ 58, soit au moins « dans ses thèmes » et « un fait nouveau clair » (fit 2, value 2)
-const TIER_LIMITS = { une: 4, pourToi: 5, pourToiMinRelevance: 58, notables: 8, brief: 40 };
 const BRIEF_SHOWN = 10;
 /** Ronds de la carte : plus sur une semaine */
 const BUBBLES_MAX = { short: 9, week: 12 };
@@ -82,8 +80,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
             .range(from, to),
         ));
     if (error) return { error, rows: [] as Ranked[], pending: 0, total: 0, names: new Map<number, string>() };
-    // Les dépôts de code bruts restent dans le fil ; les news pas encore notées attendent leur résumé
-    const usable = light.filter((c) => c.scored_at && c.kind !== "depot");
+    const usable = light.filter(inBriefing);
     const dossierIds = [...new Set(usable.map((c) => c.dossier_id).filter((d): d is number => d != null))];
     const names = new Map<number, string>();
     // Noms des dossiers lus en même temps que le classement (rien ne les relie)
@@ -118,7 +115,7 @@ export default async function Briefing({ searchParams }: { searchParams: Promise
     getBrief(),
   ]);
   chrono.step("lectures");
-  const tiersRes = main.error ? { tiers: null, error: main.error } : await buildTiers(supabase, main.rows, TIER_LIMITS);
+  const tiersRes = main.error ? { tiers: null, error: main.error } : await buildTiers(supabase, main.rows, BRIEFING_LIMITS);
   chrono.step("etages");
   const tiers = tiersRes.tiers;
   const error = main.error ?? tiersRes.error;

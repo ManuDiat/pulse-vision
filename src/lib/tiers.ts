@@ -32,7 +32,17 @@ export type LightRow = {
 /** taste : note de goût par empreintes de sens (−1 à 1), lue seulement quand elle est activée ; null sinon */
 export type Ranked = LightRow & { m: Magnitude; weight: number; heft: number; forMe: number; editors: number; followed: boolean; topicIds: number[]; taste: number | null };
 
+/** Période par défaut du Briefing, partagée avec la lecture de Beyond (src/lib/beyond.ts) */
+export const BRIEFING_HOURS = 24;
+/** Les dépôts de code bruts restent dans le fil ; les news pas encore notées attendent leur résumé */
+export const inBriefing = (c: { scored_at: string | null; kind: string | null }) => !!c.scored_at && c.kind !== "depot";
+
 export type TierLimits = { une: number; pourToi: number; pourToiMinRelevance: number; notables: number; brief: number };
+/**
+ * Étages du Briefing, partagés avec la lecture de Beyond.
+ * Pour toi : pertinence ≥ 58, soit au moins « dans ses thèmes » et « un fait nouveau clair » (fit 2, value 2)
+ */
+export const BRIEFING_LIMITS: TierLimits = { une: 4, pourToi: 5, pourToiMinRelevance: 58, notables: 8, brief: 40 };
 /** suites : autres épisodes du même dossier, repliés sous la news mère (la plus prioritaire du dossier sur la période) */
 export type Tiers = { une: Cluster[]; pourToi: Cluster[]; notables: Cluster[]; brief: Cluster[]; briefTotal: number; mag: Map<number, Magnitude>; suites: Map<number, Cluster[]> };
 
@@ -239,8 +249,8 @@ export function foldDossiers(rows: Ranked[]): { heads: Ranked[]; suites: Map<num
   return { heads, suites };
 }
 
-/** Répartit des news classées en étages, puis charge celles qui seront affichées */
-export async function buildTiers(supabase: SupabaseClient, all: Ranked[], lim: TierLimits): Promise<{ tiers: Tiers | null; error: { message: string } | null }> {
+/** Répartit des news classées en étages (ids dans l'ordre d'affichage), sans rien lire */
+export function pickTiers(all: Ranked[], lim: TierLimits) {
   const { heads: rows, suites: folded } = foldDossiers(all);
   const taken = new Set<number>();
   const take = (xs: Ranked[], max: number) => {
@@ -257,7 +267,12 @@ export async function buildTiers(supabase: SupabaseClient, all: Ranked[], lim: T
   );
   const notables = take(rows.filter((c) => c.m !== "mineure").sort(byPriority), lim.notables);
   const rest = rows.filter((c) => !taken.has(c.id)).sort(byDate);
-  const briefIds = rest.slice(0, lim.brief).map((c) => c.id);
+  return { une, pourToi, notables, briefIds: rest.slice(0, lim.brief).map((c) => c.id), briefTotal: rest.length, folded };
+}
+
+/** Répartit des news classées en étages, puis charge celles qui seront affichées */
+export async function buildTiers(supabase: SupabaseClient, all: Ranked[], lim: TierLimits): Promise<{ tiers: Tiers | null; error: { message: string } | null }> {
+  const { une, pourToi, notables, briefIds, briefTotal, folded } = pickTiers(all, lim);
   // Suites des news affichées en carte (pas des brèves d'une ligne)
   const suiteIds = new Map<number, number[]>();
   for (const id of [...une, ...pourToi, ...notables]) {
@@ -269,7 +284,7 @@ export async function buildTiers(supabase: SupabaseClient, all: Ranked[], lim: T
   const get = (xs: number[]) => xs.map((id) => byId.get(id)).filter((c): c is Cluster => !!c);
   const mag = new Map(all.map((c) => [c.id, c.m]));
   const suites = new Map([...suiteIds.entries()].map(([id, xs]) => [id, get(xs)]));
-  return { tiers: { une: get(une), pourToi: get(pourToi), notables: get(notables), brief: get(briefIds), briefTotal: rest.length, mag, suites }, error: null };
+  return { tiers: { une: get(une), pourToi: get(pourToi), notables: get(notables), brief: get(briefIds), briefTotal, mag, suites }, error: null };
 }
 
 /**

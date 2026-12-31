@@ -1,8 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { AUTH_COOKIE, verifySession } from "@/lib/auth";
+import { BEYOND_PATH } from "@/lib/read-key";
 import { VISIT_LAST, VISIT_PREV, previousVisit } from "@/lib/visit";
 
 export async function middleware(req: NextRequest) {
+  // Lecture de Beyond : cette adresse exacte vérifie sa propre clé, elle n'a pas de session
+  if (req.nextUrl.pathname === BEYOND_PATH) return NextResponse.next();
   let ok = false;
   try {
     ok = await verifySession(req.cookies.get(AUTH_COOKIE)?.value);
