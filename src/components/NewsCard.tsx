@@ -3,7 +3,7 @@ import { CarteSite, type CardSignals } from "./CarteSite";
 import { lifeOf, lifeText, trustOf } from "./labo/signaux";
 import { Dismissable } from "./Dismissable";
 import { isFrench } from "@/lib/lang";
-import { scriptLang } from "@/lib/script";
+import { mostlyNonLatin, scriptLang } from "@/lib/script";
 import Link from "next/link";
 import { IconAccount, IconArticle, IconChevron, IconClock, IconFollow, IconHot, IconNew, IconSocial, IconSources, IconTrendUp } from "./Icons";
 import { risingLabel, type Rising } from "@/lib/rising";
@@ -99,6 +99,11 @@ function cleanExcerpt(excerpt: string | null | undefined, title: string): string
   if (e.length < 20) return null;
   return e.length > 320 ? `${e.slice(0, 320).replace(/\s+\S*$/, "")}…` : e;
 }
+
+/** Langue étrangère portée par l'une des sources de l'article */
+const sourceLang = (a: Article) => a.mentions.find((m) => m.sources?.lang)?.sources?.lang ?? null;
+/** Extrait d'un article, sauf en écriture non latine : jamais le texte d'origine étranger, même quand le titre vient d'un média anglophone */
+const readableExcerpt = (a: Article | undefined) => (a?.excerpt && !mostlyNonLatin(a.excerpt) ? a.excerpt : null);
 
 const compact = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 1 });
 /** 1234567 → « 1,2 M » */
@@ -220,7 +225,7 @@ export function describe(c: Cluster) {
     ? (c.summary_en ?? null)
     : frenchOnly
       ? (c.summary_fr ?? null)
-    : (cleanExcerpt(main?.excerpt, title) ?? cleanExcerpt(articles.find((a) => cleanExcerpt(a.excerpt, a.title))?.excerpt, title));
+    : (cleanExcerpt(readableExcerpt(main), title) ?? cleanExcerpt(articles.find((a) => a !== main && !sourceLang(a) && cleanExcerpt(readableExcerpt(a), a.title))?.excerpt, title));
   const xPosts = xPostsOf(articles);
   const xCount = Math.max(c.x_count ?? 0, xPosts.length);
   const xViews = Math.max(c.x_views ?? 0, xPosts.reduce((t, p) => t + (p.views ?? 0), 0));
