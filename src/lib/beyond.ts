@@ -5,7 +5,7 @@ import { CLUSTER_SELECT, DISCUSSION_KINDS, describe, type Cluster } from "@/comp
 import { rankedWindow } from "@/lib/ranked-window";
 import { shownNewsTitle, shownSummary } from "@/lib/readlang";
 import { BRIEFING_HOURS, BRIEFING_LIMITS, CONFIRMED_EDITORS, inBriefing, pickTiers } from "@/lib/tiers";
-import { AGE_MAX_MS, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, categorieOf, cut, dubai, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
+import { AGE_MAX_MS, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, categorieOf, cut, dubai, withImages, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
 
 /** Source principale de la carte, sauf si c'est une discussion (Hacker News) : alors le média de l'article, quand on l'a */
 function mainSourceOf(c: Cluster, d: ReturnType<typeof describe>): string | null {
@@ -18,8 +18,8 @@ function mainSourceOf(c: Cluster, d: ReturnType<typeof describe>): string | null
 export const BEYOND_CACHE_SECONDS = 600;
 
 /**
- * Les cartes du Briefing (24 h, tous les thèmes) pour Beyond : À la une, puis Pour toi, puis Notables, dans l'ordre de
- * la page (17 au plus). Mêmes règles que la page : inBriefing et pickTiers sont partagés avec elle. Aucune IA.
+ * Les cartes du Briefing (24 h, tous les thèmes) pour Beyond : À la une, Pour toi et Notables (17 au plus), triées par
+ * date. Mêmes règles que la page : inBriefing et pickTiers sont partagés avec elle. Aucune IA.
  *
  * Importance : Beyond met en grand la plus récente des « majeur ». Seules les news d'À la une confirmées par au moins
  * 2 rédactions le sont (à défaut, la première d'À la une) ; les autres gardent leur badge du site, « notable » au plus.
@@ -80,7 +80,9 @@ const feedCached = unstable_cache(
         },
       ];
     });
-    return { maj: dubai(now), news };
+    // De la plus récente à la plus ancienne : l'ordre du Briefing laisserait deviner les goûts d'Emmanuel
+    news.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+    return { maj: dubai(now), news: withImages(news) };
   },
   ["beyond-v1"],
   { revalidate: BEYOND_CACHE_SECONDS, tags: ["memoire-courte"] },

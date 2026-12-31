@@ -17,6 +17,8 @@ export type BeyondNews = {
   /** Heure de Dubaï avec décalage, jamais dans le futur */
   date: string;
   adresse: string;
+  /** Fond déposé par Atlas dans le dossier images\ de Beyond */
+  image?: string;
 };
 export type BeyondFeed = { maj: string; news: BeyondNews[] };
 
@@ -33,6 +35,26 @@ export const httpsSite = (s: string) => `https://${s.replace(/^https?:\/\//i, ""
 /** Nos thèmes vers les 3 catégories de Beyond ; un thème absent ou nouveau va dans « technologie » */
 const CATEGORIES: Record<string, BeyondNews["categorie"]> = { llm: "ia", recherche: "ia", outils: "ia", robotique: "robotique", business: "technologie", regulation: "technologie" };
 export const categorieOf = (theme: string | null): BeyondNews["categorie"] => (theme && Object.hasOwn(CATEGORIES, theme) ? CATEGORIES[theme] : "technologie");
+
+/** Les 12 fonds d'Atlas (31/12) : une image inconnue de Beyond ne s'afficherait pas */
+const IMAGES: Record<BeyondNews["categorie"], string[]> = {
+  ia: ["reseau.jpg", "reseau2.jpg", "serveur.jpg", "serveur2.jpg"],
+  robotique: ["bras.jpg", "bras2.jpg", "drone.jpg", "drone2.jpg"],
+  technologie: ["puce.jpg", "puce2.jpg", "batterie.jpg", "satellite.jpg"],
+};
+
+/** Donne à chaque news un fond de sa catégorie, choisi d'après son numéro, en évitant les 2 derniers de la même catégorie */
+export function withImages(news: BeyondNews[]): BeyondNews[] {
+  const recent: Partial<Record<BeyondNews["categorie"], string[]>> = {};
+  return news.map((n) => {
+    const all = IMAGES[n.categorie];
+    const seen = recent[n.categorie] ?? [];
+    const start = Number(n.id.replace(/\D/g, "")) % all.length;
+    const image = [...all.slice(start), ...all.slice(0, start)].find((x) => !seen.includes(x)) ?? all[start];
+    recent[n.categorie] = [image, ...seen].slice(0, 2);
+    return { ...n, image };
+  });
+}
 
 /** Coupe entre deux mots, avec « … », sans dépasser max signes ; une seule ligne */
 export function cut(text: string, max: number): string {
