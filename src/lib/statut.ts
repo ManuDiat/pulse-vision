@@ -194,7 +194,7 @@ export function buildStatut(raw: RawStatut, now: number): StatutData {
       }
       if (kind === "collect_x") {
         const p = Array.isArray(r.comptes_x) ? r.comptes_x.find((c) => c && typeof c.pause === "string" && c.pause) : undefined;
-        if (p?.pause) run.xPause = /\b326\b|locked|verrouill/i.test(p.pause) ? "Compte X verrouillé par X" : safeMessage(p.pause, 140);
+        if (p?.pause) run.xPause = /(^X : |\()326\b|\blocked\b|verrouill/i.test(p.pause) ? "Compte X verrouillé par X" : safeMessage(p.pause, 140);
         run.followed = num(r.suivis);
       }
       if (kind === "score" || kind === "regroup" || kind === "xlink") {

@@ -549,11 +549,11 @@ async function main() {
     const startOne = (): void => {
       while (next < sources.length) {
       const src = sources[next++];
-      // Compte X en pause (limite de X atteinte, jeton refusé) : on ne lit plus rien pendant ce passage
-      // Au-delà de 25 min, les comptes suivis passent quand même : leurs posts viennent du fil Abonnements déjà lu, sans requête à X
+      // Compte X en pause (limite de X atteinte, jeton refusé) : on ne demande plus rien à X pendant ce passage
+      // En pause ou au-delà de 25 min, les comptes suivis passent quand même : leurs posts viennent du fil Abonnements déjà lu, sans requête à X
       const followedNow = ONLY_X ? xFollowedNow() : null;
       const free = !!followedNow?.has(src.url.toLowerCase());
-      if (ONLY_X && (xReadsPaused() || (Date.now() - startedAt > X_READ_BUDGET_MS && !free))) {
+      if (ONLY_X && !free && (xReadsPaused() || Date.now() - startedAt > X_READ_BUDGET_MS)) {
         skipped.add(src.id);
         fetches.set(src.id, Promise.resolve({ items: [] }));
         continue;
@@ -604,7 +604,8 @@ async function main() {
       } catch (e) {
         const msg = errText(e);
         // Refus de X qui vise le compte connecté, pas ce compte-là : simplement reporté au passage suivant
-        if (src.kind === "x" && xReadsPaused()) {
+        // (une panne d'un autre type, comme la base, reste une erreur même pendant la pause)
+        if (src.kind === "x" && xReadsPaused() && /HTTP (401|403|429) sur api\.x\.com|^X :|lecture X suspendue/.test(msg)) {
           report[src.name] = `reporté (compte X en pause : ${msg.slice(0, 120)})`;
           continue;
         }
