@@ -3,7 +3,7 @@ import { unstable_cache } from "next/cache";
 import { db } from "@/lib/supabase";
 import { CLUSTER_SELECT, DISCUSSION_KINDS, describe, type Cluster } from "@/components/NewsCard";
 import { rankedWindow } from "@/lib/ranked-window";
-import { spaceFlags } from "@/lib/script";
+import { mostlyNonLatin, spaceFlags } from "@/lib/script";
 import { BRIEFING_HOURS, BRIEFING_LIMITS, CONFIRMED_EDITORS, inBriefing, pickTiers } from "@/lib/tiers";
 import { AGE_MAX_MS, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, categorieOf, cut, dubai, score, withImages, withRangs, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
 
@@ -70,8 +70,9 @@ const feedCached = unstable_cache(
       const source = cut(mainSourceOf(c, d) ?? "", SOURCE_MAX);
       // Un site qui date son article en avance ne doit pas donner une date future
       const at = Math.min(Date.parse(c.published_at ?? c.first_seen_at), now);
-      if (!titre || !source || !(now - at < AGE_MAX_MS)) return [];
-      const resume = cut(spaceFlags((d.originalIsFrench ? c.summary_fr || d.excerpt : d.excerpt || c.summary_fr) ?? ""), RESUME_MAX);
+      if (!titre || mostlyNonLatin(titre) || !source || !(now - at < AGE_MAX_MS)) return [];
+      const texte = cut(spaceFlags((d.originalIsFrench ? c.summary_fr || d.excerpt : d.excerpt || c.summary_fr) ?? ""), RESUME_MAX);
+      const resume = mostlyNonLatin(texte) ? "" : texte;
       const sujet = cut((c.category && names.get(c.category)) || "", SUJET_MAX);
       return [
         {

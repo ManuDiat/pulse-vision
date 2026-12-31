@@ -2,9 +2,10 @@
 # Lit /api/beyond avec la clé chiffrée par Windows, contrôle tout, puis remplace news.jsonl d'un seul coup.
 # Au moindre défaut, l'ancien fichier reste en place et l'échec est noté (journal.csv, etat.json, notification Windows).
 param(
-    [string]$Adresse = 'https://pulse-vision-ten.vercel.app/api/beyond',
+    [string]$Adresse = 'https://pulse-vision-ten.vercel.app/api/beyond',   # autre valeur : faux site local des essais seulement
     [string]$Cible = 'D:\datachest\echange\pulse-vision\news.jsonl',
     [string]$Donnees,
+    [string]$NomCle = 'cle-chiffree.txt',
     [int]$AttenteReprise = 120,
     [switch]$SansNotification
 )
@@ -12,9 +13,11 @@ $ErrorActionPreference = 'Stop'
 if (-not $Donnees) { $Donnees = Join-Path $PSScriptRoot 'donnees' }
 $utf8 = New-Object Text.UTF8Encoding($false, $true)
 $codeCle = 3   # code de sortie : clé absente ou refusée
+$siteOfficiel = 'https://pulse-vision-ten.vercel.app/api/beyond'
 
 function Lire-Cle {
-    $f = Join-Path $Donnees 'cle-chiffree.txt'
+    if ($Adresse -ne $siteOfficiel -and $Adresse -notmatch '^http://127\.0\.0\.1:\d+/') { throw 'PC : adresse refusée, la clé ne part que vers Pulse Vision' }
+    $f = Join-Path $Donnees $NomCle
     if (-not (Test-Path $f)) { throw 'CLE : aucune clé enregistrée, lancer installer.ps1' }
     try { $s = ConvertTo-SecureString ([IO.File]::ReadAllText($f).Trim()) }
     catch { throw 'CLE : clé enregistrée illisible, lancer installer.ps1 -NouvelleCle' }
@@ -55,13 +58,15 @@ function Controler([byte[]]$octets) {
     if ($maj -lt $maintenant.AddMinutes(-30) -or $maj -gt $maintenant.AddMinutes(10)) { throw "FICHIER : heure anormale ($($tete.maj)), horloge du PC ?" }
     $vus = @{}
     foreach ($n in $news) {
-        if (-not $n.id -or $vus.ContainsKey($n.id)) { throw 'FICHIER : id absent ou en double' }
+        foreach ($champ in 'id', 'titre', 'source', 'categorie', 'adresse', 'date') {
+            if ($n.$champ -isnot [string] -and $n.$champ -isnot [datetime] -or -not "$($n.$champ)".Trim()) { throw "FICHIER : $champ absent ou anormal" }
+        }
+        if ($vus.ContainsKey($n.id)) { throw 'FICHIER : id en double' }
         $vus[$n.id] = $true
-        if (-not $n.titre -or $n.titre.Length -gt 110) { throw "FICHIER : titre de $($n.id)" }
+        if ($n.titre.Length -gt 110) { throw "FICHIER : titre de $($n.id)" }
         if ($n.resume -and $n.resume.Length -gt 400) { throw "FICHIER : résumé de $($n.id)" }
-        if (-not $n.source) { throw "FICHIER : source de $($n.id)" }
         if (@('ia', 'robotique', 'technologie') -notcontains $n.categorie) { throw "FICHIER : catégorie de $($n.id)" }
-        if ($n.adresse -notlike 'https://*') { throw "FICHIER : adresse de $($n.id)" }
+        if ($n.adresse -notmatch '^https://[^\s/]+\.[^\s]+$') { throw "FICHIER : adresse de $($n.id)" }
         $d = [DateTimeOffset]$n.date
         if ($d -gt $maj -or $d -lt $maj.AddHours(-48)) { throw "FICHIER : date de $($n.id)" }
     }
@@ -72,12 +77,15 @@ function Controler([byte[]]$octets) {
 function Remplacer([byte[]]$octets) {
     if (-not (Test-Path (Split-Path $Cible))) { throw "PC : dossier absent, $(Split-Path $Cible)" }
     $tmp = Join-Path $Donnees 'news-nouveau.jsonl'
+    $ancien = Join-Path $Donnees 'news-ancien.jsonl'
     [IO.File]::WriteAllBytes($tmp, $octets)
     for ($i = 1; ; $i++) {
         try {
-            if (Test-Path $Cible) { [IO.File]::Replace($tmp, $Cible, [NullString]::Value) } else { [IO.File]::Move($tmp, $Cible) }
+            if (Test-Path $Cible) { [IO.File]::Replace($tmp, $Cible, $ancien) } else { [IO.File]::Move($tmp, $Cible) }
             return
         } catch {
+            # Windows peut échouer à mi-chemin : l'ancien fichier est alors dans la copie, on le remet
+            if (-not (Test-Path $Cible) -and (Test-Path $ancien)) { [IO.File]::Copy($ancien, $Cible) }
             if ($i -ge 5) { throw "PC : news.jsonl impossible à remplacer ($($_.Exception.GetBaseException().Message))" }
             Start-Sleep -Seconds 2
         }
@@ -85,7 +93,7 @@ function Remplacer([byte[]]$octets) {
 }
 
 function Prevenir([string]$texte) {
-    if ($SansNotification) { return }
+    if ($SansNotification) { return 'coupée' }
     try {
         [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
         $x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
@@ -94,8 +102,14 @@ function Prevenir([string]$texte) {
         [void]$t.Item(1).AppendChild($x.CreateTextNode($texte))
         $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show((New-Object Windows.UI.Notifications.ToastNotification($x)))
-    } catch { Write-Host 'Notification Windows impossible.' }
+        return 'envoyée'
+    } catch { return 'impossible' }
 }
+
+# Un seul passage à la fois : un essai à la main ne croise pas la tâche planifiée
+$verrou = New-Object Threading.Mutex($false, 'Local\PulseVisionBeyond')
+try { $libre = $verrou.WaitOne(0) } catch [Threading.AbandonedMutexException] { $libre = $true }
+if (-not $libre) { Write-Host 'Une mise à jour est déjà en cours, réessaie dans quelques minutes.'; exit 1 }
 
 [void](New-Item -ItemType Directory -Force $Donnees)
 $fichierEtat = Join-Path $Donnees 'etat.json'
@@ -103,6 +117,7 @@ $journal = Join-Path $Donnees 'journal.csv'
 $etat = $null
 try { $etat = [IO.File]::ReadAllText($fichierEtat) | ConvertFrom-Json } catch { }
 $dernierSucces = if ($etat) { $etat.dernier_succes } else { $null }
+$derniereAlerte = if ($etat) { $etat.derniere_alerte } else { $null }
 $echecs = if ($etat) { [int]$etat.echecs_de_suite } else { 0 }
 
 $info = $null; $erreur = $null
@@ -127,17 +142,26 @@ if ($erreur) {
     $echecs = 0; $dernierSucces = $heure
     $ligne = "$heure;OK;$($info.nombre);$($info.maj);"
 }
-$json = [ordered]@{ resultat = $(if ($erreur) { 'ECHEC' } else { 'OK' }); dernier_essai = $heure; dernier_succes = "$dernierSucces"; echecs_de_suite = $echecs; detail = "$erreur" } | ConvertTo-Json
-[IO.File]::WriteAllText($fichierEtat, $json, $utf8)
+# Alerte au 2e échec de suite, puis une fois par jour tant que ça dure
+if (-not $erreur) { $derniereAlerte = $null }
+elseif ($echecs -ge 2 -and (-not $derniereAlerte -or [DateTimeOffset]$derniereAlerte -lt [DateTimeOffset]::Now.AddHours(-23.5))) {
+    $alerte = Prevenir "$echecs échecs de suite. $erreur"
+    $derniereAlerte = $heure
+    $ligne += " [notification $alerte]"
+}
+$suivi = @()
+try {
+    $json = [ordered]@{ resultat = $(if ($erreur) { 'ECHEC' } else { 'OK' }); dernier_essai = $heure; dernier_succes = "$dernierSucces"; echecs_de_suite = $echecs; derniere_alerte = "$derniereAlerte"; detail = "$erreur" } | ConvertTo-Json
+    [IO.File]::WriteAllText($fichierEtat, $json, $utf8)
+} catch { $suivi += 'etat.json' }
 try {
     $lignes = @(if (Test-Path $journal) { [IO.File]::ReadAllLines($journal) | Select-Object -Skip 1 }) + $ligne
     $lignes = @('heure;resultat;nombre;maj;detail') + @($lignes | Select-Object -Last 1000)
     [IO.File]::WriteAllLines($journal, [string[]]$lignes, $utf8)
-} catch { Write-Host 'Journal non écrit (fichier ouvert ailleurs ?).' }
+} catch { $suivi += 'journal.csv' }
+if ($suivi) { Write-Host "Suivi non écrit : $($suivi -join ', ') (fichier ouvert ailleurs ?)" }
 
 if (-not $erreur) { Write-Host "OK : $($info.nombre) news, préparées à $($info.maj)"; exit 0 }
 Write-Host "ECHEC : $erreur"
-# Notification au 2e échec de suite, puis une fois par jour tant que ça dure
-if ($echecs -eq 2 -or ($echecs -gt 2 -and ($echecs - 2) % 24 -eq 0)) { Prevenir "$echecs échecs de suite. $erreur" }
 if ($erreur -like 'CLE*') { exit $codeCle }
 exit 1
