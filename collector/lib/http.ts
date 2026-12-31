@@ -5,6 +5,8 @@ import { isIP } from "node:net";
 
 export const UA = "Mozilla/5.0 (compatible; PulseVision/0.2; +https://github.com/ManuDiat/pulse-vision)";
 const MAX_BYTES = 5 * 1024 * 1024;
+// Flux complets plus lourds que la limite commune : METR publie tous ses billets en entier (6,6 Mo le 31/12)
+const MAX_BYTES_HOST: Record<string, number> = { "metr.org": 15 * 1024 * 1024 };
 const MAX_REDIRECTS = 3;
 const MAX_RETRIES = 2;
 const TIMEOUT_MS = 20_000;
@@ -72,9 +74,10 @@ function throttle(host: string): Promise<void> {
   return next;
 }
 
-async function readCapped(res: Response): Promise<string> {
+export async function readCapped(res: Response, host = ""): Promise<string> {
+  const max = Object.hasOwn(MAX_BYTES_HOST, host) ? MAX_BYTES_HOST[host] : MAX_BYTES;
   const len = Number(res.headers.get("content-length") ?? 0);
-  if (len > MAX_BYTES) throw new Error(`réponse trop grosse (${len} octets)`);
+  if (len > max) throw new Error(`réponse trop grosse (${len} octets)`);
   if (!res.body) return "";
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -83,9 +86,9 @@ async function readCapped(res: Response): Promise<string> {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_BYTES) {
+    if (total > max) {
       await reader.cancel();
-      throw new Error("réponse trop grosse (> 5 Mo)");
+      throw new Error(`réponse trop grosse (> ${max / 1024 ** 2} Mo)`);
     }
     chunks.push(value);
   }
@@ -156,7 +159,7 @@ export async function safeFetch(
       await res.body?.cancel();
       throw new Error(`HTTP ${res.status} sur ${u.hostname}${u.pathname}`);
     }
-    return { status: res.status, text: await readCapped(res), headers: res.headers };
+    return { status: res.status, text: await readCapped(res, u.hostname), headers: res.headers };
   }
 }
 

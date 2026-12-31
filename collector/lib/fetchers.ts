@@ -90,6 +90,12 @@ export function aggregatorOrigin(link: string, title: string, source: unknown): 
   return { title: cleanTitle || title, origin_host: originHost ?? `nom:${originName!.toLowerCase()}`, origin_name: originName };
 }
 
+/** Google News liste aussi les pages de rubrique d'un site (« Artificial Intelligence – Page 49 ») : pas des articles.
+ *  Tiret demi-cadratin seulement : « Test … - Page 2 » est un vrai article en plusieurs pages. */
+export function isSectionPage(o: { title: string; origin_host: string | null }): boolean {
+  return o.origin_host !== null && /\s–\s*Page \d+$/.test(o.title);
+}
+
 /** Analyse un flux ; en cas de XML mal formé (« & » non échappé), on corrige puis on réessaie. */
 async function parseFeed(xml: string) {
   try {
@@ -162,7 +168,8 @@ async function fetchRss(src: SourceWithCache): Promise<FetchOutcome> {
       content_html: ((it as Record<string, unknown>)["content:encoded"] as string | undefined) || it.content || null,
       author: (it.creator as string | undefined) || (it.author as string | undefined) || null,
       published_at: feedDate(it.pubDate || it.isoDate, tz),
-    }));
+    }))
+    .filter((it) => !isSectionPage(it));
   const recent = all.filter((it) => recentEnough(it.published_at));
   const items = recent.slice(0, Number(src.config.max ?? 30));
   const dates = all.map((it) => (it.published_at ? Date.parse(it.published_at) : NaN)).filter(Number.isFinite);
