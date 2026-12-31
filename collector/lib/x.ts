@@ -139,8 +139,10 @@ export const xReadsPaused = () => accounts.length > 0 && accounts.every((a) => a
 const GAP_MS: Record<string, number> = { UserTweets: 19_000 };
 const DEFAULT_GAP_MS = 8_000;
 let queue: Promise<unknown> = Promise.resolve();
-function paced<T>(name: string, fn: () => Promise<T>): Promise<T> {
+function paced<T>(name: string, acc: Account, fn: () => Promise<T>): Promise<T> {
   const run = queue.then(async () => {
+    // Compte refusé pendant l'attente dans la file : la requête ne part pas
+    if (acc.paused) throw new Error(`lecture X suspendue pour ce passage : ${acc.paused}`);
     try {
       return await fn();
     } finally {
@@ -149,6 +151,15 @@ function paced<T>(name: string, fn: () => Promise<T>): Promise<T> {
   });
   queue = run.catch(() => {});
   return run;
+}
+
+const REFUSAL = /HTTP (401|403|429)|^X :/;
+/** Met le compte en pause pour le reste du passage si l'erreur est un refus de X (le premier refus est gardé) */
+function pauseOnRefusal(acc: Account, e: unknown) {
+  const msg = (e instanceof Error ? e.message : String(e)).slice(0, 200);
+  if (acc.paused || !REFUSAL.test(msg)) return;
+  acc.paused = msg;
+  console.warn(`X ${acc.label} mis en pause pour ce passage : ${msg}`);
 }
 
 function authHeaders(acc: Account): Record<string, string> {
@@ -166,15 +177,25 @@ async function gql<T>(name: string, variables: Record<string, unknown>, acc: Acc
   const ids = await queryIds();
   const features = name === "HomeLatestTimeline" && homeFeatures ? homeFeatures : FEATURES;
   const qs = new URLSearchParams({ variables: JSON.stringify(variables), features: JSON.stringify(features) });
-  return paced(name, async () => {
+  return paced(name, acc, async () => {
     acc.uses++;
     // Pas de nouvel essai sur un refus de X : on s'arrête au premier « trop de demandes »
     const r = await safeFetch(`https://api.x.com/graphql/${ids[name]}/${name}?${qs}`, {
       headers: { ...authHeaders(acc), Referer: "https://x.com/" },
       retries: 0,
       reason: true,
+    }).catch((e) => {
+      // Pause posée ici, avant la requête suivante de la file (plusieurs lectures attendent en parallèle)
+      pauseOnRefusal(acc, e);
+      throw e;
     });
-    return JSON.parse(r.text) as T;
+    const t = JSON.parse(r.text) as T;
+    try {
+      xErr(t as Parameters<typeof xErr>[0]);
+    } catch (e) {
+      pauseOnRefusal(acc, e); // refus écrit dans une réponse 200 ; l'appelant relit la réponse et lève l'erreur
+    }
+    return t;
   });
 }
 
@@ -469,7 +490,7 @@ export async function fetchXPosts(handle: string, knownId?: string | null): Prom
     // Compte suivi : ses posts viennent du fil Abonnements, lu une seule fois par passage
     home ??= loadHome(acc).catch((e) => {
       console.warn(`X : fil Abonnements illisible, lecture page par page pour tous : ${e instanceof Error ? e.message : e}`);
-      if (/HTTP (401|403|429)|^X :/.test(e instanceof Error ? e.message : "")) throw e;
+      if (REFUSAL.test(e instanceof Error ? e.message : "")) throw e;
       return null;
     });
     const h = await home;
@@ -480,11 +501,7 @@ export async function fetchXPosts(handle: string, knownId?: string | null): Prom
   } catch (e) {
     if ((e as { absent?: boolean }).absent) throw e;
     // 401/403 : jeton expiré ou compte bloqué ; 429 : limite atteinte ; autre réponse inattendue : on arrête aussi par prudence
-    const msg = (e instanceof Error ? e.message : String(e)).slice(0, 200);
-    if (/HTTP (401|403|429)|^X :/.test(msg)) {
-      acc.paused = msg;
-      console.warn(`X ${acc.label} mis en pause pour ce passage : ${msg}`);
-    }
+    pauseOnRefusal(acc, e);
     throw e;
   }
 }
@@ -565,7 +582,7 @@ export async function xProfileActivity(handle: string): Promise<XActivity> {
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    if (/HTTP (401|403|429)|^X :/.test(msg)) acc.paused = msg.slice(0, 200);
+    pauseOnRefusal(acc, e);
     return { ...out, etat: "erreur", erreur: msg.slice(0, 200) };
   }
   return out;

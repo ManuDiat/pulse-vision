@@ -32,7 +32,11 @@ globalThis.fetch = (async (u: URL | string) => {
 
 test("X refuse en cours de passage : les comptes suivis gardent leurs posts déjà lus, sans requête de plus", async () => {
   const { fetchXPosts, xAccountsReport, xFollowedNow, xReadsPaused } = await import("./x");
-  await assert.rejects(fetchXPosts("autre", "5"), /HTTP 403 sur api\.x\.com\/graphql\/[^/]+\/UserTweets \(200 Forbidden\.\)/);
+  // Trois lectures en même temps, comme dans la collecte : la première est refusée, les deux autres ne partent pas
+  const [r, ...suite] = await Promise.allSettled([fetchXPosts("autre", "5"), fetchXPosts("deux", "6"), fetchXPosts("trois", "4")]);
+  assert.equal(vues.filter((v) => v === "UserTweets").length, 1);
+  for (const s of suite) assert.match(String((s as PromiseRejectedResult).reason), /suspendue pour ce passage/);
+  await assert.rejects(r.status === "rejected" ? Promise.reject(r.reason) : Promise.resolve(), /HTTP 403 sur api\.x\.com\/graphql\/[^/]+\/UserTweets \(200 Forbidden\.\)/);
   assert.equal(xReadsPaused(), true);
   assert.match(String(xAccountsReport()[0].pause), /200 Forbidden/);
   assert.deepEqual([...xFollowedNow()!].sort(), ["muet", "suivi"]);
@@ -49,6 +53,7 @@ test("raison d'un refus : courte, sans adresse IP ni long identifiant", () => {
   assert.equal(refusalReason("<html><title>Just a moment...</title>", h({ "cf-mitigated": "challenge" })), "Just a moment... ; cf-mitigated=challenge");
   assert.equal(refusalReason("", h({ "x-rate-limit-remaining": "0" })), "réponse vide ; x-rate-limit-remaining=0");
   assert.equal(refusalReason("<b>non</b>", h({ "content-type": "text/html; charset=utf-8" })), "text/html, 10 caractères");
-  const r = refusalReason('{"detail":"refus 20.1.2.3 2603:1030:a:b::1 0123456789abcdef0123456789"}', h());
-  assert.doesNotMatch(r, /20\.1|2603|abcdef/);
+  const r = refusalReason('{"detail":"refus 20.1.2.3 ::1 2603:1030:a:b::1 0123456789abcdef0123456789 eyJh.bGci.OiJI a+b/c= https://x.com/a fin"}', h());
+  assert.equal(r, "refus … fin");
+  assert.equal(refusalReason("", h({ "retry-after": "jeton-secret", "cf-mitigated": "a b" })), "réponse vide");
 });

@@ -604,7 +604,8 @@ async function main() {
       } catch (e) {
         const msg = errText(e);
         // Refus de X qui vise le compte connecté, pas ce compte-là : simplement reporté au passage suivant
-        if (src.kind === "x" && xReadsPaused() && !xFollowedNow()?.has(src.url.toLowerCase())) {
+        // (une panne d'un autre type, comme la base, reste une erreur même pendant la pause)
+        if (src.kind === "x" && xReadsPaused() && /HTTP (401|403|429) sur api\.x\.com|^X :|lecture X suspendue/.test(msg)) {
           report[src.name] = `reporté (compte X en pause : ${msg.slice(0, 120)})`;
           continue;
         }

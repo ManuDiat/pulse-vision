@@ -117,21 +117,34 @@ export function decodeBody(buf: Buffer, contentType: string | null): string {
 
 /**
  * Raison d'un refus (4xx/5xx), en une ligne courte pour le journal : code et message d'une réponse JSON,
- * sinon titre de la page, sinon type et taille. Les journaux sont publics : adresses IP et longs identifiants masqués.
+ * sinon titre de la page, sinon type et taille. Les journaux sont publics : du texte reçu, on ne garde que des mots
+ * simples (lettres, 19 au plus) ; tout ce qui porte un chiffre ou un signe (adresse IP, jeton, lien) devient « … ».
  */
 export function refusalReason(body: string, headers: Headers): string {
+  const words = (t: unknown) =>
+    String(t ?? "")
+      .slice(0, 500)
+      .split(/\s+/)
+      .map((w) => (/^["'(]?\p{L}{1,19}(['’-]\p{L}{1,19})?["')]?[.,:;!?]*$/u.test(w) ? w : w && "…"))
+      .join(" ")
+      .replace(/…( …)+/g, "…")
+      .trim()
+      .slice(0, 80);
   let why = "";
   try {
-    const j = JSON.parse(body) as { errors?: { code?: number; message?: string }[]; detail?: string; title?: string };
+    const j = JSON.parse(body) as { errors?: { code?: unknown; message?: unknown }[]; detail?: unknown; title?: unknown } | null;
     const e = j?.errors?.[0];
-    why = e ? `${e.code ?? ""} ${e.message ?? ""}` : String(j?.detail ?? j?.title ?? "");
+    const code = Number.isInteger(e?.code) && Number(e?.code) < 100_000 ? `${e?.code} ` : "";
+    why = (code + words(e?.message ?? j?.detail ?? j?.title)).trim();
   } catch {
-    why = body.match(/<title[^>]*>([^<]*)/i)?.[1] ?? "";
+    why = words(body.match(/<title[^>]*>([^<]*)/i)?.[1]);
   }
-  if (!why.trim()) why = body.trim() ? `${headers.get("content-type")?.split(";")[0] ?? "type inconnu"}, ${body.length} caractères` : "réponse vide";
-  const hints = ["cf-mitigated", "x-rate-limit-remaining", "retry-after"].flatMap((h) => (headers.get(h) ? [`${h}=${headers.get(h)}`] : []));
-  const masked = why.replace(/\b\d{1,3}(\.\d{1,3}){3}\b|[\w-]{20,}|\b[\da-f]*:[\da-f]*:[\da-f:]+/gi, "…");
-  return [masked.slice(0, 80), ...hints].join(" ; ").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (!why) {
+    const type = headers.get("content-type")?.split(";")[0].trim() ?? "";
+    why = body.trim() ? `${/^[a-z]{1,15}\/[a-z+.-]{1,30}$/.test(type) ? type : "type inconnu"}, ${body.length} caractères` : "réponse vide";
+  }
+  const hint = (h: string, ok: RegExp) => (ok.test(headers.get(h) ?? "") ? [`${h}=${headers.get(h)}`] : []);
+  return [why, ...hint("cf-mitigated", /^[a-z]{1,15}$/), ...hint("x-rate-limit-remaining", /^\d{1,6}$/), ...hint("retry-after", /^\d{1,6}$/)].join(" ; ");
 }
 
 export type FetchResult = { status: number; text: string; headers: Headers };
@@ -177,7 +190,7 @@ export async function safeFetch(
     if (!res.ok) {
       // reason : garde aussi la raison donnée par le site (lecture de X), sans jamais masquer le refus lui-même
       const why = init.reason ? await readCapped(res, u.hostname).then((t) => ` (${refusalReason(t, res.headers)})`).catch(() => "") : "";
-      if (!init.reason) await res.body?.cancel();
+      await res.body?.cancel().catch(() => {}); // sans effet si la réponse est déjà lue
       throw new Error(`HTTP ${res.status} sur ${u.hostname}${u.pathname}${why}`);
     }
     return { status: res.status, text: await readCapped(res, u.hostname), headers: res.headers };
