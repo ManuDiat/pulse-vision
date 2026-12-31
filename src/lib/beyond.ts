@@ -3,7 +3,7 @@ import { unstable_cache } from "next/cache";
 import { db } from "@/lib/supabase";
 import { CLUSTER_SELECT, DISCUSSION_KINDS, describe, type Cluster } from "@/components/NewsCard";
 import { rankedWindow } from "@/lib/ranked-window";
-import { shownNewsTitle, shownSummary } from "@/lib/readlang";
+import { spaceFlags } from "@/lib/script";
 import { BRIEFING_HOURS, BRIEFING_LIMITS, CONFIRMED_EDITORS, inBriefing, pickTiers } from "@/lib/tiers";
 import { AGE_MAX_MS, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, categorieOf, cut, dubai, score, withImages, withRangs, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
 
@@ -61,13 +61,17 @@ const feedCached = unstable_cache(
       const c = byId.get(id);
       if (!c) return [];
       const d = describe(c);
-      const titre = cut(shownNewsTitle(c, "fr") ?? "", TITRE_MAX);
+      // Source étrangère pas encore traduite : absente du site aussi, jamais le texte d'origine
+      if (d.awaitingTranslation) return [];
+      // Même texte que la carte du site en mode Originale (choix d'Emmanuel, D-0070) : titre d'origine, anglais traduit
+      // pour une langue étrangère ; extrait de la source, à défaut résumé français (voir shownText dans CarteSite)
+      const titre = cut(spaceFlags(d.title ?? ""), TITRE_MAX);
       // Champs obligatoires chez Beyond : une news sans titre, sans source ou trop vieille ferait refuser toutes les autres
       const source = cut(mainSourceOf(c, d) ?? "", SOURCE_MAX);
       // Un site qui date son article en avance ne doit pas donner une date future
       const at = Math.min(Date.parse(c.published_at ?? c.first_seen_at), now);
       if (!titre || !source || !(now - at < AGE_MAX_MS)) return [];
-      const resume = cut(shownSummary(c, "fr") ?? "", RESUME_MAX);
+      const resume = cut(spaceFlags((d.originalIsFrench ? c.summary_fr || d.excerpt : d.excerpt || c.summary_fr) ?? ""), RESUME_MAX);
       const sujet = cut((c.category && names.get(c.category)) || "", SUJET_MAX);
       return [
         {
@@ -99,7 +103,7 @@ const feedCached = unstable_cache(
     news.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
     return { maj: dubai(now), news: withImages(news) };
   },
-  ["beyond-v2"],
+  ["beyond-v3"],
   { revalidate: BEYOND_CACHE_SECONDS, tags: ["memoire-courte"] },
 );
 
