@@ -12,6 +12,8 @@ export type BeyondNews = {
   importance: "majeur" | "notable" | "mineur";
   source: string;
   sources: number;
+  /** Entier de 0 à 100. La pertinence n'est pas envoyée : elle dirait les goûts d'Emmanuel dans un fichier lisible sur son PC */
+  popularite: number;
   /** Heure de Dubaï avec décalage, jamais dans le futur */
   date: string;
   adresse: string;

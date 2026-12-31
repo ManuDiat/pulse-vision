@@ -74,6 +74,7 @@ const feedCached = unstable_cache(
           importance: majeur.has(id) ? "majeur" : ranked.get(id)!.m === "mineure" ? "mineur" : "notable",
           source,
           sources: d.sources.length,
+          popularite: Math.max(0, Math.min(100, Math.round(c.popularity))),
           date: dubai(at),
           adresse: `${origin}/vues?v=loupe&news=${id}`,
         },
