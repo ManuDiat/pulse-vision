@@ -5,7 +5,7 @@ import { CLUSTER_SELECT, DISCUSSION_KINDS, describe, type Cluster } from "@/comp
 import { rankedWindow } from "@/lib/ranked-window";
 import { shownNewsTitle, shownSummary } from "@/lib/readlang";
 import { BRIEFING_HOURS, BRIEFING_LIMITS, CONFIRMED_EDITORS, inBriefing, pickTiers } from "@/lib/tiers";
-import { RESUME_MAX, SUJET_MAX, TITRE_MAX, categorieOf, cut, dubai, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
+import { AGE_MAX_MS, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, categorieOf, cut, dubai, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
 
 /** Source principale de la carte, sauf si c'est une discussion (Hacker News) : alors le média de l'article, quand on l'a */
 function mainSourceOf(c: Cluster, d: ReturnType<typeof describe>): string | null {
@@ -57,23 +57,24 @@ const feedCached = unstable_cache(
       if (!c) return [];
       const d = describe(c);
       const titre = cut(shownNewsTitle(c, "fr") ?? "", TITRE_MAX);
-      // Champs obligatoires chez Beyond : une news sans titre ou sans source ferait refuser toutes les autres
-      const source = mainSourceOf(c, d);
-      if (!titre || !source) return [];
+      // Champs obligatoires chez Beyond : une news sans titre, sans source ou trop vieille ferait refuser toutes les autres
+      const source = cut(mainSourceOf(c, d) ?? "", SOURCE_MAX);
+      // Un site qui date son article en avance ne doit pas donner une date future
+      const at = Math.min(Date.parse(c.published_at ?? c.first_seen_at), now);
+      if (!titre || !source || !(now - at < AGE_MAX_MS)) return [];
       const resume = cut(shownSummary(c, "fr") ?? "", RESUME_MAX);
-      const sujet = c.category && names.get(c.category);
+      const sujet = cut((c.category && names.get(c.category)) || "", SUJET_MAX);
       return [
         {
           id: `pv-${id}`,
           titre,
           ...(resume && { resume }),
           categorie: categorieOf(c.category),
-          ...(sujet && { sujet: cut(sujet, SUJET_MAX) }),
+          ...(sujet && { sujet }),
           importance: majeur.has(id) ? "majeur" : ranked.get(id)!.m === "mineure" ? "mineur" : "notable",
           source,
           sources: d.sources.length,
-          // Un site qui date son article en avance ne doit pas donner une date future
-          date: dubai(Math.min(Date.parse(c.published_at ?? c.first_seen_at), now)),
+          date: dubai(at),
           adresse: `${origin}/vues?v=loupe&news=${id}`,
         },
       ];

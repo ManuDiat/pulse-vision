@@ -21,6 +21,12 @@ export type BeyondFeed = { maj: string; news: BeyondNews[] };
 export const TITRE_MAX = 110;
 export const RESUME_MAX = 400;
 export const SUJET_MAX = 40;
+export const SOURCE_MAX = 80;
+/** Beyond refuse au-delà de 48 h : une heure de marge pour la mémoire et le délai avant lecture */
+export const AGE_MAX_MS = 47 * 3600_000;
+
+/** Adresse publique en https, sans barre finale, quelle que soit la forme reçue */
+export const httpsSite = (s: string) => `https://${s.replace(/^https?:\/\//i, "").replace(/\/+$/, "")}`;
 
 /** Nos thèmes vers les 3 catégories de Beyond ; un thème absent ou nouveau va dans « technologie » */
 const CATEGORIES: Record<string, BeyondNews["categorie"]> = { llm: "ia", recherche: "ia", outils: "ia", robotique: "robotique", business: "technologie", regulation: "technologie" };
