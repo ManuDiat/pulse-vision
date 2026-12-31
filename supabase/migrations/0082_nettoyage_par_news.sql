@@ -5,6 +5,8 @@
 --    à chaque archive : la note disparaît d'elle-même.
 -- 2. Une news encore vue dans un flux depuis moins de 2 jours n'est pas candidate (last_seen_at change à chaque collecte).
 -- 3. Délai de 55 s au lieu de 8 (7 collectes sur 23 en délai dépassé le 29/12).
+-- 4. Même délai pour les fonctions d'archive : prune tient le verrou d'un jour jusqu'à la fin de sa transaction,
+--    l'archive doit pouvoir l'attendre plus de 8 s.
 -- Le reste de prune est inchangé (copie de 0075). Va avec embed.ts : empreintes gardées 35 jours au lieu de 30, pour
 -- qu'elles ne disparaissent plus entre l'archive (31e jour) et l'effacement.
 
@@ -209,3 +211,7 @@ begin
                             'days_busy', v_busy, 'runs_deleted', v_runs);
 end;
 $function$;
+
+alter function archive_commit_day(date, int, int, text, text, bigint, text, timestamptz, jsonb, bigint[], jsonb, jsonb, jsonb) set statement_timeout = '55s';
+alter function archive_attempt_record(date, int, text) set statement_timeout = '55s';
+alter function archive_attempt_reject(date, int, text) set statement_timeout = '55s';
