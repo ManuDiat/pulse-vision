@@ -22,7 +22,8 @@ http.createServer((q, r) => {
   if (p === "/vide") return dit(200, fichier({ n: 0 }));
   if (p === "/html") return dit(200, "<html>connexion</html>\n");
   if (p === "/vieux") return dit(200, fichier({ maj: -7200e3, mod: { date: iso(-10800e3) } }));
-  if (p === "/titre") return dit(200, fichier({ mod: { titre: "x".repeat(111) } }));
+  if (p === "/titre") return dit(200, fichier({ mod: { titre: "x".repeat(1001) } }));
+  if (p === "/titre-long") return dit(200, fichier({ mod: { titre: "x".repeat(500) } }));
   if (p === "/http") return dit(200, fichier({ mod: { adresse: "http://exemple.fr" } }));
   if (p === "/vrai") return dit(200, fichier({ annonce: true }));
   if (p === "/vrai-format") return dit(200, fichier().replace('"format":1', '"format":true'));

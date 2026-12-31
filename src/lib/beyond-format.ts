@@ -1,6 +1,7 @@
 /**
  * Format lu par Beyond (projet Atlas, 31/12) : une ligne JSON d'en-tête avec le nombre exact de news, puis une ligne
- * par news. Un écart (nombre faux, titre trop long, catégorie inconnue, date future) fait refuser tout le fichier.
+ * par news. Un écart (nombre faux, catégorie inconnue, date future) fait refuser tout le fichier. Un titre long, non :
+ * Beyond le coupe lui-même à l'affichage.
  * Fonctions pures, sans lecture en base.
  */
 export type BeyondNews = {
@@ -27,7 +28,8 @@ export type BeyondNews = {
 };
 export type BeyondFeed = { maj: string; news: BeyondNews[] };
 
-export const TITRE_MAX = 110;
+/** Titre envoyé entier : simple garde-fou (le plus long vu : 293 signes). Le programme du PC (scripts/beyond-pc) refuse au-delà de 1 000 */
+export const TITRE_MAX = 1000;
 export const RESUME_MAX = 400;
 export const SUJET_MAX = 40;
 export const SOURCE_MAX = 80;
