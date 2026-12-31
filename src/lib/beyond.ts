@@ -14,7 +14,7 @@ function mainSourceOf(c: Cluster, d: ReturnType<typeof describe>): string | null
   return d.sources.find((s) => s.url === d.href && !talk.has(s.name))?.name ?? d.mainSource;
 }
 
-/** Un seul calcul par tranche de 10 minutes, quel que soit le nombre de lectures : la base n'est lue que là */
+/** Un calcul par tranche de 10 minutes pour des lectures qui se suivent (Beyond est le seul lecteur) : la base n'est lue que là */
 export const BEYOND_CACHE_SECONDS = 600;
 
 /**
@@ -26,7 +26,7 @@ export const BEYOND_CACHE_SECONDS = 600;
  *
  * La tranche de temps fait partie de la clé de mémoire : une nouvelle tranche est calculée tout de suite. Sans elle,
  * la mémoire de Next servirait d'abord l'ancien résultat (celui de la veille après une nuit sans lecture).
- * Une lecture ratée lève une erreur et n'est jamais gardée.
+ * Une lecture ratée ou vide lève une erreur et n'est jamais gardée.
  */
 const feedCached = unstable_cache(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -37,7 +37,7 @@ const feedCached = unstable_cache(
     const { une, pourToi, notables } = pickTiers(rows, BRIEFING_LIMITS);
     const ids = [...une, ...pourToi, ...notables];
     const now = Date.now();
-    if (!ids.length) return { maj: dubai(now), news: [] };
+    if (!ids.length) throw new Error("aucune news");
 
     const supabase = db();
     const [full, cats] = await Promise.all([
@@ -49,8 +49,7 @@ const feedCached = unstable_cache(
     const byId = new Map(((full.data ?? []) as unknown as Cluster[]).map((c) => [c.id, c]));
     const names = new Map(((cats.data ?? []) as { slug: string; name: string }[]).map((c) => [c.slug, c.name]));
     const ranked = new Map(rows.map((r) => [r.id, r]));
-    const confirmed = une.filter((id) => ranked.get(id)!.editors >= CONFIRMED_EDITORS);
-    const majeur = new Set(confirmed.length ? confirmed : une.slice(0, 1));
+    const majeur = new Set(une.filter((id) => ranked.get(id)!.editors >= CONFIRMED_EDITORS));
 
     const news = ids.flatMap((id): BeyondNews[] => {
       const c = byId.get(id);
@@ -74,12 +73,19 @@ const feedCached = unstable_cache(
           importance: majeur.has(id) ? "majeur" : ranked.get(id)!.m === "mineure" ? "mineur" : "notable",
           source,
           sources: d.sources.length,
-          popularite: Math.max(0, Math.min(100, Math.round(c.popularity))),
+          popularite: Math.max(0, Math.min(100, Math.round(c.popularity) || 0)),
           date: dubai(at),
           adresse: `${origin}/vues?v=loupe&news=${id}`,
         },
       ];
     });
+    // Levée ici, avant la mise en mémoire : un résultat vide n'est pas gardé, la lecture suivante réessaie
+    if (!news.length) throw new Error("aucune news");
+    // Aucune majeure confirmée parmi les news envoyées : la première d'À la une encore présente
+    if (!news.some((n) => n.importance === "majeur")) {
+      const first = news.find((n) => une.some((id) => n.id === `pv-${id}`));
+      if (first) first.importance = "majeur";
+    }
     // De la plus récente à la plus ancienne : l'ordre du Briefing laisserait deviner les goûts d'Emmanuel
     news.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
     return { maj: dubai(now), news: withImages(news) };

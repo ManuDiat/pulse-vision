@@ -9,7 +9,7 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 
 /**
  * Les cartes du Briefing pour Beyond : lecture seule, protégée par sa propre clé (src/lib/read-key.ts), pas par la session.
- * La clé est vérifiée avant toute lecture en base. 401 : clé absente, fausse ou non configurée ; 503 : lecture ratée ou aucune news,
+ * La clé est vérifiée avant toute lecture en base. 401 : clé absente, fausse ou non configurée ; 503 : lecture ratée ou aucune news (jamais de fichier vide),
  * réessayer plus tard et garder le fichier précédent.
  */
 export async function GET(req: NextRequest) {
@@ -18,8 +18,6 @@ export async function GET(req: NextRequest) {
   try {
     // Adresse publique du site, donnée par Vercel ; l'hôte de la requête ne sert qu'en local
     const feed = await getBeyondFeed(httpsSite(process.env.VERCEL_PROJECT_PRODUCTION_URL || req.nextUrl.origin));
-    // Aucune news : Beyond garde son fichier précédent plutôt que de vider ses écrans
-    if (!feed.news.length) throw new Error("aucune news");
     return new NextResponse(toJsonl(feed), { headers: { ...NO_STORE, "Content-Type": "application/x-ndjson; charset=utf-8" } });
   } catch (e) {
     console.error("beyond", e instanceof Error ? e.message : e);
