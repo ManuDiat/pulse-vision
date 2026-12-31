@@ -56,6 +56,18 @@ export async function onceMoreOnTimeout<R extends { error: { message: string; co
   return call();
 }
 
+/** Lecture en plusieurs pages : un seul nouvel essai pour toute la lecture, pour borner sa durée */
+export function singleRetry(waitMs?: number) {
+  let used = false;
+  return async <R extends { error: { message: string; code?: string } | null }>(call: () => PromiseLike<R>, what: string): Promise<R> => {
+    if (used) return call();
+    let calls = 0;
+    const res = await onceMoreOnTimeout(() => (calls++, call()), what, waitMs);
+    used = calls > 1;
+    return res;
+  };
+}
+
 /**
  * Appel d'une fonction de la base avec de nouveaux essais si elle dépasse son délai : base froide ou chargée
  * (sauvegarde, collecte), le second appel profite du cache chauffé par le premier (tris des 01/12 21 h et 02/12 1 h UTC).
