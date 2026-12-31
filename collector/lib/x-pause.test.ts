@@ -47,6 +47,14 @@ test("X refuse en cours de passage : les comptes suivis gardent leurs posts déj
   assert.equal(vues.length, avant);
 });
 
+test("refus écrit dans une réponse 200 : compte en pause, jamais « introuvable », message masqué", async () => {
+  // Module rechargé : nouveau passage, compte de nouveau disponible
+  const { fetchXPosts, xReadsPaused } = (await import("./x?passage=2" as string)) as typeof import("./x");
+  reponses.UserByScreenName = () => Response.json({ data: {}, errors: [{ code: 326, message: "account locked from 20.1.2.3" }] });
+  await assert.rejects(fetchXPosts("autre"), (e: Error & { absent?: boolean }) => e.message === "X : 326 account locked from …" && !e.absent);
+  assert.equal(xReadsPaused(), true);
+});
+
 test("raison d'un refus : courte, sans adresse IP ni long identifiant", () => {
   const h = (o: Record<string, string> = {}) => new Headers(o);
   assert.equal(refusalReason('{"errors":[{"code":326,"message":"account is temporarily locked"}]}', h()), "326 account is temporarily locked");

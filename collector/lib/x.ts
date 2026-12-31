@@ -3,7 +3,7 @@
 // la page de chaque compte, du plus récent au plus ancien, une requête à la fois avec des pauses.
 // FxTwitter et la lecture sans connexion ont été retirés le 2026-11-27 : sans connexion, X sert souvent
 // un « best of » de vieux posts et rate les récents (mesuré : 15 posts récents ratés sur 33).
-import { safeFetch } from "./http";
+import { safeFetch, plainError } from "./http";
 
 export type XPost = {
   id: string;
@@ -193,7 +193,9 @@ async function gql<T>(name: string, variables: Record<string, unknown>, acc: Acc
     try {
       xErr(t as Parameters<typeof xErr>[0]);
     } catch (e) {
-      pauseOnRefusal(acc, e); // refus écrit dans une réponse 200 ; l'appelant relit la réponse et lève l'erreur
+      // Refus écrit dans une réponse 200 : jamais pris pour un compte introuvable ou une liste vide
+      pauseOnRefusal(acc, e);
+      throw e;
     }
     return t;
   });
@@ -250,7 +252,7 @@ async function userId(handle: string, acc: Account): Promise<string | "absent"> 
   );
   const res = u.data?.user?.result;
   if (u.data && (!u.data.user || res?.__typename === "UserUnavailable")) return "absent";
-  if (!res?.rest_id) throw new Error(`X : ${u.errors?.[0]?.code ?? ""} ${u.errors?.[0]?.message ?? "réponse inattendue"}`.trim());
+  if (!res?.rest_id) throw new Error(`X : ${plainError(u.errors?.[0]?.code, u.errors?.[0]?.message ?? "réponse inattendue")}`);
   return res.rest_id;
 }
 
@@ -314,7 +316,7 @@ export function toPost(tw: GqlTweet): XPost | null {
 const ACCOUNT_CODES = new Set([32, 64, 88, 89, 215, 239, 326]);
 const xErr = (t: { errors?: { code?: number; message?: string }[]; data?: unknown }) => {
   const e = t.errors?.find((x) => ACCOUNT_CODES.has(x.code ?? -1)) ?? (!t.data ? t.errors?.[0] : undefined);
-  if (e) throw new Error(`X : ${e.code ?? ""} ${e.message ?? ""}`.trim());
+  if (e) throw new Error(`X : ${plainError(e.code, e.message)}`.trim());
 };
 
 /** Page du compte vue par le compte connecté : ses derniers posts, du plus récent au plus ancien */
@@ -490,7 +492,10 @@ export async function fetchXPosts(handle: string, knownId?: string | null): Prom
     // Compte suivi : ses posts viennent du fil Abonnements, lu une seule fois par passage
     home ??= loadHome(acc).catch((e) => {
       console.warn(`X : fil Abonnements illisible, lecture page par page pour tous : ${e instanceof Error ? e.message : e}`);
-      if (REFUSAL.test(e instanceof Error ? e.message : "")) throw e;
+      if (REFUSAL.test(e instanceof Error ? e.message : "")) {
+        home = null; // un compte de relève relira le fil
+        throw e;
+      }
       return null;
     });
     const h = await home;

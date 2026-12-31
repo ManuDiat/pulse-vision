@@ -116,28 +116,34 @@ export function decodeBody(buf: Buffer, contentType: string | null): string {
 }
 
 /**
+ * Texte reçu d'un site, avant un journal public : on ne garde que des mots simples (lettres, 19 au plus) ;
+ * tout ce qui porte un chiffre ou un signe (adresse IP, jeton, lien) devient « … ». 80 caractères au plus.
+ */
+export const plainWords = (t: unknown): string =>
+  String(t ?? "")
+    .slice(0, 500)
+    .split(/\s+/)
+    .map((w) => (/^["'(]?\p{L}{1,19}(['’-]\p{L}{1,19})?["')]?[.,:;!?]*$/u.test(w) ? w : w && "…"))
+    .join(" ")
+    .replace(/…( …)+/g, "…")
+    .trim()
+    .slice(0, 80);
+/** Code et message d'une erreur JSON, prêts pour un journal public */
+export const plainError = (code: unknown, message: unknown): string =>
+  `${Number.isInteger(code) && Number(code) < 100_000 ? `${code} ` : ""}${plainWords(message)}`.trim();
+
+/**
  * Raison d'un refus (4xx/5xx), en une ligne courte pour le journal : code et message d'une réponse JSON,
- * sinon titre de la page, sinon type et taille. Les journaux sont publics : du texte reçu, on ne garde que des mots
- * simples (lettres, 19 au plus) ; tout ce qui porte un chiffre ou un signe (adresse IP, jeton, lien) devient « … ».
+ * sinon titre de la page, sinon type et taille. Texte filtré par plainWords.
  */
 export function refusalReason(body: string, headers: Headers): string {
-  const words = (t: unknown) =>
-    String(t ?? "")
-      .slice(0, 500)
-      .split(/\s+/)
-      .map((w) => (/^["'(]?\p{L}{1,19}(['’-]\p{L}{1,19})?["')]?[.,:;!?]*$/u.test(w) ? w : w && "…"))
-      .join(" ")
-      .replace(/…( …)+/g, "…")
-      .trim()
-      .slice(0, 80);
   let why = "";
   try {
     const j = JSON.parse(body) as { errors?: { code?: unknown; message?: unknown }[]; detail?: unknown; title?: unknown } | null;
     const e = j?.errors?.[0];
-    const code = Number.isInteger(e?.code) && Number(e?.code) < 100_000 ? `${e?.code} ` : "";
-    why = (code + words(e?.message ?? j?.detail ?? j?.title)).trim();
+    why = plainError(e?.code, e?.message ?? j?.detail ?? j?.title);
   } catch {
-    why = words(body.match(/<title[^>]*>([^<]*)/i)?.[1]);
+    why = plainWords(body.match(/<title[^>]*>([^<]*)/i)?.[1]);
   }
   if (!why) {
     const type = headers.get("content-type")?.split(";")[0].trim() ?? "";
