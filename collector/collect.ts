@@ -32,20 +32,27 @@ async function loadRecentIndex(): Promise<IndexedArticle[]> {
   );
   if (!first.length) return out;
   let lastId = first[0].id - 1;
+  const sinceMs = Date.parse(since);
   for (;;) {
+    // Pas de filtre de date dans la requête : avec lui, la base relisait et triait les ~7 000 articles de la fenêtre à
+    // chaque page (plus de 8 s quand elle est chargée, collecte X en erreur le 31/12). La date est vérifiée ici.
     const data = must(
-      await supabase
-        .from("articles")
-        .select("id, cluster_id, title_norm")
-        .gt("id", lastId)
-        .eq("fuzzy", true)
-        .gte("first_seen_at", since)
-        .order("id")
-        .limit(1000),
+      await onceMoreOnTimeout(
+        () =>
+          supabase
+            .from("articles")
+            .select("id, cluster_id, title_norm, first_seen_at")
+            .gt("id", lastId)
+            .eq("fuzzy", true)
+            .order("id")
+            .limit(1000),
+        "lecture des articles récents",
+      ),
       "lecture des articles récents",
     );
     if (data.length) lastId = data[data.length - 1].id;
     for (const a of data) {
+      if (Date.parse(a.first_seen_at) < sinceMs) continue;
       const tokens = titleTokens(a.title_norm);
       if (tokens.size >= MIN_TOKENS_FOR_FUZZY) out.push({ cluster_id: a.cluster_id, tokens });
     }
@@ -153,24 +160,33 @@ async function clustersOfLinks(links: string[]): Promise<Map<string, number>> {
 async function loadXBaselines(sourceIds: number[]): Promise<Map<number, number>> {
   const by = new Map<number, number[]>();
   const now = Date.now();
-  for (let from = 0; ; from += 1000) {
+  const wanted = new Set(sourceIds);
+  type Row = { tweet_id: string; source_id: number; posted_at: string | null; likes: number; reposts: number; quotes: number; replies: number };
+  // Pages par tweet_id, dans l'ordre de la clé : avec un décalage, la base relisait et triait toute la table à chaque
+  // page (délai dépassé le 31/12). Comptes et dates sont vérifiés ici.
+  for (let last = ""; ; ) {
     const data = must(
-      await supabase
-        .from("x_posts")
-        .select("source_id, likes, reposts, quotes, replies")
-        .in("source_id", sourceIds)
-        .lt("posted_at", new Date(now - 86400_000).toISOString())
-        .gt("posted_at", new Date(now - 30 * 86400_000).toISOString())
-        .order("tweet_id")
-        .range(from, from + 999),
+      await onceMoreOnTimeout(
+        () =>
+          supabase
+            .from("x_posts")
+            .select("tweet_id, source_id, posted_at, likes, reposts, quotes, replies")
+            .gt("tweet_id", last)
+            .order("tweet_id")
+            .limit(1000),
+        "habitudes des comptes X",
+      ),
       "habitudes des comptes X",
-    ) as { source_id: number; likes: number; reposts: number; quotes: number; replies: number }[];
+    ) as Row[];
     for (const r of data) {
+      const at = r.posted_at ? Date.parse(r.posted_at) : NaN;
+      if (!wanted.has(r.source_id) || !(at > now - 30 * 86400_000 && at < now - 86400_000)) continue;
       const list = by.get(r.source_id) ?? [];
       list.push(interactions(r));
       by.set(r.source_id, list);
     }
     if (data.length < 1000) break;
+    last = data[data.length - 1].tweet_id;
   }
   const out = new Map<number, number>();
   for (const [id, list] of by) {
