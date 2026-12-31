@@ -1,7 +1,7 @@
 // Collecte horaire : lit toutes les sources actives, dédoublonne, regroupe
 // les articles qui parlent de la même news et calcule la popularité.
 // Lancement : npm run collect   (variables SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY)
-import { db, isDbTimeout, must, onceMoreOnTimeout } from "./lib/db";
+import { db, isDbTimeout, must, onceMoreOnTimeout, singleRetry } from "./lib/db";
 import { fetchSource, type FetchOutcome, type RawItem, type SourceWithCache } from "./lib/fetchers";
 import { looksLikeAI, normalizeTitle, normalizeUrl, similarity, titleTokens } from "./lib/text";
 import { articleText, htmlToText, linkHosts, storable } from "./lib/fulltext";
@@ -33,11 +33,12 @@ async function loadRecentIndex(): Promise<IndexedArticle[]> {
   if (!first.length) return out;
   let lastId = first[0].id - 1;
   const sinceMs = Date.parse(since);
+  const read = singleRetry();
   for (;;) {
     // Pas de filtre de date dans la requête : avec lui, la base relisait et triait les ~7 000 articles de la fenêtre à
     // chaque page (plus de 8 s quand elle est chargée, collecte X en erreur le 31/12). La date est vérifiée ici.
     const data = must(
-      await onceMoreOnTimeout(
+      await read(
         () =>
           supabase
             .from("articles")
@@ -161,12 +162,13 @@ async function loadXBaselines(sourceIds: number[]): Promise<Map<number, number>>
   const by = new Map<number, number[]>();
   const now = Date.now();
   const wanted = new Set(sourceIds);
+  const read = singleRetry();
   type Row = { tweet_id: string; source_id: number; posted_at: string | null; likes: number; reposts: number; quotes: number; replies: number };
   // Pages par tweet_id, dans l'ordre de la clé : avec un décalage, la base relisait et triait toute la table à chaque
   // page (délai dépassé le 31/12). Comptes et dates sont vérifiés ici.
   for (let last = ""; ; ) {
     const data = must(
-      await onceMoreOnTimeout(
+      await read(
         () =>
           supabase
             .from("x_posts")
