@@ -172,6 +172,7 @@ async function gql<T>(name: string, variables: Record<string, unknown>, acc: Acc
     const r = await safeFetch(`https://api.x.com/graphql/${ids[name]}/${name}?${qs}`, {
       headers: { ...authHeaders(acc), Referer: "https://x.com/" },
       retries: 0,
+      reason: true,
     });
     return JSON.parse(r.text) as T;
   });
@@ -453,9 +454,12 @@ async function loadHome(acc: Account): Promise<Home | null> {
 /**
  * Posts originaux du compte (sans reposts ni réponses), lus avec le compte X connecté.
  * knownId : identifiant X déjà connu (gardé dans la source), qui évite une requête.
- * Au premier refus de X, le compte est mis en pause pour le reste du passage.
+ * Au premier refus de X, le compte est mis en pause pour le reste du passage ; les posts des comptes suivis
+ * déjà lus dans le fil Abonnements restent servis, sans aucune requête.
  */
 export async function fetchXPosts(handle: string, knownId?: string | null): Promise<{ posts: XPost[]; userId: string }> {
+  const key = handle.toLowerCase();
+  if (homeLoaded?.followed.has(key)) return { posts: homeLoaded.posts.get(key) ?? [], userId: knownId ?? "" };
   const acc = accounts.find((a) => !a.paused);
   if (!acc) {
     if (!accounts.length) throw new Error("aucun compte X connecté (secret X_COMPTE_1 absent)");
@@ -469,7 +473,7 @@ export async function fetchXPosts(handle: string, knownId?: string | null): Prom
       return null;
     });
     const h = await home;
-    if (h?.followed.has(handle.toLowerCase())) return { posts: h.posts.get(handle.toLowerCase()) ?? [], userId: knownId ?? "" };
+    if (h?.followed.has(key)) return { posts: h.posts.get(key) ?? [], userId: knownId ?? "" };
     const uid = knownId && /^\d+$/.test(knownId) ? knownId : await userId(handle, acc);
     if (uid === "absent") throw Object.assign(new Error("compte introuvable sur X (renommé, suspendu ou supprimé ?)"), { absent: true });
     return { posts: await readProfile(handle, uid, acc), userId: uid };

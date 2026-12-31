@@ -115,12 +115,31 @@ export function decodeBody(buf: Buffer, contentType: string | null): string {
   return buf.toString("utf8");
 }
 
+/**
+ * Raison d'un refus (4xx/5xx), en une ligne courte pour le journal : code et message d'une réponse JSON,
+ * sinon titre de la page, sinon type et taille. Les journaux sont publics : adresses IP et longs identifiants masqués.
+ */
+export function refusalReason(body: string, headers: Headers): string {
+  let why = "";
+  try {
+    const j = JSON.parse(body) as { errors?: { code?: number; message?: string }[]; detail?: string; title?: string };
+    const e = j?.errors?.[0];
+    why = e ? `${e.code ?? ""} ${e.message ?? ""}` : String(j?.detail ?? j?.title ?? "");
+  } catch {
+    why = body.match(/<title[^>]*>([^<]*)/i)?.[1] ?? "";
+  }
+  if (!why.trim()) why = body.trim() ? `${headers.get("content-type")?.split(";")[0] ?? "type inconnu"}, ${body.length} caractères` : "réponse vide";
+  const hints = ["cf-mitigated", "x-rate-limit-remaining", "retry-after"].flatMap((h) => (headers.get(h) ? [`${h}=${headers.get(h)}`] : []));
+  const masked = why.replace(/\b\d{1,3}(\.\d{1,3}){3}\b|[\w-]{20,}|\b[\da-f]*:[\da-f]*:[\da-f:]+/gi, "…");
+  return [masked.slice(0, 80), ...hints].join(" ; ").replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
 export type FetchResult = { status: number; text: string; headers: Headers };
 
 /** GET (ou POST) sûr. Renvoie aussi les 304 (requêtes conditionnelles). */
 export async function safeFetch(
   url: string,
-  init: { method?: string; headers?: Record<string, string>; body?: string; retries?: number } = {},
+  init: { method?: string; headers?: Record<string, string>; body?: string; retries?: number; reason?: boolean } = {},
 ): Promise<FetchResult> {
   let current = url;
   for (let redirects = 0; ; redirects++) {
@@ -156,8 +175,10 @@ export async function safeFetch(
     }
     if (res.status === 304) return { status: 304, text: "", headers: res.headers };
     if (!res.ok) {
-      await res.body?.cancel();
-      throw new Error(`HTTP ${res.status} sur ${u.hostname}${u.pathname}`);
+      // reason : garde aussi la raison donnée par le site (lecture de X), sans jamais masquer le refus lui-même
+      const why = init.reason ? await readCapped(res, u.hostname).then((t) => ` (${refusalReason(t, res.headers)})`).catch(() => "") : "";
+      if (!init.reason) await res.body?.cancel();
+      throw new Error(`HTTP ${res.status} sur ${u.hostname}${u.pathname}${why}`);
     }
     return { status: res.status, text: await readCapped(res, u.hostname), headers: res.headers };
   }
