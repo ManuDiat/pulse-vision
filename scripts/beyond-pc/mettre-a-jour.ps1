@@ -49,10 +49,10 @@ function Controler([byte[]]$octets) {
     $lignes = $texte.TrimEnd("`n").Split("`n")
     try { $objets = @($lignes | ForEach-Object { $_ | ConvertFrom-Json }) } catch { throw 'FICHIER : ligne illisible' }
     $tete = $objets[0]
-    if ($tete.format -ne 1) { throw 'FICHIER : format inconnu' }
+    if (($tete.format -isnot [int] -and $tete.format -isnot [long]) -or $tete.format -ne 1) { throw 'FICHIER : format inconnu' }
     $news = @($objets | Select-Object -Skip 1)
     if ($news.Count -lt 1 -or $news.Count -gt 200) { throw "FICHIER : $($news.Count) news" }
-    if ($tete.nombre -ne $news.Count) { throw "FICHIER : $($news.Count) news au lieu de $($tete.nombre)" }
+    if (($tete.nombre -isnot [int] -and $tete.nombre -isnot [long]) -or $tete.nombre -ne $news.Count) { throw "FICHIER : $($news.Count) news au lieu de $($tete.nombre)" }
     $maj = [DateTimeOffset]$tete.maj
     $maintenant = [DateTimeOffset]::Now
     if ($maj -lt $maintenant.AddMinutes(-30) -or $maj -gt $maintenant.AddMinutes(10)) { throw "FICHIER : heure anormale ($($tete.maj)), horloge du PC ?" }

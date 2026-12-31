@@ -24,6 +24,8 @@ http.createServer((q, r) => {
   if (p === "/vieux") return dit(200, fichier({ maj: -7200e3, mod: { date: iso(-10800e3) } }));
   if (p === "/titre") return dit(200, fichier({ mod: { titre: "x".repeat(111) } }));
   if (p === "/http") return dit(200, fichier({ mod: { adresse: "http://exemple.fr" } }));
+  if (p === "/vrai") return dit(200, fichier({ annonce: true }));
+  if (p === "/vrai-format") return dit(200, fichier().replace('"format":1', '"format":true'));
   if (p === "/nombre") return dit(200, fichier({ mod: { titre: 12 } }));
   if (p === "/adresse") return dit(200, fichier({ mod: { adresse: "https://" } }));
   if (p === "/gros") return dit(200, "x".repeat(2e6));
