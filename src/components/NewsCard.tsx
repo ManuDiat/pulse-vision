@@ -335,7 +335,7 @@ export function MetaLine({ d, category, isNew, topics }: { d: Info; category?: s
   );
 }
 
-const DISCUSSION_KINDS = new Set(["hn", "reddit"]);
+export const DISCUSSION_KINDS = new Set(["hn", "reddit"]);
 const TZ = "Asia/Dubai";
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { timeZone: TZ, day: "numeric", month: "short" });

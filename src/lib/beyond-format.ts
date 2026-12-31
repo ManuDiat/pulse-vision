@@ -1,0 +1,72 @@
+/**
+ * Format lu par Beyond (projet Atlas, 31/12) : une ligne JSON d'en-tête avec le nombre exact de news, puis une ligne
+ * par news. Un écart (nombre faux, titre trop long, catégorie inconnue, date future) fait refuser tout le fichier.
+ * Fonctions pures, sans lecture en base.
+ */
+export type BeyondNews = {
+  id: string;
+  titre: string;
+  resume?: string;
+  categorie: "ia" | "robotique" | "technologie";
+  sujet?: string;
+  importance: "majeur" | "notable" | "mineur";
+  source: string;
+  sources: number;
+  /** Entier de 0 à 100. La pertinence n'est pas envoyée : elle dirait les goûts d'Emmanuel dans un fichier lisible sur son PC */
+  popularite: number;
+  /** Heure de Dubaï avec décalage, jamais dans le futur */
+  date: string;
+  adresse: string;
+  /** Fond déposé par Atlas dans le dossier images\ de Beyond */
+  image?: string;
+};
+export type BeyondFeed = { maj: string; news: BeyondNews[] };
+
+export const TITRE_MAX = 110;
+export const RESUME_MAX = 400;
+export const SUJET_MAX = 40;
+export const SOURCE_MAX = 80;
+/** Beyond refuse au-delà de 48 h : une heure de marge pour la mémoire et le délai avant lecture */
+export const AGE_MAX_MS = 47 * 3600_000;
+
+/** Adresse publique en https, sans barre finale, quelle que soit la forme reçue */
+export const httpsSite = (s: string) => `https://${s.replace(/^https?:\/\//i, "").replace(/\/+$/, "")}`;
+
+/** Nos thèmes vers les 3 catégories de Beyond ; un thème absent ou nouveau va dans « technologie » */
+const CATEGORIES: Record<string, BeyondNews["categorie"]> = { llm: "ia", recherche: "ia", outils: "ia", robotique: "robotique", business: "technologie", regulation: "technologie" };
+export const categorieOf = (theme: string | null): BeyondNews["categorie"] => (theme && Object.hasOwn(CATEGORIES, theme) ? CATEGORIES[theme] : "technologie");
+
+/** Les 12 fonds d'Atlas (31/12) : une image inconnue de Beyond ne s'afficherait pas */
+const IMAGES: Record<BeyondNews["categorie"], string[]> = {
+  ia: ["reseau.jpg", "reseau2.jpg", "serveur.jpg", "serveur2.jpg"],
+  robotique: ["bras.jpg", "bras2.jpg", "drone.jpg", "drone2.jpg"],
+  technologie: ["puce.jpg", "puce2.jpg", "batterie.jpg", "satellite.jpg"],
+};
+
+/** Donne à chaque news un fond de sa catégorie, choisi d'après son numéro, en évitant les 2 derniers de la même catégorie */
+export function withImages(news: BeyondNews[]): BeyondNews[] {
+  const recent: Partial<Record<BeyondNews["categorie"], string[]>> = {};
+  return news.map((n) => {
+    const all = IMAGES[n.categorie];
+    const seen = recent[n.categorie] ?? [];
+    const start = Number(n.id.replace(/\D/g, "")) % all.length;
+    const image = [...all.slice(start), ...all.slice(0, start)].find((x) => !seen.includes(x)) ?? all[start];
+    recent[n.categorie] = [image, ...seen].slice(0, 2);
+    return { ...n, image };
+  });
+}
+
+/** Coupe entre deux mots, avec « … », sans dépasser max signes ; une seule ligne */
+export function cut(text: string, max: number): string {
+  const s = text.replace(/\s+/g, " ").trim();
+  if (s.length <= max) return s;
+  const head = s.slice(0, max - 1);
+  const sp = s[max - 1] === " " ? head.length : head.lastIndexOf(" ");
+  // Jamais un emoji ou un caractère rare coupé en deux
+  return `${(sp >= max * 0.6 ? head.slice(0, sp) : head).replace(/[\uD800-\uDBFF]$/, "").replace(/[\s,;:–-]+$/, "")}…`;
+}
+
+/** 2026-12-31T11:30:00+04:00 (Dubaï : pas d'heure d'été) */
+export const dubai = (ms: number) => `${new Date(ms + 4 * 3600_000).toISOString().slice(0, 19)}+04:00`;
+
+export const toJsonl = ({ maj, news }: BeyondFeed) => [{ format: 1, maj, nombre: news.length }, ...news].map((x) => JSON.stringify(x)).join("\n") + "\n";
