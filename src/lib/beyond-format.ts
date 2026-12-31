@@ -12,8 +12,13 @@ export type BeyondNews = {
   importance: "majeur" | "notable" | "mineur";
   source: string;
   sources: number;
-  /** Entier de 0 à 100. La pertinence n'est pas envoyée : elle dirait les goûts d'Emmanuel dans un fichier lisible sur son PC */
+  /** Les deux scores de la carte, entiers de 0 à 100. La pertinence et la zone disent les goûts d'Emmanuel : envoyées avec son accord, pour Beyond 2D (31/12) */
   popularite: number;
+  pertinence: number;
+  /** Étage du Briefing */
+  zone: "une" | "pourtoi" | "notables";
+  /** Place dans la zone, à partir de 1, de la plus pertinente à la moins pertinente */
+  rang: number;
   /** Heure de Dubaï avec décalage, jamais dans le futur */
   date: string;
   adresse: string;
@@ -54,6 +59,15 @@ export function withImages(news: BeyondNews[]): BeyondNews[] {
     recent[n.categorie] = [image, ...seen].slice(0, 2);
     return { ...n, image };
   });
+}
+
+/** Entier de 0 à 100 ; 0 si la valeur manque */
+export const score = (n: number | null) => Math.max(0, Math.min(100, Math.round(n ?? 0) || 0));
+
+/** Numérote chaque zone par pertinence ; à égalité, l'ordre reçu (celui du Briefing) est gardé */
+export function withRangs(news: Omit<BeyondNews, "rang">[]): BeyondNews[] {
+  const next = { une: 1, pourtoi: 1, notables: 1 };
+  return [...news].sort((a, b) => b.pertinence - a.pertinence).map((n) => ({ ...n, rang: next[n.zone]++ }));
 }
 
 /** Coupe entre deux mots, avec « … », sans dépasser max signes ; une seule ligne */

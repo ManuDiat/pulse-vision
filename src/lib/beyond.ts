@@ -5,7 +5,7 @@ import { CLUSTER_SELECT, DISCUSSION_KINDS, describe, type Cluster } from "@/comp
 import { rankedWindow } from "@/lib/ranked-window";
 import { shownNewsTitle, shownSummary } from "@/lib/readlang";
 import { BRIEFING_HOURS, BRIEFING_LIMITS, CONFIRMED_EDITORS, inBriefing, pickTiers } from "@/lib/tiers";
-import { AGE_MAX_MS, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, categorieOf, cut, dubai, withImages, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
+import { AGE_MAX_MS, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, categorieOf, cut, dubai, score, withImages, withRangs, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
 
 /** Source principale de la carte, sauf si c'est une discussion (Hacker News) : alors le média de l'article, quand on l'a */
 function mainSourceOf(c: Cluster, d: ReturnType<typeof describe>): string | null {
@@ -51,7 +51,13 @@ const feedCached = unstable_cache(
     const ranked = new Map(rows.map((r) => [r.id, r]));
     const majeur = new Set(une.filter((id) => ranked.get(id)!.editors >= CONFIRMED_EDITORS));
 
-    const news = ids.flatMap((id): BeyondNews[] => {
+    const zoneOf = new Map<number, BeyondNews["zone"]>([
+      ...une.map((id) => [id, "une"] as const),
+      ...pourToi.map((id) => [id, "pourtoi"] as const),
+      ...notables.map((id) => [id, "notables"] as const),
+    ]);
+
+    const kept = ids.flatMap((id): Omit<BeyondNews, "rang">[] => {
       const c = byId.get(id);
       if (!c) return [];
       const d = describe(c);
@@ -73,24 +79,27 @@ const feedCached = unstable_cache(
           importance: majeur.has(id) ? "majeur" : ranked.get(id)!.m === "mineure" ? "mineur" : "notable",
           source,
           sources: d.sources.length,
-          popularite: Math.max(0, Math.min(100, Math.round(c.popularity) || 0)),
+          popularite: score(c.popularity),
+          pertinence: score(c.relevance),
+          zone: zoneOf.get(id)!,
           date: dubai(at),
           adresse: `${origin}/vues?v=loupe&news=${id}`,
         },
       ];
     });
     // Levée ici, avant la mise en mémoire : un résultat vide n'est pas gardé, la lecture suivante réessaie
-    if (!news.length) throw new Error("aucune news");
+    if (!kept.length) throw new Error("aucune news");
     // Aucune majeure confirmée parmi les news envoyées : la première d'À la une encore présente
-    if (!news.some((n) => n.importance === "majeur")) {
-      const first = news.find((n) => une.some((id) => n.id === `pv-${id}`));
+    if (!kept.some((n) => n.importance === "majeur")) {
+      const first = kept.find((n) => n.zone === "une");
       if (first) first.importance = "majeur";
     }
-    // De la plus récente à la plus ancienne : l'ordre du Briefing laisserait deviner les goûts d'Emmanuel
+    // Rangs comptés après le filtrage (sans trou), puis de la plus récente à la plus ancienne
+    const news = withRangs(kept);
     news.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
     return { maj: dubai(now), news: withImages(news) };
   },
-  ["beyond-v1"],
+  ["beyond-v2"],
   { revalidate: BEYOND_CACHE_SECONDS, tags: ["memoire-courte"] },
 );
 
