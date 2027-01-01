@@ -56,7 +56,8 @@ export async function readArticle(supabase: SupabaseClient, clusterId: number): 
     // Un texte à peine plus long que l'extrait n'apporte rien
     if (body.ok && body.paragraphs.join(" ").length >= 800) {
       best = a;
-      paragraphs = body.paragraphs;
+      // L'ensemble est latin, mais un passage cité peut ne pas l'être : jamais affiché (règle du 28/11)
+      paragraphs = body.paragraphs.filter((p) => !mostlyNonLatin(p));
       break;
     }
   }

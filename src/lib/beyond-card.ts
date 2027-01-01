@@ -4,13 +4,17 @@
  */
 import { RELIABILITY, signalsOf, timelineOf, type Cluster, type describe } from "@/components/NewsCard";
 import type { ArticleText } from "@/lib/article-read";
+import { mostlyNonLatin } from "@/lib/script";
 import { dubai, type BeyondContexte, type BeyondLecture } from "@/lib/beyond-format";
 
 const minutes = (t: string) => Math.max(1, Math.round(t.split(/\s+/).length / 220));
 
+/** Jamais un texte en écriture étrangère (règle du 28/11) */
+const latin = (t: string | null | undefined) => (t && !mostlyNonLatin(t) ? t : null);
+
 export function contexteOf(c: Cluster, d: ReturnType<typeof describe>, now: number): BeyondContexte {
   const s = signalsOf(c, d, now);
-  const pourquoi = c.why_fr?.trim();
+  const pourquoi = latin(c.why_fr?.trim());
   return {
     ...(pourquoi && { pourquoi }),
     confiance: { niveau: s.stamp, texte: s.trustLine },
@@ -37,10 +41,12 @@ export function lectureOf(c: Cluster, article: ArticleText | null): BeyondLectur
     const heads = new Map((c.long_heads ?? []).filter((h) => h.at > 0 && h.at < paras.length).map((h) => [h.at, h.t]));
     const parties: BeyondLecture["parties"] = [];
     paras.forEach((p, i) => {
-      const titre = heads.get(i);
+      if (!latin(p)) return;
+      const titre = latin(heads.get(i));
       if (titre || !parties.length) parties.push({ ...(titre && { titre }), paragraphes: [p] });
       else parties[parties.length - 1].paragraphes.push(p);
     });
+    if (!parties.length) return null;
     return { type: "version_longue", mention: "Version longue rédigée par l'IA d'après l'article", minutes: minutes(long), parties };
   }
   if (article?.status !== "ok") return null;

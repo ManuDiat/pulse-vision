@@ -61,7 +61,7 @@ const feedCached = unstable_cache(
 
     // Lecture sans version longue : l'article déjà lu par la collecte, comme sur la carte (une lecture ratée enlève le bouton)
     const lisibles = [...byId.values()].filter((c) => !c.long_fr?.trim() && describe(c).readable);
-    const articles = new Map(await Promise.all(lisibles.map(async (c) => [c.id, await readArticle(supabase, c.id)] as const)));
+    const articles = new Map(await Promise.all(lisibles.map(async (c) => [c.id, await readArticle(supabase, c.id).catch(() => null)] as const)));
 
     const kept = ids.flatMap((id): Omit<BeyondNews, "rang">[] => {
       const c = byId.get(id);
@@ -82,7 +82,7 @@ const feedCached = unstable_cache(
       const sujet = cut((c.category && names.get(c.category)) || "", SUJET_MAX);
       const lecture = lectureOf(c, articles.get(id) ?? null);
       return [
-        allege({
+        {
           id: `pv-${id}`,
           titre,
           ...(resume && { resume }),
@@ -99,7 +99,7 @@ const feedCached = unstable_cache(
           ...(d.href && { source_adresse: d.href }),
           contexte: contexteOf(c, d, now),
           ...(lecture && { lecture }),
-        }),
+        },
       ];
     });
     // Levée ici, avant la mise en mémoire : un résultat vide n'est pas gardé, la lecture suivante réessaie
@@ -112,7 +112,7 @@ const feedCached = unstable_cache(
     // Rangs comptés après le filtrage (sans trou), puis de la plus récente à la plus ancienne
     const news = withRangs(kept);
     news.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-    return { maj: dubai(now), news: withImages(news) };
+    return { maj: dubai(now), news: withImages(news).map(allege) };
   },
   ["beyond-v4"],
   { revalidate: BEYOND_CACHE_SECONDS, tags: ["memoire-courte"] },

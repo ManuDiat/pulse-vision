@@ -59,8 +59,8 @@ export type BeyondFeed = { maj: string; news: BeyondNews[] };
 
 /** Titre envoyé entier : simple garde-fou (le plus long vu : 293 signes). Le programme du PC (scripts/beyond-pc) refuse au-delà de 1 000 */
 export const TITRE_MAX = 1000;
-/** Beyond 3D refuse une ligne de plus de 20 000 signes ; Atlas demande 18 000 au plus, moins « rang » et « image » ajoutés ensuite */
-export const LIGNE_MAX = 17_900;
+/** Beyond 3D refuse une ligne de plus de 20 000 signes ; Atlas demande 18 000 au plus */
+export const LIGNE_MAX = 18_000;
 export const RESUME_MAX = 400;
 export const SUJET_MAX = 40;
 export const SOURCE_MAX = 80;
@@ -113,11 +113,10 @@ export function cut(text: string, max: number): string {
   return `${(sp >= max * 0.6 ? head.slice(0, sp) : head).replace(/[\uD800-\uDBFF]$/, "").replace(/[\s,;:–-]+$/, "")}…`;
 }
 
-/** Ligne trop longue pour Beyond : on retire Lecture, puis Contexte (bouton absent), jamais la news */
-export function allege<T extends { lecture?: unknown; contexte?: unknown }>(n: T): T {
+/** Ligne trop longue pour Beyond : on retire Lecture, puis Contexte, puis Source (bouton absent), jamais la news */
+export function allege(n: BeyondNews): BeyondNews {
   const out = { ...n };
-  if (JSON.stringify(out).length > LIGNE_MAX) delete out.lecture;
-  if (JSON.stringify(out).length > LIGNE_MAX) delete out.contexte;
+  for (const champ of ["lecture", "contexte", "source_adresse"] as const) if (JSON.stringify(out).length > LIGNE_MAX) delete out[champ];
   return out;
 }
 
