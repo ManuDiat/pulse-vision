@@ -8,6 +8,9 @@ export type BeyondNews = {
   id: string;
   titre: string;
   resume?: string;
+  /** Version française, présente seulement quand la carte du site propose Anglais | Français ; contexte et lecture ne changent pas */
+  titre_fr?: string;
+  resume_fr?: string;
   categorie: "ia" | "robotique" | "technologie";
   sujet?: string;
   importance: "majeur" | "notable" | "mineur";
@@ -62,6 +65,8 @@ export const TITRE_MAX = 1000;
 /** Beyond 3D refuse une ligne de plus de 20 000 signes ; Atlas demande 18 000 au plus */
 export const LIGNE_MAX = 18_000;
 export const RESUME_MAX = 400;
+/** Champ neuf, sans limite chez Beyond : simple garde-fou (le plus long vu : 518 signes) */
+export const RESUME_FR_MAX = 1000;
 export const SUJET_MAX = 40;
 export const SOURCE_MAX = 80;
 /** Beyond refuse au-delà de 48 h : une heure de marge pour la mémoire et le délai avant lecture */
