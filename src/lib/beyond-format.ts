@@ -59,8 +59,8 @@ export type BeyondFeed = { maj: string; news: BeyondNews[] };
 
 /** Titre envoyé entier : simple garde-fou (le plus long vu : 293 signes). Le programme du PC (scripts/beyond-pc) refuse au-delà de 1 000 */
 export const TITRE_MAX = 1000;
-/** Beyond écarte une ligne de plus de 20 000 signes : marge pour les derniers champs ajoutés */
-export const LIGNE_MAX = 19_000;
+/** Beyond 3D refuse une ligne de plus de 20 000 signes ; Atlas demande 18 000 au plus, moins « rang » et « image » ajoutés ensuite */
+export const LIGNE_MAX = 17_900;
 export const RESUME_MAX = 400;
 export const SUJET_MAX = 40;
 export const SOURCE_MAX = 80;
