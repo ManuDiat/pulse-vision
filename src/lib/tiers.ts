@@ -43,6 +43,10 @@ export type TierLimits = { une: number; pourToi: number; pourToiMinRelevance: nu
  * Pour toi : pertinence ≥ 58, soit au moins « dans ses thèmes » et « un fait nouveau clair » (fit 2, value 2)
  */
 export const BRIEFING_LIMITS: TierLimits = { une: 4, pourToi: 5, pourToiMinRelevance: 58, notables: 8, brief: 40 };
+/** Ronds de la carte : plus sur une semaine */
+export const BUBBLES_MAX = { short: 9, week: 12 };
+/** Pépites X : posts X sans article de presse, choisis d'abord selon tes goûts */
+export const GEMS_COUNT = 5;
 /** suites : autres épisodes du même dossier, repliés sous la news mère (la plus prioritaire du dossier sur la période) */
 export type Tiers = { une: Cluster[]; pourToi: Cluster[]; notables: Cluster[]; brief: Cluster[]; briefTotal: number; mag: Map<number, Magnitude>; suites: Map<number, Cluster[]> };
 
