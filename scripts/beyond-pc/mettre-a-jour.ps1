@@ -196,7 +196,7 @@ function Ecrire-Suivi2D($empreintes, $crees, $tranches) {
 
 function Mettre-2D([string]$cle) {
     if (-not (Test-Path (Split-Path $Cible))) { throw "PC : dossier absent, $(Split-Path $Cible)" }
-    $finAuPlusTard = [DateTime]::UtcNow.AddMinutes(4)   # la tâche planifiée s'arrête à 10 minutes, news.jsonl compris
+    $finAuPlusTard = [DateTime]::UtcNow.AddMinutes(3)   # la tâche planifiée s'arrête à 10 minutes, news.jsonl compris
     $empreintes = @{}; $crees = @{}; $anciennes = @()
     try {
         $s = [IO.File]::ReadAllText($suivi2D) | ConvertFrom-Json
@@ -224,7 +224,7 @@ function Mettre-2D([string]$cle) {
         if ($r.reste -eq 0) { break }
         if ($tour -ge 8 -or [DateTime]::UtcNow -gt $finAuPlusTard) { throw "2D : encore $($r.reste) fichiers à recevoir" }
     }
-    foreach ($n in $r.empreintes.Keys) { if (-not $recus.ContainsKey($n) -and -not (Test-Path -LiteralPath (Join-Path $Dossier2D $n))) { throw "2D : $n manque" } }
+    foreach ($n in $r.empreintes.Keys) { if ($empreintes[$n] -ne $r.empreintes[$n] -or (-not $recus.ContainsKey($n) -and -not (Test-Path -LiteralPath (Join-Path $Dossier2D $n)))) { throw "2D : $n manque" } }
 
     # Tranches plus anciennes que celles du site : gardées telles quelles pendant 8 jours
     $noms = [string[]]@($r.tranches.Keys); [Array]::Sort($noms, [StringComparer]::Ordinal)

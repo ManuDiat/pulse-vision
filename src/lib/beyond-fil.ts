@@ -9,7 +9,7 @@ import { SOURCE_MAX, SUJET_MAX, categorieOf, cut, dubai, score } from "@/lib/bey
 import { toBubbles } from "@/lib/bubbles";
 import { WEIGHT_MIN } from "@/lib/priority";
 import { mostlyNonLatin, spaceFlags } from "@/lib/script";
-import { BRIEFING_LIMITS, BUBBLES_MAX, CONFIRMED_EDITORS, GEMS_COUNT, chunks, fetchPaged, inBriefing, pickTiers, rankInputs, rankWith, type LightRow, type Ranked } from "@/lib/tiers";
+import { BRIEFING_LIMITS, BUBBLES_MAX, CONFIRMED_EDITORS, GEMS_COUNT, chunks, inBriefing, pickTiers, rankInputs, rankWith, type LightRow, type Ranked } from "@/lib/tiers";
 
 /**
  * Les fichiers du Briefing, du Fil et de la carte à ronds pour Beyond 2D (accord d'Emmanuel, D-0219, 1/01/2027), au format 1
@@ -27,8 +27,9 @@ const TITRE_FIL_MAX = 300;
 const EXTRAIT_MAX = 200;
 /** Atlas demande 950 000 octets au plus par fichier */
 export const FICHIER_2D_MAX = 900_000;
-/** Vercel refuse une réponse de plus de 4,5 Mo : la suite part à la demande suivante */
-const REPONSE_MAX = 3_500_000;
+/** Vercel refuse une réponse de plus de 4,5 Mo : au-delà de ces parts, les extraits raccourcissent et les détails attendent la demande suivante */
+const LISTES_MAX = 2_200_000;
+const DETAILS_MAX = 1_900_000;
 /** Les textes d'une heure récente sont relus à chaque passage ; ceux d'une heure plus ancienne, s'ils ont changé ou toutes les 6 h */
 const RECENT_H = 6;
 const EN_MEME_TEMPS = 4;
@@ -48,7 +49,7 @@ const LEGER_SELECT =
 
 /** Ce qui ne change qu'avec les textes de la news : gardé en mémoire d'un passage à l'autre */
 type Textes = { titre: string; titre_fr?: string; extrait?: string; source: string; sources: number; confiance: string };
-type Lot = { empreinte: string; textes: [number, Textes][] };
+type Lot = { empreinte: string; octets: number; textes: [number, Textes][] };
 type Details = Record<string, Record<string, unknown>>;
 
 export type NewsFil = Textes & {
@@ -163,21 +164,23 @@ export async function getFichiers2D(origin: string, connus: Map<string, string>,
   // Depuis le début de la tranche qui contient « il y a 24 h » : une tranche n'est jamais réécrite à moitié
   const premiere = placeOf(now - 24 * H).tranche;
   const depuis = Date.parse(`${premiere.slice(0, 10)}T${premiere.slice(11)}:00:00+04:00`);
-  const { data: lues, error } = await fetchPaged<Leger>((from, to) =>
-    supabase
+  // Page par page, à partir du dernier numéro lu : une news qui change pendant la lecture n'en fait pas sauter une autre
+  const light: (Leger & { title_fr: null })[] = [];
+  for (let page = 1000; page === 1000; ) {
+    const { data, error } = await supabase
       .from("clusters")
       .select(LEGER_SELECT)
       .gte("first_at", new Date(depuis).toISOString())
       .gt("source_count", 0)
       .or("verdict.eq.1,and(verdict.is.null,ai_hidden.is.null)")
-      .order("first_at", { ascending: false })
-      .order("id", { ascending: false })
-      .range(from, to),
-  );
-  if (error) throw new Error(error.message);
-  if (!lues.length) throw new Error("aucune news");
-  // Une news arrivée entre deux pages peut revenir deux fois
-  const light = [...new Map(lues.map((r) => [r.id, { ...r, title_fr: null }])).values()];
+      .gt("id", light.at(-1)?.id ?? 0)
+      .order("id")
+      .limit(1000);
+    if (error) throw new Error(error.message);
+    page = data.length;
+    light.push(...(data as unknown as Leger[]).map((r) => ({ ...r, title_fr: null })));
+  }
+  if (!light.length) throw new Error("aucune news");
   const dossierIds = [...new Set(light.flatMap((r) => (r.x_only || r.dossier_id == null ? [] : [r.dossier_id])))];
   const [classement, cats, ...dossiers] = await Promise.all([
     rankInputs(supabase, light.map((r) => r.id)),
@@ -205,7 +208,7 @@ export async function getFichiers2D(origin: string, connus: Map<string, string>,
   const preparer = async (tranche: string, ids: number[]) => {
     const { textes, details } = await lireLot(ids, origin, now);
     const contenu = fichierDetails(tranche, details);
-    return { contenu, lot: { empreinte: empreinteDe(contenu), textes } satisfies Lot };
+    return { contenu, lot: { empreinte: empreinteDe(contenu), octets: octets(contenu), textes } satisfies Lot };
   };
   await parPaquets([...groupes], async ([nom, g]) => {
     const rows = [...g.rows].sort((a, b) => a.id - b.id);
@@ -219,7 +222,7 @@ export async function getFichiers2D(origin: string, connus: Map<string, string>,
         prets.set(nom, contenu);
         return lot;
       },
-      ["beyond-2d-v1", origin, nom, signature, String(fraicheur)],
+      ["beyond-2d-v2", origin, nom, signature, String(fraicheur)],
       { revalidate: 24 * 3600 },
     );
     lots.set(nom, await lire());
@@ -234,8 +237,30 @@ export async function getFichiers2D(origin: string, connus: Map<string, string>,
       if (lots.has(nom)) continue;
       const contenu = fichierDetails(tranche, {});
       prets.set(nom, contenu);
-      lots.set(nom, { empreinte: empreinteDe(contenu), textes: [] });
+      lots.set(nom, { empreinte: empreinteDe(contenu), octets: octets(contenu), textes: [] });
     }
+
+  // Détails que le PC n'a pas dans cette version, les plus récents d'abord, au moins un par réponse
+  const aEnvoyer: string[] = [];
+  let reste = 0;
+  let total = 0;
+  for (const nom of [...lots.keys()].sort().reverse()) {
+    const lot = lots.get(nom)!;
+    if (connus.get(nom) === lot.empreinte) continue;
+    if (reste || (aEnvoyer.length && total + lot.octets > DETAILS_MAX)) reste++;
+    else {
+      aEnvoyer.push(nom);
+      total += lot.octets;
+    }
+  }
+  // Mémoire sans le contenu (premier passage en plusieurs fois, PC resté éteint) : relu ici. La liste prend les mêmes textes,
+  // et l'empreinte annoncée reste celle de la mémoire, sinon le fichier repartirait à chaque passage jusqu'à sa prochaine relecture
+  await parPaquets(aEnvoyer.filter((nom) => !prets.has(nom)), async (nom) => {
+    const g = groupes.get(nom)!;
+    const { contenu, lot } = await preparer(g.tranche, g.rows.map((r) => r.id).sort((a, b) => a - b));
+    prets.set(nom, contenu);
+    lots.set(nom, { ...lot, empreinte: lots.get(nom)!.empreinte });
+  });
 
   const textes = new Map([...lots.values()].flatMap((l) => l.textes));
   const classe = new Map(ranked.map((r) => [r.id, r]));
@@ -275,12 +300,16 @@ export async function getFichiers2D(origin: string, connus: Map<string, string>,
   }
 
   const fichiers: [string, string][] = [];
+  const listes = new Map<string, NewsFil[]>();
   const tranches: Fichiers2D["tranches"] = [];
   for (const nom of [...dernier.keys()].sort().reverse()) {
     const news = [...parId.values()].filter((n) => n.tranche === nom).map((n): NewsFil => { const { tranche, ...reste } = n; void tranche; return reste; });
     tranches.push({ nom, presse: news.filter((n) => n.genre === "presse").length, x: news.filter((n) => n.genre === "x").length, details: dernier.get(nom)! });
-    fichiers.push([`fil-${nom}.json`, fichierFil(nom, news)]);
+    listes.set(nom, news);
   }
+  const poids = new Map([...listes].map(([nom, news]) => [nom, octets(fichierFil(nom, news))]));
+  const tous = [...poids.values()].reduce((a, b) => a + b, 0);
+  for (const [nom, news] of listes) fichiers.push([`fil-${nom}.json`, fichierFil(nom, news, tous > LISTES_MAX ? Math.floor((poids.get(nom)! * LISTES_MAX) / tous) : undefined)]);
   const leger = new Map(light.map((r) => [r.id, r]));
   for (const heures of [24, 6]) {
     const dans = (r: LightRow) => Date.parse(r.first_at) >= now - heures * H;
@@ -296,28 +325,8 @@ export async function getFichiers2D(origin: string, connus: Map<string, string>,
     fichiers.push([`briefing-${heures}.json`, JSON.stringify({ format: 1, heures, maj: dubai(now), zones: zones.filter((z) => z.news.length), carte: carteOf(rows, noms, themes, parId) })]);
   }
 
-  // Détails nouveaux ou modifiés, les plus récents d'abord, tant que la réponse reste sous la limite de Vercel
-  let total = fichiers.reduce((t, [n, c]) => t + n.length + octets(c) + 2, 0);
-  let reste = 0;
-  const empreintes: Record<string, string> = {};
-  for (const nom of [...lots.keys()].sort().reverse()) {
-    const lot = lots.get(nom)!;
-    empreintes[nom] = lot.empreinte;
-    if (connus.get(nom) === lot.empreinte) continue;
-    if (reste || total > REPONSE_MAX - FICHIER_2D_MAX) {
-      reste++;
-      continue;
-    }
-    let contenu = prets.get(nom);
-    if (contenu === undefined) {
-      // Textes gardés en mémoire, mais le PC n'a pas ce fichier (premier passage, PC éteint un moment) : on les relit
-      const g = groupes.get(nom)!;
-      contenu = (await preparer(g.tranche, g.rows.map((r) => r.id).sort((a, b) => a - b))).contenu;
-      empreintes[nom] = empreinteDe(contenu);
-    }
-    total += nom.length + octets(contenu) + 2;
-    fichiers.push([nom, contenu]);
-  }
+  for (const nom of aEnvoyer) fichiers.push([nom, prets.get(nom)!]);
+  const empreintes = Object.fromEntries([...lots].map(([nom, lot]) => [nom, lot.empreinte]));
   return { maj: dubai(now), tranches, empreintes, reste, fichiers };
 }
 
