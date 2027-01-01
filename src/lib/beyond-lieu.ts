@@ -26,6 +26,9 @@ const ETAT = /\b(gouvernement|ministere|congres|senat|parlement|assemblee nation
 /** « président » seul : un chef d'État ; « président américain » aussi. « président de Doosan » ne donne rien : aucun pays dans ses mots */
 const CHEF = /^(president|presidente)( de la republique)?$|^(president|presidente) (?=\S+( \S+)?$)|^(vice )?premi(er|ere) ministre\b|^ministre\b/;
 
+/** La fonction seule : au-delà de 4 mots ou d'une préposition, le rôle parle de ce qui est visé (« ministre … contre la Chine ») */
+const motsDuTitre = (role: string) => role.split(/ (?:contre|face|visant|avec|sur|vers)(?= |$)/)[0].split(" ").slice(0, 4).join(" ");
+
 /** Le pays que ces mots désignent (« gouvernement canadien », « ministre de la Corée du Sud ») ; rien si deux pays */
 function paysDit(mots: string): Lieu | null {
   // L'adjectif composé d'abord : « nord-coréen » n'est pas « coréen »
@@ -76,7 +79,7 @@ function trouve(titre: string, actors: Actor[], places: Place[]): Lieu | null {
   // Décision d'État : c'est l'État qui agit, nommé en premier par la notation. Son pays vient de ses propres mots
   // seulement : chercher dans le titre donnerait parfois la capitale du pays visé (« Iran : Trump annonce… »)
   if (premier.type === "org" ? ETAT.test(premier.name) || premier.role === "regulateur" : CHEF.test(premier.role ?? ""))
-    return sieges.get(premier.name) ?? paysDit(`${premier.name} ${premier.role ?? ""}`);
+    return sieges.get(premier.name) ?? paysDit(premier.type === "org" ? premier.name : motsDuTitre(premier.role ?? ""));
 
   // Siège de la seule organisation dont parle le titre
   const orgs = actors.filter((a) => a.type === "org");
