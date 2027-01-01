@@ -8,6 +8,8 @@ export type BeyondNews = {
   id: string;
   titre: string;
   resume?: string;
+  /** Présent seulement quand `resume` est en français faute de texte anglais, alors que le titre ne l'est pas */
+  resume_langue?: "fr";
   /** Version française, présente seulement quand la carte du site propose Anglais | Français ; contexte et lecture ne changent pas */
   titre_fr?: string;
   resume_fr?: string;
