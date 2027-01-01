@@ -4,10 +4,11 @@ import { db } from "@/lib/supabase";
 import { CLUSTER_SELECT, DISCUSSION_KINDS, describe, type Cluster } from "@/components/NewsCard";
 import { rankedWindow } from "@/lib/ranked-window";
 import { mostlyNonLatin, spaceFlags } from "@/lib/script";
-import { readArticle } from "@/lib/article-read";
+import { readArticles } from "@/lib/article-read";
 import { contexteOf, lectureOf } from "@/lib/beyond-card";
-import { BRIEFING_HOURS, BRIEFING_LIMITS, CONFIRMED_EDITORS, inBriefing, pickTiers } from "@/lib/tiers";
-import { AGE_MAX_MS, RESUME_FR_MAX, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, allege, categorieOf, cut, dubai, score, withImages, withRangs, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
+import { lieuOf } from "@/lib/beyond-lieu";
+import { BRIEFING_HOURS, BRIEFING_LIMITS, CONFIRMED_EDITORS, byPriority, inBriefing, pickTiers } from "@/lib/tiers";
+import { AGE_MAX_MS, RESUME_FR_MAX, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, allege, allegeFichier, categorieOf, cut, dubai, score, withImages, withRangs, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
 
 /** Source principale de la carte, sauf si c'est une discussion (Hacker News) : alors le média de l'article, quand on l'a */
 function mainSourceOf(c: Cluster, d: ReturnType<typeof describe>): string | null {
@@ -16,12 +17,19 @@ function mainSourceOf(c: Cluster, d: ReturnType<typeof describe>): string | null
   return d.sources.find((s) => s.url === d.href && !talk.has(s.name))?.name ?? d.mainSource;
 }
 
+/**
+ * Nombre de news au plus. Emmanuel en veut davantage que les 17 des étages (D-0174, 1/01/2027) : 100, complétées par
+ * l'étage « En bref » (zone « enbref »), les plus prioritaires d'abord. Reste à 17 tant que Beyond 2D n'a pas sa liste
+ * « En bref » (feu vert d'Atlas attendu) ; passer à 100 suffit, avec une nouvelle clé de mémoire.
+ */
+export const NEWS_MAX: number = 17;
+
 /** Un calcul par tranche de 10 minutes (par serveur Vercel si plusieurs démarrent à la fois) : la base n'est lue que là */
 export const BEYOND_CACHE_SECONDS = 600;
 
 /**
- * Les cartes du Briefing (24 h, tous les thèmes) pour Beyond : À la une, Pour toi et Notables (17 au plus), triées par
- * date. Mêmes règles que la page : inBriefing et pickTiers sont partagés avec elle. Aucune IA.
+ * Les cartes du Briefing (24 h, tous les thèmes) pour Beyond : À la une, Pour toi et Notables (17 au plus), puis En bref
+ * jusqu'à NEWS_MAX, triées par date. Mêmes règles que la page : inBriefing et pickTiers sont partagés avec elle. Aucune IA.
  *
  * Importance : Beyond met en grand la plus récente des « majeur ». Seules les news d'À la une confirmées par au moins
  * 2 rédactions le sont (à défaut, la première d'À la une) ; les autres gardent leur badge du site, « notable » au plus.
@@ -36,34 +44,44 @@ const feedCached = unstable_cache(
     const win = await rankedWindow({ hours: BRIEFING_HOURS });
     if (!win) throw new Error("classement indisponible");
     const rows = win.rank(win.rows.filter(inBriefing));
-    const { une, pourToi, notables } = pickTiers(rows, BRIEFING_LIMITS);
-    const ids = [...une, ...pourToi, ...notables];
+    const ranked = new Map(rows.map((r) => [r.id, r]));
+    const { une, pourToi, notables, briefIds } = pickTiers(rows, { ...BRIEFING_LIMITS, brief: Infinity });
+    const etages = [...une, ...pourToi, ...notables];
+    // Quelques-unes en réserve : une news sans titre lisible ou sans source est écartée plus bas
+    // Rien tant que NEWS_MAX reste au total des étages : un jour calme ne doit pas laisser entrer la zone « enbref »
+    const places = NEWS_MAX > BRIEFING_LIMITS.une + BRIEFING_LIMITS.pourToi + BRIEFING_LIMITS.notables ? Math.max(0, NEWS_MAX - etages.length) : 0;
+    const enBref = places ? briefIds.sort((a, b) => byPriority(ranked.get(a)!, ranked.get(b)!)).slice(0, places + 20) : [];
+    const ids = [...etages, ...enBref];
     const now = Date.now();
     if (!ids.length) throw new Error("aucune news");
 
     const supabase = db();
-    const [full, cats] = await Promise.all([
+    const [full, cats, extra] = await Promise.all([
       supabase.from("clusters").select(CLUSTER_SELECT).in("id", ids),
       supabase.from("categories").select("slug, name").eq("active", true),
+      supabase.from("clusters").select("id, actors:ai_extra->actors, places:ai_extra->places").in("id", ids),
     ]);
+    // Une lecture ratée des lieux enlève seulement les points du globe
+    if (extra.error) console.error("beyond lieux", extra.error.message);
+    const extras = new Map(((extra.data ?? []) as { id: number; actors: unknown; places: unknown }[]).map((x) => [x.id, x]));
     const error = full.error ?? cats.error;
     if (error) throw new Error(error.message);
     const byId = new Map(((full.data ?? []) as unknown as Cluster[]).map((c) => [c.id, c]));
     const names = new Map(((cats.data ?? []) as { slug: string; name: string }[]).map((c) => [c.slug, c.name]));
-    const ranked = new Map(rows.map((r) => [r.id, r]));
     const majeur = new Set(une.filter((id) => ranked.get(id)!.editors >= CONFIRMED_EDITORS));
 
     const zoneOf = new Map<number, BeyondNews["zone"]>([
       ...une.map((id) => [id, "une"] as const),
       ...pourToi.map((id) => [id, "pourtoi"] as const),
       ...notables.map((id) => [id, "notables"] as const),
+      ...enBref.map((id) => [id, "enbref"] as const),
     ]);
 
     // Lecture sans version longue : l'article déjà lu par la collecte, comme sur la carte (une lecture ratée enlève le bouton)
-    const lisibles = [...byId.values()].filter((c) => !c.long_fr?.trim() && describe(c).readable);
-    const articles = new Map(await Promise.all(lisibles.map(async (c) => [c.id, await readArticle(supabase, c.id).catch(() => null)] as const)));
+    const lisibles = [...byId.values()].filter((c) => !c.long_fr?.trim() && !c.lang && describe(c).readable).map((c) => c.id);
+    const articles = await readArticles(supabase, lisibles);
 
-    const kept = ids.flatMap((id): Omit<BeyondNews, "rang">[] => {
+    const lues = ids.flatMap((id): Omit<BeyondNews, "rang">[] => {
       const c = byId.get(id);
       if (!c) return [];
       const d = describe(c);
@@ -85,6 +103,7 @@ const feedCached = unstable_cache(
       const resumeFr = bascule ? cut(spaceFlags(c.summary_fr || d.excerpt || ""), RESUME_FR_MAX) : "";
       const sujet = cut((c.category && names.get(c.category)) || "", SUJET_MAX);
       const lecture = lectureOf(c, articles.get(id) ?? null);
+      const lieu = lieuOf([c.title_fr, titre], extras.get(id)?.actors, extras.get(id)?.places);
       return [
         {
           id: `pv-${id}`,
@@ -100,6 +119,7 @@ const feedCached = unstable_cache(
           pertinence: score(c.relevance),
           zone: zoneOf.get(id)!,
           date: dubai(at),
+          ...(lieu && { lieu }),
           adresse: `${origin}/vues?v=loupe&news=${id}`,
           ...(d.href && { source_adresse: d.href }),
           contexte: contexteOf(c, d, now),
@@ -107,6 +127,8 @@ const feedCached = unstable_cache(
         },
       ];
     });
+    // ids est dans l'ordre des étages : ce qui dépasse est la fin d'« En bref »
+    const kept = lues.slice(0, Math.max(NEWS_MAX, lues.filter((n) => n.zone !== "enbref").length));
     // Levée ici, avant la mise en mémoire : un résultat vide n'est pas gardé, la lecture suivante réessaie
     if (!kept.length) throw new Error("aucune news");
     // Aucune majeure confirmée parmi les news envoyées : la première d'À la une encore présente
@@ -117,9 +139,9 @@ const feedCached = unstable_cache(
     // Rangs comptés après le filtrage (sans trou), puis de la plus récente à la plus ancienne
     const news = withRangs(kept);
     news.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-    return { maj: dubai(now), news: withImages(news).map(allege) };
+    return { maj: dubai(now), news: allegeFichier(withImages(news).map(allege)) };
   },
-  ["beyond-v5"],
+  ["beyond-v6"],
   { revalidate: BEYOND_CACHE_SECONDS, tags: ["memoire-courte"] },
 );
 
