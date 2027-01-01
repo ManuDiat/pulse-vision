@@ -141,7 +141,7 @@ export function ago(iso: string): string {
 
 const TRENDING_KINDS = new Set(["github", "hf_models"]);
 
-const RELIABILITY = ["", "Très peu fiable", "Peu fiable", "Moyenne", "Fiable", "Très fiable"];
+export const RELIABILITY = ["", "Très peu fiable", "Peu fiable", "Moyenne", "Fiable", "Très fiable"];
 
 /** « Chaud » : popularité ≥ 37, soit au moins 3 rédactions, ou 2 avec une vraie discussion (Hacker News…), en moins de 24 h */
 const HOT_POPULARITY = 37;
@@ -372,7 +372,7 @@ type TimelineEvent = {
  * Chronologie d'une news : une ligne par source (la première fois qu'elle en parle),
  * les 3 posts X les plus vus et les discussions (Hacker News, Reddit), dans l'ordre du temps.
  */
-function timelineOf(c: Cluster, d: Info): TimelineEvent[] {
+export function timelineOf(c: Cluster, d: Info): TimelineEvent[] {
   const bySource = new Map<string, TimelineEvent>();
   for (const a of c.articles) {
     for (const m of a.mentions) {
@@ -416,7 +416,8 @@ function timelineOf(c: Cluster, d: Info): TimelineEvent[] {
       reliability: 0,
       detail: [x.views != null && `${fmtCount(x.views)} vues`, `${fmtCount(x.likes)} j'aime`, plural(x.reposts, "partage", "partages")].filter(Boolean).join(" · "),
       discussion: undefined,
-      quote: d.xPosts.length > 1 ? x.text : null,
+      // Jamais un post en écriture étrangère (règle du 28/11)
+      quote: d.xPosts.length > 1 && !mostlyNonLatin(x.text) ? x.text : null,
     });
   }
   return events.sort((p, q) => new Date(p.at).getTime() - new Date(q.at).getTime());
@@ -569,7 +570,7 @@ const hostOf = (u: string | null | undefined): string | null => {
 };
 
 /** Confiance (qui en parle) et durée de vie (Péremption) de la carte, sans IA */
-function signalsOf(c: Cluster, d: Info, now: number): CardSignals {
+export function signalsOf(c: Cluster, d: Info, now: number): CardSignals {
   const articles: { host: string | null; source: string }[] = [];
   for (const a of c.articles) {
     const m = a.mentions.find((x) => x.sources && x.sources.kind !== "x");
