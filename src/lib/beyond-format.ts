@@ -25,11 +25,42 @@ export type BeyondNews = {
   adresse: string;
   /** Fond déposé par Atlas dans le dossier images\ de Beyond */
   image?: string;
+  /** Lien direct de l'article d'origine (bouton Source) */
+  source_adresse?: string;
+  /** Onglets de la carte ouverte ; absent : pas de bouton (voir beyond-card.ts) */
+  contexte?: BeyondContexte;
+  lecture?: BeyondLecture;
+};
+export type BeyondContexte = {
+  pourquoi?: string;
+  confiance: { niveau: "Officiel" | "Rapporté" | "Rumeur"; texte: string };
+  /** Dans l'ordre du temps ; fiabilité de 1 à 5 */
+  chronologie: {
+    date: string;
+    type: "article" | "x" | "discussion";
+    nom: string;
+    adresse?: string;
+    fiabilite?: number;
+    fiabilite_texte?: string;
+    heure_de_reperage?: true;
+    detail?: string;
+    discussion?: string;
+    citation?: string;
+  }[];
+  reperee: string;
+};
+export type BeyondLecture = {
+  type: "version_longue" | "article";
+  mention: string;
+  minutes: number;
+  parties: { titre?: string; paragraphes: string[] }[];
 };
 export type BeyondFeed = { maj: string; news: BeyondNews[] };
 
 /** Titre envoyé entier : simple garde-fou (le plus long vu : 293 signes). Le programme du PC (scripts/beyond-pc) refuse au-delà de 1 000 */
 export const TITRE_MAX = 1000;
+/** Beyond écarte une ligne de plus de 20 000 signes : marge pour les derniers champs ajoutés */
+export const LIGNE_MAX = 19_000;
 export const RESUME_MAX = 400;
 export const SUJET_MAX = 40;
 export const SOURCE_MAX = 80;
@@ -80,6 +111,14 @@ export function cut(text: string, max: number): string {
   const sp = s[max - 1] === " " ? head.length : head.lastIndexOf(" ");
   // Jamais un emoji ou un caractère rare coupé en deux
   return `${(sp >= max * 0.6 ? head.slice(0, sp) : head).replace(/[\uD800-\uDBFF]$/, "").replace(/[\s,;:–-]+$/, "")}…`;
+}
+
+/** Ligne trop longue pour Beyond : on retire Lecture, puis Contexte (bouton absent), jamais la news */
+export function allege<T extends { lecture?: unknown; contexte?: unknown }>(n: T): T {
+  const out = { ...n };
+  if (JSON.stringify(out).length > LIGNE_MAX) delete out.lecture;
+  if (JSON.stringify(out).length > LIGNE_MAX) delete out.contexte;
+  return out;
 }
 
 /** 2026-12-31T11:30:00+04:00 (Dubaï : pas d'heure d'été) */
