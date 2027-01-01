@@ -67,5 +67,53 @@ if ($env:OS -eq 'Windows_NT') {
     if (-not $ok) { $script:rates++ }
     Write-Host "$(if ($ok) {'BON '} else {'RATE'}) fichier ouvert ailleurs : code $code, ancien garde"
 }
+# Fichiers de Beyond 2D : news.jsonl doit être remplacé et le code rester 0 dans tous les cas
+$v2 = Join-Path $Dossier 'beyond-2d'; $s2 = Join-Path $d 'beyond-2d.json'; $e2 = Join-Path $d 'etat-2d.json'
+Mettre-Cle $bonne
+foreach ($x in $v2, $s2, $e2, (Join-Path $d 'journal-2d.csv')) { if (Test-Path $x) { Remove-Item -Recurse -Force $x } }
+function Photo { if (-not (Test-Path $v2)) { return 'rien' }; return (Get-ChildItem $v2 | Sort-Object Name | ForEach-Object { "$($_.Name)=$((Get-FileHash $_.FullName).Hash.Substring(0, 8))" }) -join ' ' }
+function Essai2D([string]$nom, [string]$cas, [bool]$bon, [int]$fichiers, [scriptblock]$aussi = { $true }) {
+    [IO.File]::WriteAllText($c, 'ANCIEN')
+    $avant = Photo
+    $sortie = & $Shell -NoProfile -ExecutionPolicy Bypass -File $Programme -Adresse "http://127.0.0.1:4998/2d-$cas" -Cible $c -Donnees $d -AttenteReprise 1 -SansNotification 2>&1 | Out-String
+    $code = $LASTEXITCODE
+    $e = [IO.File]::ReadAllText($e2) | ConvertFrom-Json
+    $liste = @(if (Test-Path $v2) { Get-ChildItem $v2 })
+    $ok = $code -eq 0 -and [IO.File]::ReadAllText($c) -ne 'ANCIEN' -and ($e.resultat -eq 'OK') -eq $bon -and $liste.Count -eq $fichiers -and ($bon -or (Photo) -eq $avant) -and (& $aussi)
+    if (-not $ok) { $script:rates++ }
+    Write-Host "$(if ($ok) {'BON '} else {'RATE'}) 2D $nom : $($liste.Count) fichiers, $(($sortie.Trim() -split "`n")[0].Trim())"
+}
+function Somm { [IO.File]::ReadAllText((Join-Path $v2 'sommaire.json')) | ConvertFrom-Json }
+Essai2D 'panne, rien encore' 'panne' $false 0
+# 3 listes + 2 briefings + 6 détails + sommaire
+Essai2D 'premier passage' 'ok' $true 12 { @((Somm).tranches).Count -eq 3 -and [IO.File]::ReadAllBytes((Join-Path $v2 'sommaire.json'))[0] -eq 123 }
+$fixe = Join-Path $v2 ((Get-ChildItem $v2 -Filter 'details-*-2.json')[0].Name); $h1 = (Get-Item $fixe).LastWriteTimeUtc
+Essai2D 'une partie a change' 'v2' $true 12 { (Get-Item $fixe).LastWriteTimeUtc -eq $h1 -and @(Get-ChildItem $v2 -Filter 'details-*-1.json' | Where-Object { [IO.File]::ReadAllText($_.FullName) -like '*"v":2*' }).Count -eq 3 }
+foreach ($x in 'panne', 'coupe', 'compte', 'chemin', 'autre_nom', 'manque', 'illisible', 'gros', 'vieux', 'jamais_fini') { Essai2D $x $x $false 12 }
+if (Test-Path (Join-Path $Dossier 'briefing-6.json')) { $script:rates++; Write-Host 'RATE ecrit hors du dossier' }
+if (([IO.File]::ReadAllText($e2) | ConvertFrom-Json).echecs_de_suite -ne 10) { $script:rates++; Write-Host 'RATE etat-2d.json' }
+Essai2D 'en plusieurs fois' 'lots' $true 12
+[IO.File]::WriteAllText((Join-Path $v2 'a-emmanuel.json'), '{}'); [IO.File]::WriteAllText((Join-Path $v2 'fil-2020-01-01-00.json'), '{}')
+Essai2D 'moins de details, fichiers etrangers gardes' 'moins' $true 11 { Test-Path (Join-Path $v2 'a-emmanuel.json') }
+Remove-Item $fixe -ErrorAction SilentlyContinue; Get-ChildItem $v2 -Filter 'details-*-1.json' | Select-Object -First 1 | Remove-Item
+Essai2D 'detail disparu, redemande' 'moins' $true 11
+# Un fichier tenu ouvert : échec noté, le reste intact au passage suivant
+if ($env:OS -eq 'Windows_NT') {
+    $v = [IO.File]::Open((Join-Path $v2 'briefing-24.json'), 'Open', 'Read', 'None'); $somm = (Get-FileHash (Join-Path $v2 'sommaire.json')).Hash
+    [IO.File]::WriteAllText($c, 'ANCIEN')
+    & $Shell -NoProfile -ExecutionPolicy Bypass -File $Programme -Adresse 'http://127.0.0.1:4998/2d-ok' -Cible $c -Donnees $d -AttenteReprise 1 -SansNotification
+    $code = $LASTEXITCODE; $v.Dispose()
+    $ok = $code -eq 0 -and [IO.File]::ReadAllText($c) -ne 'ANCIEN' -and ([IO.File]::ReadAllText($e2) | ConvertFrom-Json).resultat -eq 'ECHEC' -and (Get-FileHash (Join-Path $v2 'sommaire.json')).Hash -eq $somm -and -not (Test-Path (Join-Path $v2 '*.nouveau'))
+    if (-not $ok) { $script:rates++ }
+    Write-Host "$(if ($ok) {'BON '} else {'RATE'}) 2D fichier ouvert ailleurs : code $code, sommaire garde"
+}
+# Anciennes tranches : gardées 8 jours, puis effacées, seulement celles de ce programme
+foreach ($x in $v2, $s2) { Remove-Item -Recurse -Force $x }
+Essai2D 'tranches de 2 jours' 'vieilles' $true 12
+Essai2D 'puis celles du jour' 'ok' $true 21 { $t = @((Somm).tranches | ForEach-Object { $_.nom }); $t.Count -eq 6 -and (($t | Sort-Object -Descending) -join ' ') -eq ($t -join ' ') }
+foreach ($x in $v2, $s2) { Remove-Item -Recurse -Force $x }
+Essai2D 'tranches de 10 jours' 'tres_vieilles' $true 12
+[IO.File]::WriteAllText((Join-Path $v2 'fil-2020-01-01-00.json'), '{}')
+Essai2D 'effacees au passage suivant' 'ok' $true 13 { @((Somm).tranches).Count -eq 3 -and (Test-Path (Join-Path $v2 'fil-2020-01-01-00.json')) }
 Write-Host "Essais rates : $script:rates"
 exit $script:rates

@@ -21,7 +21,7 @@ import { CardPeek } from "./vues/CardPeek";
 import { Peremption } from "@/components/Peremption";
 import { serverChrono } from "@/lib/server-chrono";
 import { rankedWindow } from "@/lib/ranked-window";
-import { BRIEFING_HOURS, BRIEFING_LIMITS, LIGHT_SELECT, buildTiers, chunks, fetchPaged, inBriefing, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
+import { BRIEFING_HOURS, BRIEFING_LIMITS, BUBBLES_MAX, GEMS_COUNT, LIGHT_SELECT, buildTiers, chunks, fetchPaged, inBriefing, rankRows, type LightRow, type Ranked } from "@/lib/tiers";
 
 export const dynamic = "force-dynamic";
 
@@ -34,10 +34,6 @@ const PERIODS = { "1h": ["1 h", 1], "4h": ["4 h", 4], "6h": ["6 h", 6], "12h": [
 type Period = keyof typeof PERIODS;
 const DEFAULT_PERIOD: Period = "24h";
 const BRIEF_SHOWN = 10;
-/** Ronds de la carte : plus sur une semaine */
-const BUBBLES_MAX = { short: 9, week: 12 };
-/** Pépites X : posts X sans article de presse, choisis d'abord selon tes goûts */
-const GEMS_COUNT = 5;
 
 type Params = { periode?: string | string[]; theme?: string | string[] };
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);

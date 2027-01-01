@@ -1,22 +1,14 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
 import { db } from "@/lib/supabase";
-import { CLUSTER_SELECT, DISCUSSION_KINDS, describe, type Cluster } from "@/components/NewsCard";
+import { CLUSTER_SELECT, describe, type Cluster } from "@/components/NewsCard";
 import { rankedWindow } from "@/lib/ranked-window";
-import { isFrench } from "@/lib/lang";
 import { mostlyNonLatin, spaceFlags } from "@/lib/script";
 import { readArticles } from "@/lib/article-read";
-import { contexteOf, lectureOf } from "@/lib/beyond-card";
+import { contexteOf, lectureOf, mainSourceOf, textesOf } from "@/lib/beyond-card";
 import { lieuOf } from "@/lib/beyond-lieu";
 import { BRIEFING_HOURS, BRIEFING_LIMITS, CONFIRMED_EDITORS, byPriority, inBriefing, pickTiers } from "@/lib/tiers";
-import { AGE_MAX_MS, RESUME_FR_MAX, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, allege, allegeFichier, categorieOf, cut, dubai, logosOf, score, withImages, withRangs, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
-
-/** Source principale de la carte, sauf si c'est une discussion (Hacker News) : alors le média de l'article, quand on l'a */
-function mainSourceOf(c: Cluster, d: ReturnType<typeof describe>): string | null {
-  const talk = new Set(c.articles.flatMap((a) => a.mentions).flatMap((m) => (m.sources && DISCUSSION_KINDS.has(m.sources.kind) ? [m.sources.name] : [])));
-  if (!d.mainSource || !talk.has(d.mainSource)) return d.mainSource;
-  return d.sources.find((s) => s.url === d.href && !talk.has(s.name))?.name ?? d.mainSource;
-}
+import { AGE_MAX_MS, SOURCE_MAX, SUJET_MAX, TITRE_MAX, allege, allegeFichier, categorieOf, cut, dubai, logosOf, score, withImages, withRangs, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
 
 /**
  * Nombre de news au plus. Emmanuel en veut davantage que les 17 des étages (D-0174, 1/01/2027) : 100, complétées par
@@ -101,15 +93,6 @@ const feedCached = unstable_cache(
       // Un site qui date son article en avance ne doit pas donner une date future
       const at = Math.min(Date.parse(c.published_at ?? c.first_seen_at), now);
       if (!titre || mostlyNonLatin(titre) || !source || !(now - at < AGE_MAX_MS)) return [];
-      const texte = cut(spaceFlags((d.originalIsFrench ? c.summary_fr || d.excerpt : d.excerpt || c.summary_fr) ?? ""), RESUME_MAX);
-      const resume = mostlyNonLatin(texte) ? "" : texte;
-      // Résumé français sous un titre anglais, à signaler dans Beyond : pas de texte anglais (Google News répète le titre),
-      // ou extrait pris dans un article français du même groupe
-      const resumeEnFrancais = Boolean(resume) && !d.originalIsFrench && (!d.excerpt || isFrench(resume));
-      // Choix Anglais | Français (D-0168), comme canSwitch dans CarteSite : ce que la carte montre en français
-      const bascule = !d.originalIsFrench && Boolean(c.title_fr || c.summary_fr);
-      const titreFr = bascule ? cut(spaceFlags(c.title_fr || d.title), TITRE_MAX) : "";
-      const resumeFr = bascule ? cut(spaceFlags(c.summary_fr || d.excerpt || ""), RESUME_FR_MAX) : "";
       const sujet = cut((c.category && names.get(c.category)) || "", SUJET_MAX);
       const lecture = lectureOf(c, articles.get(id) ?? null);
       const lieu = lieuOf([c.title_fr, titre], extras.get(id)?.actors, extras.get(id)?.places);
@@ -118,8 +101,7 @@ const feedCached = unstable_cache(
         {
           id: `pv-${id}`,
           titre,
-          ...(resume && { resume, ...(resumeEnFrancais && { resume_langue: "fr" as const }) }),
-          ...(titreFr && !mostlyNonLatin(titreFr) && { titre_fr: titreFr, ...(resumeFr && !mostlyNonLatin(resumeFr) && { resume_fr: resumeFr }) }),
+          ...textesOf(c, d, TITRE_MAX),
           categorie: categorieOf(c.category),
           ...(sujet && { sujet }),
           importance: majeur.has(id) ? "majeur" : ranked.get(id)!.m === "mineure" ? "mineur" : "notable",

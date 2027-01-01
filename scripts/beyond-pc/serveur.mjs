@@ -8,11 +8,41 @@ function fichier({ n = 3, annonce = n, maj = 0, mod = {} } = {}) {
   return l.map((x) => JSON.stringify(x)).join("\n") + "\n";
 }
 let coup = 0;
+
+// Fichiers de Beyond 2D : 3 tranches de 6 h (celle d'il y a 12 h, celle d'avant, celle de maintenant), 2 fichiers de détails chacune
+const tranche = (i) => { const d = new Date(Math.floor((Date.now() + 4 * 3600e3) / 216e5) * 216e5 - i * 216e5).toISOString(); return `${d.slice(0, 10)}-${d.slice(11, 13)}`; };
+function deux({ version = 1, connus = "", decale = 0, details = 2, mod = (t) => t, tete = {}, max = 99, n = 3 } = {}) {
+  const noms = Array.from({ length: n }, (_, i) => tranche(i + decale));
+  const f = [], emp = {}; let reste = 0;
+  const j = (x) => JSON.stringify(x);
+  for (const nom of noms) f.push([`fil-${nom}.json`, j({ format: 1, nom, news: [{ id: "pv-1", titre: "Été « long »", v: version }, { id: "pv-2" }] })]);
+  for (const h of [24, 6]) f.push([`briefing-${h}.json`, j({ format: 1, heures: h, maj: iso(0), zones: [{ cle: "une" }], carte: [] })]);
+  for (const nom of noms) for (let i = 1; i <= details; i++) {
+    const k = `details-${nom}-${i}.json`, v = i === 1 ? version : 1;
+    emp[k] = String(v).padStart(16, "a");
+    if (connus.includes(`${nom}-${i}:${emp[k]}`)) continue;
+    if (f.filter((x) => x[0].startsWith("details")).length >= max) { reste++; continue; }
+    f.push([k, j({ format: 1, nom, news: { "pv-1": { resume: "é", v } } })]);
+  }
+  const t = noms.map((nom) => ({ nom, presse: 1, x: 1, details }));
+  return mod([j({ format: 1, maj: iso(0), tranches: t, empreintes: emp, reste, nombre: f.length, ...tete }), ...f.map((x) => x.join("\t"))].join("\n") + "\n");
+}
+const CAS = {
+  ok: {}, v2: { version: 2 }, lots: { version: 3, max: 2 }, moins: { version: 3, details: 1 }, vieilles: { decale: 8 }, tres_vieilles: { decale: 40 },
+  coupe: { version: 9, mod: (t) => t.slice(0, -20) }, compte: { version: 9, tete: { nombre: 2 } }, chemin: { version: 9, mod: (t) => t.replace("briefing-6.json\t", "..\\briefing-6.json\t") },
+  autre_nom: { version: 9, mod: (t) => t.replace("briefing-6.json\t", "news.json\t") }, manque: { version: 9, mod: (t) => t.replace("briefing-6.json\t", "briefing-24.json\t") },
+  illisible: { version: 9, mod: (t) => t.replace('"zones":', '"zones"') }, gros: { version: 9, mod: (t) => t.replace("Été", "x".repeat(960000)) }, vieux: { version: 9, tete: { maj: iso(-7200e3) } },
+  jamais_fini: { version: 9, tete: { reste: 3 } },
+};
 http.createServer((q, r) => {
   const p = q.url;
   const dit = (c, t, h = {}) => { r.writeHead(c, h); r.end(t); };
   if (p === "/vol") { console.log("FUITE DE CLE", q.headers.authorization); return dit(200, fichier()); }
   if (q.headers.authorization !== "Bearer " + CLE) return dit(401, "{}");
+  const m = p.match(/^\/2d-(\w+?)(\/fichiers)?(?:\?connus=(.*))?$/);
+  if (m && !m[2]) return dit(200, fichier());
+  if (m?.[1] === "panne") return dit(503, "{}");
+  if (m) return dit(200, deux({ ...CAS[m[1]], connus: m[3] ?? "" }));
   if (p === "/ok") return dit(200, fichier());
   if (p === "/503") return dit(503, "{}");
   if (p === "/reprise") return ++coup % 2 ? dit(503, "{}") : dit(200, fichier());

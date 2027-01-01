@@ -1,7 +1,7 @@
 import { safeEqual } from "@/lib/auth";
 
-/** Adresse de lecture de Beyond : la seule que le middleware laisse passer sans session (elle vérifie sa propre clé) */
-export const BEYOND_PATH = "/api/beyond";
+/** Adresses de lecture de Beyond : les seules que le middleware laisse passer sans session (elles vérifient leur propre clé) */
+export const BEYOND_PATHS = ["/api/beyond", "/api/beyond/fichiers"];
 export const READ_KEY_MIN = 32;
 
 const sha256 = async (s: string) =>
