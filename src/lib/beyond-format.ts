@@ -28,7 +28,7 @@ export type BeyondNews = {
   /** Point du globe : longitude d'abord, puis latitude ; absent quand l'endroit n'est pas clair (voir beyond-lieu.ts) */
   lieu?: [longitude: number, latitude: number];
   adresse: string;
-  /** Fond déposé par Atlas dans le dossier images\ de Beyond */
+  /** Fichier du dossier images\ de Beyond : logo d'un suivi, sinon fond d'Atlas */
   image?: string;
   /** Lien direct de l'article d'origine (bouton Source) */
   source_adresse?: string;
@@ -90,10 +90,62 @@ const IMAGES: Record<BeyondNews["categorie"], string[]> = {
   technologie: ["puce.jpg", "puce2.jpg", "batterie.jpg", "satellite.jpg"],
 };
 
-/** Donne à chaque news un fond de sa catégorie, choisi d'après son numéro, en évitant les 2 derniers de la même catégorie */
-export function withImages(news: BeyondNews[]): BeyondNews[] {
+/**
+ * Logos des suivis, choisis par Emmanuel (D-0207, 1/01/2027) : fichier du dossier images\ de Beyond (à déposer sur le PC avant
+ * de le citer ici), et noms qui désignent le suivi dans un titre. Du plus précis (produit) au plus large (entreprise).
+ */
+const SUIVIS: Record<string, { image: string; produit?: true; noms: RegExp }> = Object.fromEntries(
+  (
+    [
+      ["claude-code", true, "claude code"],
+      ["claude-modeles", true, "claude(?! code)|opus|sonnet|haiku"],
+      ["chatgpt", true, "chatgpt"],
+      ["gemini", true, "gemini"],
+      ["anthropic", false, "anthropic|claude|amodei"],
+      ["openai", false, "openai|sam altman"],
+      ["google", false, "google"],
+      ["amazon", false, "amazon|aws"],
+    ] as const
+  ).map(([slug, produit, noms]) => [slug, { image: `suivi-${slug}.jpg`, ...(produit && { produit }), noms: new RegExp(`(?<![\\p{L}\\p{N}])(?:${noms})(?![\\p{L}\\p{N}])`, "iu") }]),
+);
+const SUIVI_MOTS = 5;
+
+/**
+ * Logos possibles d'une news, du meilleur au moins bon : les suivis auxquels elle est rattachée et que nomment les 5 premiers
+ * mots du titre affiché, à défaut ceux du titre français ; un produit avant une entreprise, puis le premier nommé.
+ * Cité plus loin (« …, derrière OpenAI »), le suivi n'est pas le sujet de la news : pas de logo.
+ */
+export function logosOf(titres: (string | null | undefined)[], slugs: string[]): string[] {
+  const suivis = Object.keys(SUIVIS).filter((slug) => slugs.includes(slug)).map((slug) => SUIVIS[slug]);
+  for (const t of titres) {
+    const titre = (t ?? "").replace(/\s+/g, " ").trim();
+    // Mots placés avant le nom ; une ponctuation isolée (« : ») ne compte pas
+    const avant = (at: number) => titre.slice(0, at).split(" ").filter((m) => /[\p{L}\p{N}]/u.test(m)).length;
+    const nommes = suivis.map((s) => ({ s, at: titre.search(s.noms) })).filter((x) => x.at >= 0 && avant(x.at) < SUIVI_MOTS);
+    if (nommes.length) return nommes.sort((a, b) => Number(!a.s.produit) - Number(!b.s.produit) || a.at - b.at).map((x) => x.s.image);
+  }
+  return [];
+}
+
+const ZONES = ["une", "pourtoi", "notables", "enbref"];
+
+/**
+ * Image de chaque news : un logo de suivi, chacun servi une seule fois (demande d'Atlas) à la news la mieux placée ;
+ * sinon un fond de sa catégorie, choisi d'après son numéro, en évitant les 2 derniers de la même catégorie.
+ */
+export function withImages(news: BeyondNews[], logos: Map<string, string[]> = new Map()): BeyondNews[] {
+  const logoDe = new Map<string, string>();
+  const pris = new Set<string>();
+  for (const n of [...news].sort((a, b) => ZONES.indexOf(a.zone) - ZONES.indexOf(b.zone) || a.rang - b.rang)) {
+    const libre = logos.get(n.id)?.find((x) => !pris.has(x));
+    if (!libre) continue;
+    pris.add(libre);
+    logoDe.set(n.id, libre);
+  }
   const recent: Partial<Record<BeyondNews["categorie"], string[]>> = {};
   return news.map((n) => {
+    const logo = logoDe.get(n.id);
+    if (logo) return { ...n, image: logo };
     const all = IMAGES[n.categorie];
     const seen = recent[n.categorie] ?? [];
     const start = Number(n.id.replace(/\D/g, "")) % all.length;

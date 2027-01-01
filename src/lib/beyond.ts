@@ -8,7 +8,7 @@ import { readArticles } from "@/lib/article-read";
 import { contexteOf, lectureOf } from "@/lib/beyond-card";
 import { lieuOf } from "@/lib/beyond-lieu";
 import { BRIEFING_HOURS, BRIEFING_LIMITS, CONFIRMED_EDITORS, byPriority, inBriefing, pickTiers } from "@/lib/tiers";
-import { AGE_MAX_MS, RESUME_FR_MAX, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, allege, allegeFichier, categorieOf, cut, dubai, score, withImages, withRangs, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
+import { AGE_MAX_MS, RESUME_FR_MAX, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, allege, allegeFichier, categorieOf, cut, dubai, logosOf, score, withImages, withRangs, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
 
 /** Source principale de la carte, sauf si c'est une discussion (Hacker News) : alors le média de l'article, quand on l'a */
 function mainSourceOf(c: Cluster, d: ReturnType<typeof describe>): string | null {
@@ -56,13 +56,17 @@ const feedCached = unstable_cache(
     if (!ids.length) throw new Error("aucune news");
 
     const supabase = db();
-    const [full, cats, extra] = await Promise.all([
+    const [full, cats, extra, suivis] = await Promise.all([
       supabase.from("clusters").select(CLUSTER_SELECT).in("id", ids),
       supabase.from("categories").select("slug, name").eq("active", true),
       supabase.from("clusters").select("id, actors:ai_extra->actors, places:ai_extra->places").in("id", ids),
+      supabase.from("topics").select("id, slug"),
     ]);
     // Une lecture ratée des lieux enlève seulement les points du globe
     if (extra.error) console.error("beyond lieux", extra.error.message);
+    // Une lecture ratée des suivis laisse les fonds ordinaires à la place des logos
+    if (suivis.error) console.error("beyond suivis", suivis.error.message);
+    const slugOf = new Map(((suivis.data ?? []) as { id: number; slug: string }[]).map((t) => [t.id, t.slug]));
     const extras = new Map(((extra.data ?? []) as { id: number; actors: unknown; places: unknown }[]).map((x) => [x.id, x]));
     const error = full.error ?? cats.error;
     if (error) throw new Error(error.message);
@@ -81,6 +85,7 @@ const feedCached = unstable_cache(
     const lisibles = [...byId.values()].filter((c) => !c.long_fr?.trim() && !c.lang && describe(c).readable).map((c) => c.id);
     const articles = await readArticles(supabase, lisibles);
 
+    const logos = new Map<string, string[]>();
     const lues = ids.flatMap((id): Omit<BeyondNews, "rang">[] => {
       const c = byId.get(id);
       if (!c) return [];
@@ -104,6 +109,7 @@ const feedCached = unstable_cache(
       const sujet = cut((c.category && names.get(c.category)) || "", SUJET_MAX);
       const lecture = lectureOf(c, articles.get(id) ?? null);
       const lieu = lieuOf([c.title_fr, titre], extras.get(id)?.actors, extras.get(id)?.places);
+      logos.set(`pv-${id}`, logosOf([titre, c.title_fr], ranked.get(id)!.topicIds.flatMap((t) => slugOf.get(t) ?? [])));
       return [
         {
           id: `pv-${id}`,
@@ -139,9 +145,9 @@ const feedCached = unstable_cache(
     // Rangs comptés après le filtrage (sans trou), puis de la plus récente à la plus ancienne
     const news = withRangs(kept);
     news.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
-    return { maj: dubai(now), news: allegeFichier(withImages(news).map(allege)) };
+    return { maj: dubai(now), news: allegeFichier(withImages(news, logos).map(allege)) };
   },
-  ["beyond-v6"],
+  ["beyond-v7"],
   { revalidate: BEYOND_CACHE_SECONDS, tags: ["memoire-courte"] },
 );
 
