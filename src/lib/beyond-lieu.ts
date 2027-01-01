@@ -23,8 +23,8 @@ const PRODUITS: Record<string, string[]> = { openai: ["chatgpt", "codex"], anthr
 /** L'acteur n'est que cité, comparé, critiqué ou à la source : la news ne se passe pas chez lui */
 const SECOND_ROLE = /\b(cite|citee|cites|compare|comparee|reference|concurrent|concurrente|critique|critiquee|visee|source|outil|plateforme|compatible|modele (utilise|teste|cite)|employeur|hebergeur|investisseur|partenaire|media)\b/;
 const ETAT = /\b(gouvernement|ministere|congres|senat|parlement|assemblee nationale|maison blanche|departement (de|du|d)|regulateur|cour supreme|administration)\b/;
-/** « président » seul : un chef d'État ; « président de Doosan » n'en est pas un */
-const CHEF = /^(president|presidente)( de la republique)?$|^(vice )?premi(er|ere) ministre\b|^ministre\b/;
+/** « président » seul : un chef d'État ; « président américain » aussi. « président de Doosan » ne donne rien : aucun pays dans ses mots */
+const CHEF = /^(president|presidente)( de la republique)?$|^(president|presidente) (?=\S+( \S+)?$)|^(vice )?premi(er|ere) ministre\b|^ministre\b/;
 
 /** Le pays que ces mots désignent (« gouvernement canadien », « ministre de la Corée du Sud ») ; rien si deux pays */
 function paysDit(mots: string): Lieu | null {
@@ -73,12 +73,10 @@ function trouve(titre: string, actors: Actor[], places: Place[]): Lieu | null {
 
   const premier = actors[0];
   if (!premier) return null;
-  // Décision d'État : c'est l'État qui agit, nommé en premier par la notation. Sa capitale, jamais celle du pays visé :
-  // le pays vient de ses propres mots, sinon du sujet du titre (« La Chine lance… », « Corée du Sud : … »)
-  if (premier.type === "org" ? ETAT.test(premier.name) || premier.role === "regulateur" : CHEF.test(premier.role ?? "")) {
-    const sujets = places.filter((p) => p.kind === "pays" && p.how !== "marche" && new RegExp(`^(le |la |les |l )?${p.name}\\b`).test(titre));
-    return sieges.get(premier.name) ?? paysDit(`${premier.name} ${premier.role ?? ""}`) ?? chefDuTitre(titre) ?? pointsDe(sujets, capitales)[0] ?? null;
-  }
+  // Décision d'État : c'est l'État qui agit, nommé en premier par la notation. Son pays vient de ses propres mots
+  // seulement : chercher dans le titre donnerait parfois la capitale du pays visé (« Iran : Trump annonce… »)
+  if (premier.type === "org" ? ETAT.test(premier.name) || premier.role === "regulateur" : CHEF.test(premier.role ?? ""))
+    return sieges.get(premier.name) ?? paysDit(`${premier.name} ${premier.role ?? ""}`);
 
   // Siège de la seule organisation dont parle le titre
   const orgs = actors.filter((a) => a.type === "org");
@@ -91,10 +89,4 @@ function trouve(titre: string, actors: Actor[], places: Place[]): Lieu | null {
   if (points.length !== 1) return null;
   // La news touche un autre pays que celui du siège (service retiré en France, condamnation à l'étranger) : pas clair
   return places.every((p) => p.kind !== "pays" || p.how === "siege" || capitales.get(p.name)?.[0] === points[0][0]) ? points[0] : null;
-}
-
-/** « le président sud-coréen », « le gouvernement canadien » dans le titre */
-function chefDuTitre(titre: string): Lieu | null {
-  const m = titre.match(/\b(?:president|presidente|ministre|gouvernement|ministere|parlement|senat|regulateur)((?: \S+){1,2})/);
-  return m && paysDit(m[1]);
 }
