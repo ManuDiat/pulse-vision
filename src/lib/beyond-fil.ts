@@ -37,7 +37,6 @@ type Leger = LightRow & {
   kind: string | null;
   scored_at: string | null;
   first_seen_at: string;
-  published_at: string | null;
   latest_at: string;
   source_count: number;
   x_count: number | null;
@@ -45,7 +44,7 @@ type Leger = LightRow & {
   x_only: boolean | null;
 };
 const LEGER_SELECT =
-  "id, relevance, popularity, first_at, scope, consequence, verdict, category, dossier_id, press_reliability, kind, scored_at, first_seen_at, published_at, latest_at, source_count, x_count, x_views, x_only";
+  "id, relevance, popularity, first_at, scope, consequence, verdict, category, dossier_id, press_reliability, kind, scored_at, first_seen_at, latest_at, source_count, x_count, x_views, x_only";
 
 /** Ce qui ne change qu'avec les textes de la news : gardé en mémoire d'un passage à l'autre */
 type Textes = { titre: string; titre_fr?: string; extrait?: string; source: string; sources: number; confiance: string };
