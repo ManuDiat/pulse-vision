@@ -98,7 +98,7 @@ const SUIVIS: Record<string, { image: string; produit?: true; noms: RegExp }> = 
   (
     [
       ["claude-code", true, "claude code"],
-      ["claude-modeles", true, "claude|opus|sonnet|haiku"],
+      ["claude-modeles", true, "claude(?! code)|opus|sonnet|haiku"],
       ["chatgpt", true, "chatgpt"],
       ["gemini", true, "gemini"],
       ["anthropic", false, "anthropic|claude|amodei"],
@@ -118,8 +118,10 @@ const SUIVI_MOTS = 5;
 export function logosOf(titres: (string | null | undefined)[], slugs: string[]): string[] {
   const suivis = Object.keys(SUIVIS).filter((slug) => slugs.includes(slug)).map((slug) => SUIVIS[slug]);
   for (const t of titres) {
-    const debut = (t ?? "").trim().split(/\s+/).slice(0, SUIVI_MOTS).join(" ");
-    const nommes = suivis.map((s) => ({ s, at: debut.search(s.noms) })).filter((x) => x.at >= 0);
+    const titre = (t ?? "").replace(/\s+/g, " ").trim();
+    // Mots placés avant le nom ; une ponctuation isolée (« : ») ne compte pas
+    const avant = (at: number) => titre.slice(0, at).split(" ").filter((m) => /[\p{L}\p{N}]/u.test(m)).length;
+    const nommes = suivis.map((s) => ({ s, at: titre.search(s.noms) })).filter((x) => x.at >= 0 && avant(x.at) < SUIVI_MOTS);
     if (nommes.length) return nommes.sort((a, b) => Number(!a.s.produit) - Number(!b.s.produit) || a.at - b.at).map((x) => x.s.image);
   }
   return [];
