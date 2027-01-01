@@ -20,11 +20,13 @@ export type BeyondNews = {
   popularite: number;
   pertinence: number;
   /** Étage du Briefing */
-  zone: "une" | "pourtoi" | "notables";
+  zone: "une" | "pourtoi" | "notables" | "enbref";
   /** Place dans la zone, à partir de 1, de la plus pertinente à la moins pertinente */
   rang: number;
   /** Heure de Dubaï avec décalage, jamais dans le futur */
   date: string;
+  /** Point du globe : longitude d'abord, puis latitude ; absent quand l'endroit n'est pas clair (voir beyond-lieu.ts) */
+  lieu?: [longitude: number, latitude: number];
   adresse: string;
   /** Fond déposé par Atlas dans le dossier images\ de Beyond */
   image?: string;
@@ -64,6 +66,8 @@ export type BeyondFeed = { maj: string; news: BeyondNews[] };
 export const TITRE_MAX = 1000;
 /** Beyond 3D refuse une ligne de plus de 20 000 signes ; Atlas demande 18 000 au plus */
 export const LIGNE_MAX = 18_000;
+/** Beyond 3D refuse un fichier de 1 000 000 d'octets ou plus, le programme du PC au-delà de 1 Mo : une marge, mesurée en octets */
+export const FICHIER_MAX = 900_000;
 export const RESUME_MAX = 400;
 /** Champ neuf, sans limite chez Beyond : simple garde-fou (le plus long vu : 518 signes) */
 export const RESUME_FR_MAX = 1000;
@@ -104,7 +108,7 @@ export const score = (n: number | null) => Math.max(0, Math.min(100, Math.round(
 
 /** Numérote chaque zone par pertinence ; à égalité, l'ordre reçu (celui du Briefing) est gardé */
 export function withRangs(news: Omit<BeyondNews, "rang">[]): BeyondNews[] {
-  const next = { une: 1, pourtoi: 1, notables: 1 };
+  const next = { une: 1, pourtoi: 1, notables: 1, enbref: 1 };
   return [...news].sort((a, b) => b.pertinence - a.pertinence).map((n) => ({ ...n, rang: next[n.zone]++ }));
 }
 
@@ -122,6 +126,23 @@ export function cut(text: string, max: number): string {
 export function allege(n: BeyondNews): BeyondNews {
   const out = { ...n };
   for (const champ of ["lecture", "contexte", "source_adresse"] as const) if (JSON.stringify(out).length > LIGNE_MAX) delete out[champ];
+  return out;
+}
+
+/** Fichier trop gros : on retire Lecture, puis Contexte, des dernières news « En bref » ; jamais une news, ni un étage du Briefing */
+export function allegeFichier(news: BeyondNews[], max = FICHIER_MAX): BeyondNews[] {
+  const octets = (x: unknown) => Buffer.byteLength(JSON.stringify(x)) + 1;
+  const out = news.map((n) => ({ ...n }));
+  // L'en-tête tient largement dans 200 octets
+  let total = 200 + out.reduce((t, n) => t + octets(n), 0);
+  const dernieres = out.filter((n) => n.zone === "enbref").sort((a, b) => b.rang - a.rang);
+  for (const champ of ["lecture", "contexte"] as const)
+    for (const n of dernieres) {
+      if (total <= max) return out;
+      const avant = octets(n);
+      delete n[champ];
+      total -= avant - octets(n);
+    }
   return out;
 }
 

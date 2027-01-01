@@ -35,16 +35,40 @@ export async function readArticle(supabase: SupabaseClient, clusterId: number): 
     supabase.from("clusters").select("lang").eq("id", clusterId).maybeSingle(),
     supabase
       .from("articles")
-      .select("url, content, origin_name, mentions(sources(name, kind, reliability, lang))")
+      .select(ROW_SELECT)
       .eq("cluster_id", clusterId)
       .eq("content_status", "ok")
       .order("id"),
   ]);
   if (e1 || e2) return { status: "error" };
   if (!c || (c as { lang: string | null }).lang) return { status: "none" };
+  return choisir((data ?? []) as unknown as Row[]);
+}
+
+/**
+ * Plusieurs news à la fois (Beyond), en quelques requêtes au lieu de deux par news. À l'appelant de ne donner que des
+ * news sans langue étrangère. Un paquet raté laisse ses news sans texte.
+ */
+export async function readArticles(supabase: SupabaseClient, ids: number[], parPaquet = 20): Promise<Map<number, ArticleText>> {
+  const paquets = Array.from({ length: Math.ceil(ids.length / parPaquet) }, (_, i) => ids.slice(i * parPaquet, (i + 1) * parPaquet));
+  const out = new Map<number, ArticleText>();
+  await Promise.all(
+    paquets.map(async (paquet) => {
+      const { data, error } = await supabase.from("articles").select(`cluster_id, ${ROW_SELECT}`).in("cluster_id", paquet).eq("content_status", "ok").order("id");
+      if (error) return console.error("articles", error.message);
+      const rows = (data ?? []) as unknown as (Row & { cluster_id: number })[];
+      for (const id of paquet) out.set(id, choisir(rows.filter((r) => r.cluster_id === id)));
+    }),
+  );
+  return out;
+}
+
+const ROW_SELECT = "url, content, origin_name, mentions(sources(name, kind, reliability, lang))";
+
+function choisir(rows: Row[]): ArticleText {
   const score = (a: Row) => Math.max(-1, ...(a.mentions ?? []).filter((m) => m.sources && m.sources.kind !== "x").map((m) => m.sources!.reliability));
   // Presse seulement, la rédaction la plus fiable d'abord, puis le texte le plus long
-  const usable = ((data ?? []) as unknown as Row[])
+  const usable = rows
     .filter((a) => a.content && a.content.trim().length >= 200 && score(a) >= 0)
     .filter((a) => !(a.mentions ?? []).some((m) => m.sources?.lang) && !mostlyNonLatin(a.content!))
     .sort((a, b) => score(b) - score(a) || b.content!.length - a.content!.length);
