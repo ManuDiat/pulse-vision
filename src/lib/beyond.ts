@@ -48,7 +48,8 @@ const feedCached = unstable_cache(
     const { une, pourToi, notables, briefIds } = pickTiers(rows, { ...BRIEFING_LIMITS, brief: Infinity });
     const etages = [...une, ...pourToi, ...notables];
     // Quelques-unes en réserve : une news sans titre lisible ou sans source est écartée plus bas
-    const places = Math.max(0, NEWS_MAX - etages.length);
+    // Rien tant que NEWS_MAX reste au total des étages : un jour calme ne doit pas laisser entrer la zone « enbref »
+    const places = NEWS_MAX > BRIEFING_LIMITS.une + BRIEFING_LIMITS.pourToi + BRIEFING_LIMITS.notables ? Math.max(0, NEWS_MAX - etages.length) : 0;
     const enBref = places ? briefIds.sort((a, b) => byPriority(ranked.get(a)!, ranked.get(b)!)).slice(0, places + 20) : [];
     const ids = [...etages, ...enBref];
     const now = Date.now();
@@ -102,7 +103,7 @@ const feedCached = unstable_cache(
       const resumeFr = bascule ? cut(spaceFlags(c.summary_fr || d.excerpt || ""), RESUME_FR_MAX) : "";
       const sujet = cut((c.category && names.get(c.category)) || "", SUJET_MAX);
       const lecture = lectureOf(c, articles.get(id) ?? null);
-      const lieu = lieuOf([titre, c.title_fr], extras.get(id)?.actors, extras.get(id)?.places);
+      const lieu = lieuOf([c.title_fr, titre], extras.get(id)?.actors, extras.get(id)?.places);
       return [
         {
           id: `pv-${id}`,

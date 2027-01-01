@@ -144,7 +144,7 @@ export const SIEGES: Record<string, Lieu> = {
   Amazon: ["US", -122.33, 47.61], AWS: ["US", -122.33, 47.61], "Amazon Web Services": ["US", -122.33, 47.61], "Ai2": ["US", -122.33, 47.61],
   Tesla: ["US", -97.74, 30.27], Oracle: ["US", -97.74, 30.27], CrowdStrike: ["US", -97.74, 30.27], Broadcom: ["US", -122.14, 37.44],
   HP: ["US", -122.14, 37.44], Adobe: ["US", -121.89, 37.34], Cisco: ["US", -121.89, 37.34], Qualcomm: ["US", -117.16, 32.72],
-  IBM: ["US", -73.71, 41.13], "IBM Research": ["US", -73.71, 41.13], Micron: ["US", -116.2, 43.61], MIT: ["US", -71.11, 42.38],
+  IBM: ["US", -73.71, 41.13], "IBM Research": ["US", -73.71, 41.13], Micron: ["US", -116.2, 43.61], MIT: ["US", -71.09, 42.36],
   Harvard: ["US", -71.11, 42.38], CoreWeave: ["US", -74.31, 40.8], "Boston Dynamics": ["US", -71.24, 42.38], "Hugging Face": ["US", -74.01, 40.71],
   "Goldman Sachs": ["US", -74.01, 40.71], JPMorgan: ["US", -74.01, 40.71], "Morgan Stanley": ["US", -74.01, 40.71],
   "New York Times": ["US", -74.01, 40.71], Bloomberg: ["US", -74.01, 40.71], Cerebras: ["US", -122.04, 37.37], Fortinet: ["US", -122.04, 37.37],
@@ -168,7 +168,7 @@ export const SIEGES: Record<string, Lieu> = {
   "Moonshot AI": ["CN", 116.4, 39.91], Kuaishou: ["CN", 116.4, 39.91], Meituan: ["CN", 116.4, 39.91], "Moore Threads": ["CN", 116.4, 39.91],
   "Volcano Engine": ["CN", 116.4, 39.91], "Horizon Robotics": ["CN", 116.4, 39.91], "Gouvernement chinois": ["CN", 116.4, 39.91],
   MIIT: ["CN", 116.4, 39.91], "China Telecom": ["CN", 116.4, 39.91], "Zhipu AI": ["CN", 116.4, 39.91], MiniMax: ["CN", 121.46, 31.22],
-  SenseTime: ["CN", 121.46, 31.22], AgiBot: ["CN", 121.46, 31.22], Bilibili: ["CN", 121.46, 31.22], Xpeng: ["CN", 113.25, 23.12],
+  SenseTime: ["HK", 114.17, 22.28], AgiBot: ["CN", 121.46, 31.22], Bilibili: ["CN", 121.46, 31.22], Xpeng: ["CN", 113.25, 23.12],
   iFlytek: ["CN", 117.28, 31.86], CXMT: ["CN", 117.28, 31.86], TSMC: ["TW", 120.97, 24.8], MediaTek: ["TW", 120.97, 24.8], Asus: ["TW", 121.53, 25.05],
   "Gouvernement taïwanais": ["TW", 121.53, 25.05], Sony: ["JP", 139.69, 35.69], SoftBank: ["JP", 139.69, 35.69],
   "Gouvernement japonais": ["JP", 139.69, 35.69], "Sakana AI": ["JP", 139.69, 35.69], NEC: ["JP", 139.69, 35.69], Hitachi: ["JP", 139.69, 35.69],
@@ -178,9 +178,18 @@ export const SIEGES: Record<string, Lieu> = {
   "Gouvernement britannique": ["GB", -0.13, 51.51], "AI Security Institute": ["GB", -0.13, 51.51], NCSC: ["GB", -0.13, 51.51],
   Nscale: ["GB", -0.13, 51.51], Arm: ["GB", 0.12, 52.2], "Commission européenne": ["BE", 4.35, 50.85], "Union européenne": ["BE", 4.35, 50.85],
   BCE: ["DE", 8.68, 50.12], "Banque centrale européenne": ["DE", 8.68, 50.12], Siemens: ["DE", 11.58, 48.14], Celonis: ["DE", 11.58, 48.14],
-  "Black Forest Labs": ["DE", 7.85, 48], SAP: ["DE", 8.64, 49.31], "ETH Zurich": ["CH", 8.55, 47.37], EPFL: ["CH", 6.63, 46.52],
+  "Black Forest Labs": ["DE", 7.85, 48], SAP: ["DE", 8.64, 49.31], "ETH Zurich": ["CH", 8.55, 47.37], EPFL: ["CH", 6.57, 46.52],
   ASML: ["NL", 5.4, 51.42], Ericsson: ["SE", 18.07, 59.33], Spotify: ["SE", 18.07, 59.33], Cohere: ["CA", -79.42, 43.7], Yandex: ["RU", 37.62, 55.75],
   Sber: ["RU", 37.62, 55.75], Infosys: ["IN", 77.59, 12.97], "Sarvam AI": ["IN", 77.59, 12.97], "Tata Consultancy Services": ["IN", 72.88, 19.07],
   TCS: ["IN", 72.88, 19.07], Canva: ["AU", 151.21, -33.87], Atlassian: ["AU", 151.21, -33.87],
 };
 
+/** Adjectif de chaque pays (début du mot, sans accent) : dit de quel État est un gouvernement, un ministère ou un ministre */
+export const ADJECTIFS: Record<string, string> = {
+  americain: "États-Unis", "nord coreen": "Corée du Nord", "sud coreen": "Corée du Sud", coreen: "Corée du Sud", chinois: "Chine", japonais: "Japon",
+  francais: "France", taiwanais: "Taïwan", indien: "Inde", britannique: "Royaume-Uni", australien: "Australie", allemand: "Allemagne",
+  vietnamien: "Vietnam", russe: "Russie", canadien: "Canada", israelien: "Israël", bresilien: "Brésil", suisse: "Suisse", italien: "Italie",
+  espagnol: "Espagne", neerlandais: "Pays-Bas", emirati: "Émirats arabes unis", ukrainien: "Ukraine", malaisien: "Malaisie", indonesien: "Indonésie",
+  danois: "Danemark", thailandais: "Thaïlande", saoudien: "Arabie saoudite", polonais: "Pologne", irlandais: "Irlande", belge: "Belgique",
+  mexicain: "Mexique", suedois: "Suède", norvegien: "Norvège", iranien: "Iran", marocain: "Maroc", finlandais: "Finlande", turc: "Turquie",
+};

@@ -54,10 +54,16 @@ export async function readArticles(supabase: SupabaseClient, ids: number[], parP
   const out = new Map<number, ArticleText>();
   await Promise.all(
     paquets.map(async (paquet) => {
-      const { data, error } = await supabase.from("articles").select(`cluster_id, ${ROW_SELECT}`).in("cluster_id", paquet).eq("content_status", "ok").order("id");
-      if (error) return console.error("articles", error.message);
-      const rows = (data ?? []) as unknown as (Row & { cluster_id: number })[];
-      for (const id of paquet) out.set(id, choisir(rows.filter((r) => r.cluster_id === id)));
+      try {
+        const { data, error } = await supabase.from("articles").select(`cluster_id, ${ROW_SELECT}`).in("cluster_id", paquet).eq("content_status", "ok").order("id");
+        if (error) return console.error("articles", error.message);
+        const rows = (data ?? []) as unknown as (Row & { cluster_id: number })[];
+        // Plafond de lignes de Supabase atteint : la fin manque peut-être, on relit news par news
+        if (rows.length >= 1000) for (const id of paquet) out.set(id, await readArticle(supabase, id));
+        else for (const id of paquet) out.set(id, choisir(rows.filter((r) => r.cluster_id === id)));
+      } catch (e) {
+        console.error("articles", e instanceof Error ? e.message : e);
+      }
     }),
   );
   return out;

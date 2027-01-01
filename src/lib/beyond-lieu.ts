@@ -5,10 +5,10 @@
  * l'entreprise dont parle la news. Au moindre doute, rien : une news mal placée trompe plus qu'une news sans lieu.
  * Un pays seul ne situe jamais une entreprise : Pékin serait faux pour une news de Hangzhou.
  */
-import { CAPITALES, REGIONS, SIEGES, VILLES, type Lieu } from "@/lib/beyond-lieux";
+import { ADJECTIFS, CAPITALES, REGIONS, SIEGES, VILLES, type Lieu } from "@/lib/beyond-lieux";
 
 type Place = { name: string; kind: string | null; how: string | null };
-type Actor = { name: string; type: string | null; role: string | null };
+type Actor = { name: string; /** Sans la parenthèse : « Rednote (Xiaohongshu) » */ court: string; type: string | null; role: string | null };
 
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}+]+/gu, " ").trim();
 const table = (t: Record<string, Lieu>) => new Map(Object.entries(t).map(([k, v]) => [norm(k), v]));
@@ -26,6 +26,21 @@ const ETAT = /\b(gouvernement|ministere|congres|senat|parlement|assemblee nation
 /** « président » seul : un chef d'État ; « président de Doosan » n'en est pas un */
 const CHEF = /^(president|presidente)( de la republique)?$|^(vice )?premi(er|ere) ministre\b|^ministre\b/;
 
+/** Le pays que ces mots désignent (« gouvernement canadien », « ministre de la Corée du Sud ») ; rien si deux pays */
+function paysDit(mots: string): Lieu | null {
+  // L'adjectif composé d'abord : « nord-coréen » n'est pas « coréen »
+  let reste = ` ${mots}`;
+  const trouves = new Map<string, Lieu>();
+  const garde = (l: Lieu | undefined) => l && trouves.set(l[0], l);
+  for (const [debut, pays] of Object.entries(ADJECTIFS)) {
+    if (!reste.includes(` ${debut}`)) continue;
+    garde(CAPITALES[pays]);
+    reste = reste.replaceAll(` ${debut}`, " ");
+  }
+  for (const [nom, l] of capitales) if (nomme(reste, nom)) garde(l);
+  return trouves.size === 1 ? [...trouves.values()][0] : null;
+}
+
 const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : []);
 const str = (v: unknown) => (typeof v === "string" ? v : null);
 /** Points différents trouvés dans la table pour ces noms */
@@ -35,7 +50,7 @@ const nomme = (titre: string, nom: string) => ` ${titre} `.includes(` ${nom} `);
 /** [longitude, latitude], ou null quand l'endroit n'est pas clair. titres : les titres de la news, toutes langues lisibles */
 export function lieuOf(titres: (string | null | undefined)[], actorsRaw: unknown, placesRaw: unknown): [number, number] | null {
   const places = list(placesRaw).flatMap((p): Place[] => (str(p.name) ? [{ name: norm(str(p.name)!), kind: str(p.kind), how: str(p.how) }] : []));
-  const actors = list(actorsRaw).flatMap((a): Actor[] => (str(a.name) ? [{ name: norm(str(a.name)!), type: str(a.type), role: norm(str(a.role) ?? "") }] : []));
+  const actors = list(actorsRaw).flatMap((a): Actor[] => (str(a.name) ? [{ name: norm(str(a.name)!), court: norm(str(a.name)!.replace(/\s*\(.*$/, "")), type: str(a.type), role: norm(str(a.role) ?? "") }] : []));
   const l = trouve(titres.map((t) => norm(t ?? "")).join(" | "), actors, places);
   return l && [l[1], l[2]];
 }
@@ -48,33 +63,38 @@ function trouve(titre: string, actors: Actor[], places: Place[]): Lieu | null {
     const noms = ici.filter((p) => p.kind === kind);
     if (!noms.length) continue;
     const points = pointsDe(noms, t);
-    return points.length === 1 && noms.every((p) => t.has(p.name)) ? points[0] : null;
+    if (points.length !== 1 || !noms.every((p) => t.has(p.name))) return null;
+    // Une ville ici et une région d'un autre pays là : pas clair non plus
+    return pointsDe(ici.filter((p) => p.kind === "region"), regions).every((r) => r[0] === points[0][0]) ? points[0] : null;
   }
-  const paysCites = places.filter((p) => p.kind === "pays" && p.how !== "marche");
-  const pays = pointsDe(paysCites, capitales);
-  const paysInconnu = paysCites.some((p) => !capitales.has(p.name));
-  if (pays.length === 1 && !paysInconnu && CITES.has(pays[0][0])) return pays[0];
+  const paysIci = ici.filter((p) => p.kind === "pays");
+  const cites = pointsDe(paysIci, capitales);
+  if (cites.length === 1 && CITES.has(cites[0][0]) && paysIci.every((p) => capitales.has(p.name))) return cites[0];
 
   const premier = actors[0];
-  // Décision d'État : c'est l'État qui agit, nommé en premier par la notation
-  if (premier && (premier.type === "org" ? ETAT.test(premier.name) || premier.role === "regulateur" : CHEF.test(premier.role ?? ""))) {
-    const chez = sieges.get(premier.name);
-    if (chez) return chez;
-    return pays.length === 1 && !paysInconnu ? pays[0] : null;
+  if (!premier) return null;
+  // Décision d'État : c'est l'État qui agit, nommé en premier par la notation. Sa capitale, jamais celle du pays visé :
+  // le pays vient de ses propres mots, sinon du sujet du titre (« La Chine lance… », « Corée du Sud : … »)
+  if (premier.type === "org" ? ETAT.test(premier.name) || premier.role === "regulateur" : CHEF.test(premier.role ?? "")) {
+    const sujets = places.filter((p) => p.kind === "pays" && p.how !== "marche" && new RegExp(`^(le |la |les |l )?${p.name}\\b`).test(titre));
+    return sieges.get(premier.name) ?? paysDit(`${premier.name} ${premier.role ?? ""}`) ?? chefDuTitre(titre) ?? pointsDe(sujets, capitales)[0] ?? null;
   }
 
-  // Siège relevé par la notation, sinon celui de la table, pour la seule organisation dont parle le titre
-  const villesSiege = places.filter((p) => p.kind === "ville" && p.how === "siege");
-  if (villesSiege.length) {
-    const points = pointsDe(villesSiege, villes);
-    return points.length === 1 && villesSiege.every((p) => villes.has(p.name)) ? points[0] : null;
-  }
+  // Siège de la seule organisation dont parle le titre
   const orgs = actors.filter((a) => a.type === "org");
-  const auTitre = orgs.filter((a) => nomme(titre, a.name) || (PRODUITS[a.name] ?? []).some((x) => nomme(titre, x)));
-  if (!auTitre.length || auTitre[0] !== premier || SECOND_ROLE.test(premier.role ?? "")) return null;
-  const points = pointsDe(auTitre, sieges);
-  if (points.length !== 1 || !auTitre.every((a) => sieges.has(a.name))) return null;
-  // La news concerne d'autres pays que celui du siège (un service retiré en France, par exemple) : pas clair
-  if (paysCites.length && !paysCites.some((p) => capitales.get(p.name)?.[0] === points[0][0])) return null;
-  return points[0];
+  const auTitre = orgs.filter((a) => nomme(titre, a.name) || nomme(titre, a.court) || (PRODUITS[a.name] ?? []).some((x) => nomme(titre, x)));
+  if (auTitre[0] !== premier || SECOND_ROLE.test(premier.role ?? "")) return null;
+  const connus = auTitre.every((a) => sieges.has(a.name)) ? pointsDe(auTitre, sieges) : [];
+  // À défaut de la table, la ville de siège relevée par la notation : sûre seulement si aucune autre organisation n'est citée
+  const releves = places.filter((p) => p.kind === "ville" && p.how === "siege");
+  const points = connus.length || orgs.length > 1 || !releves.every((p) => villes.has(p.name)) ? connus : pointsDe(releves, villes);
+  if (points.length !== 1) return null;
+  // La news touche un autre pays que celui du siège (service retiré en France, condamnation à l'étranger) : pas clair
+  return places.every((p) => p.kind !== "pays" || p.how === "siege" || capitales.get(p.name)?.[0] === points[0][0]) ? points[0] : null;
+}
+
+/** « le président sud-coréen », « le gouvernement canadien » dans le titre */
+function chefDuTitre(titre: string): Lieu | null {
+  const m = titre.match(/\b(?:president|presidente|ministre|gouvernement|ministere|parlement|senat|regulateur)((?: \S+){1,2})/);
+  return m && paysDit(m[1]);
 }
