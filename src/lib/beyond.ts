@@ -3,6 +3,7 @@ import { unstable_cache } from "next/cache";
 import { db } from "@/lib/supabase";
 import { CLUSTER_SELECT, DISCUSSION_KINDS, describe, type Cluster } from "@/components/NewsCard";
 import { rankedWindow } from "@/lib/ranked-window";
+import { isFrench } from "@/lib/lang";
 import { mostlyNonLatin, spaceFlags } from "@/lib/script";
 import { readArticles } from "@/lib/article-read";
 import { contexteOf, lectureOf } from "@/lib/beyond-card";
@@ -102,8 +103,9 @@ const feedCached = unstable_cache(
       if (!titre || mostlyNonLatin(titre) || !source || !(now - at < AGE_MAX_MS)) return [];
       const texte = cut(spaceFlags((d.originalIsFrench ? c.summary_fr || d.excerpt : d.excerpt || c.summary_fr) ?? ""), RESUME_MAX);
       const resume = mostlyNonLatin(texte) ? "" : texte;
-      // Pas de texte anglais (Google News répète le titre) : résumé français sous un titre anglais, à signaler dans Beyond
-      const resumeEnFrancais = Boolean(resume) && !d.originalIsFrench && !d.excerpt;
+      // Résumé français sous un titre anglais, à signaler dans Beyond : pas de texte anglais (Google News répète le titre),
+      // ou extrait pris dans un article français du même groupe
+      const resumeEnFrancais = Boolean(resume) && !d.originalIsFrench && (!d.excerpt || isFrench(resume));
       // Choix Anglais | Français (D-0168), comme canSwitch dans CarteSite : ce que la carte montre en français
       const bascule = !d.originalIsFrench && Boolean(c.title_fr || c.summary_fr);
       const titreFr = bascule ? cut(spaceFlags(c.title_fr || d.title), TITRE_MAX) : "";
