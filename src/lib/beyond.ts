@@ -7,7 +7,7 @@ import { mostlyNonLatin, spaceFlags } from "@/lib/script";
 import { readArticle } from "@/lib/article-read";
 import { contexteOf, lectureOf } from "@/lib/beyond-card";
 import { BRIEFING_HOURS, BRIEFING_LIMITS, CONFIRMED_EDITORS, inBriefing, pickTiers } from "@/lib/tiers";
-import { AGE_MAX_MS, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, allege, categorieOf, cut, dubai, score, withImages, withRangs, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
+import { AGE_MAX_MS, RESUME_FR_MAX, RESUME_MAX, SOURCE_MAX, SUJET_MAX, TITRE_MAX, allege, categorieOf, cut, dubai, score, withImages, withRangs, type BeyondFeed, type BeyondNews } from "@/lib/beyond-format";
 
 /** Source principale de la carte, sauf si c'est une discussion (Hacker News) : alors le média de l'article, quand on l'a */
 function mainSourceOf(c: Cluster, d: ReturnType<typeof describe>): string | null {
@@ -79,6 +79,10 @@ const feedCached = unstable_cache(
       if (!titre || mostlyNonLatin(titre) || !source || !(now - at < AGE_MAX_MS)) return [];
       const texte = cut(spaceFlags((d.originalIsFrench ? c.summary_fr || d.excerpt : d.excerpt || c.summary_fr) ?? ""), RESUME_MAX);
       const resume = mostlyNonLatin(texte) ? "" : texte;
+      // Choix Anglais | Français (D-0168), comme canSwitch dans CarteSite : ce que la carte montre en français
+      const bascule = !d.originalIsFrench && Boolean(c.title_fr || c.summary_fr);
+      const titreFr = bascule ? cut(spaceFlags(c.title_fr || d.title), TITRE_MAX) : "";
+      const resumeFr = bascule ? cut(spaceFlags(c.summary_fr || d.excerpt || ""), RESUME_FR_MAX) : "";
       const sujet = cut((c.category && names.get(c.category)) || "", SUJET_MAX);
       const lecture = lectureOf(c, articles.get(id) ?? null);
       return [
@@ -86,6 +90,7 @@ const feedCached = unstable_cache(
           id: `pv-${id}`,
           titre,
           ...(resume && { resume }),
+          ...(titreFr && !mostlyNonLatin(titreFr) && { titre_fr: titreFr, ...(resumeFr && !mostlyNonLatin(resumeFr) && { resume_fr: resumeFr }) }),
           categorie: categorieOf(c.category),
           ...(sujet && { sujet }),
           importance: majeur.has(id) ? "majeur" : ranked.get(id)!.m === "mineure" ? "mineur" : "notable",
@@ -114,7 +119,7 @@ const feedCached = unstable_cache(
     news.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
     return { maj: dubai(now), news: withImages(news).map(allege) };
   },
-  ["beyond-v4"],
+  ["beyond-v5"],
   { revalidate: BEYOND_CACHE_SECONDS, tags: ["memoire-courte"] },
 );
 
