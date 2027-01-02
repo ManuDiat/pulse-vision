@@ -157,7 +157,7 @@ function Controler-2D([byte[]]$octets) {
             if (-not $t -or $j.nom -ne $t.nom -or @($j.news).Count -ne $t.presse + $t.x) { throw "2D : contenu de $nom" }
         } elseif ($nom -match "^details-($nomTranche)-[1-6]\.json$") {
             if ($j.nom -ne $Matches[1] -or -not $empreintes.ContainsKey($nom)) { throw "2D : contenu de $nom" }
-        } elseif ("briefing-$($j.heures).json" -ne $nom -or -not @($j.zones).Count) { throw "2D : contenu de $nom" }
+        } elseif ("briefing-$($j.heures).json" -ne $nom -or $j.zones -isnot [array] -or ($j.heures -eq 24 -and -not $j.zones.Count)) { throw "2D : contenu de $nom" }
         $fichiers[$nom] = $o
     }
     foreach ($nom in @('briefing-24.json') + @($tranches.Keys | ForEach-Object { "fil-$_.json" })) { if (-not $fichiers.ContainsKey($nom)) { throw "2D : $nom manque" } }

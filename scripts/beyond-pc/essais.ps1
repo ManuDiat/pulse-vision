@@ -89,15 +89,16 @@ Essai2D 'panne, rien encore' 'panne' $false 0
 Essai2D 'premier passage' 'ok' $true 16 { @((Somm).tranches).Count -eq 3 -and [IO.File]::ReadAllBytes((Join-Path $v2 'sommaire.json'))[0] -eq 123 }
 $fixe = Join-Path $v2 ((Get-ChildItem $v2 -Filter 'details-*-2.json')[0].Name); $h1 = (Get-Item $fixe).LastWriteTimeUtc
 Essai2D 'une partie a change' 'v2' $true 16 { (Get-Item $fixe).LastWriteTimeUtc -eq $h1 -and @(Get-ChildItem $v2 -Filter 'details-*-1.json' | Where-Object { [IO.File]::ReadAllText($_.FullName) -like '*"v":2*' }).Count -eq 3 }
-foreach ($x in 'panne', 'coupe', 'compte', 'chemin', 'autre_nom', 'manque', 'illisible', 'gros', 'vieux', 'jamais_fini') { Essai2D $x $x $false 16 }
+foreach ($x in 'panne', 'coupe', 'compte', 'chemin', 'autre_nom', 'manque', 'illisible', 'gros', 'vieux', 'jamais_fini', 'zones_absentes', 'vide_24') { Essai2D $x $x $false 16 }
 if (Test-Path (Join-Path $Dossier 'briefing-6.json')) { $script:rates++; Write-Host 'RATE ecrit hors du dossier' }
-if (([IO.File]::ReadAllText($e2) | ConvertFrom-Json).echecs_de_suite -ne 10) { $script:rates++; Write-Host 'RATE etat-2d.json' }
+if (([IO.File]::ReadAllText($e2) | ConvertFrom-Json).echecs_de_suite -ne 12) { $script:rates++; Write-Host 'RATE etat-2d.json' }
+Essai2D 'aucune news en 4 h' 'calme' $true 16 { [IO.File]::ReadAllText((Join-Path $v2 'briefing-4.json')) -like '*"zones":`[`]*' }
 # Briefings de 3 et 7 jours pas envoyés : noté comme un échec, mais tout le reste est mis à jour et les anciens restent
 function Version([string]$nom) { ([IO.File]::ReadAllText((Join-Path $v2 $nom)) | ConvertFrom-Json).v }
 [IO.File]::WriteAllText($c, 'ANCIEN')
 & $Shell -NoProfile -ExecutionPolicy Bypass -File $Programme -Adresse 'http://127.0.0.1:4998/2d-sans_longs' -Cible $c -Donnees $d -AttenteReprise 1 -SansNotification | Out-Null
 $e = [IO.File]::ReadAllText($e2) | ConvertFrom-Json
-$ok = $LASTEXITCODE -eq 0 -and $e.resultat -eq 'ECHEC' -and $e.detail -like '*72, 168 h*' -and (Version 'briefing-24.json') -eq 5 -and (Version 'briefing-72.json') -eq 2 -and @(Get-ChildItem $v2).Count -eq 16
+$ok = $LASTEXITCODE -eq 0 -and $e.resultat -eq 'ECHEC' -and $e.detail -like '*72, 168 h*' -and (Version 'briefing-24.json') -eq 5 -and (Version 'briefing-72.json') -eq 4 -and @(Get-ChildItem $v2).Count -eq 16
 if (-not $ok) { $script:rates++ }
 Write-Host "$(if ($ok) {'BON '} else {'RATE'}) 2D sans les briefings longs : $($e.detail)"
 Essai2D 'sans le briefing de 6 h' 'sans_6' $true 16

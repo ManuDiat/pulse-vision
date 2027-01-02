@@ -224,7 +224,10 @@ async function lireAnciennes(debut: number, fin: number, now: number): Promise<A
     const error = await readEditors(supabase, part, editors);
     if (error) throw new Error(error.message);
   }
-  const { scores } = await tasteBonus(supabase, rows.map((r) => r[0]));
+  const gouts = () => tasteBonus(supabase, rows.map((r) => r[0]));
+  let { scores, embed } = await gouts();
+  // Lecture ratée : un seul nouvel essai, pour ne pas garder 3 h un classement sans les goûts
+  if (embed && rows.length && !scores.size) ({ scores, embed } = await gouts());
   for (const r of rows) {
     r[10] = editors.get(r[0]) ?? r[10];
     r[12] = scores.get(r[0]) ?? null;
@@ -313,8 +316,9 @@ async function lireLongues(light: Leger[], frais: RankInputs, { premiere, depuis
       const post = { kind: null, scored_at: null, latest_at: "", source_count: 0, x_count: null, x_views: null, x_only: null, ...lignes.get(k.id)! };
       if (t) ranger({ ...post, first_seen_at: t.repere }, t, k);
     }
+    return true;
   };
-  return { rows, inputs, pepites, attente: base.attente, completer };
+  return { rows, inputs, pepites, attente: base.attente.map((s) => s * 1000), completer };
 }
 
 /** connus : empreinte des fichiers de détails que le PC a déjà, par nom */
@@ -472,13 +476,14 @@ export async function getFichiers2D(origin: string, connus: Map<string, string>,
   const tous = [...poids.values()].reduce((a, b) => a + b, 0);
   for (const [nom, news] of listes) fichiers.push([`fil-${nom}.json`, fichierFil(nom, news, tous > LISTES_MAX ? Math.floor((poids.get(nom)! * LISTES_MAX) / tous) : undefined)]);
 
-  const longues = await lireLongues(light, classement.inputs, { premiere, depuis, heure, now }).catch((e) => {
-    // Les autres fichiers partent quand même ; le programme du PC note ceux qui manquent
+  // Une panne ici retire seulement les Briefings de 3 et 7 jours ; le programme du PC note ceux qui manquent
+  const sansLongues = (e: unknown) => {
     console.error("beyond anciennes", e instanceof Error ? e.message : e);
     return null;
-  });
+  };
+  const longues = await lireLongues(light, classement.inputs, { premiere, depuis, heure, now }).catch(sansLongues);
   const presse = light.filter((r) => !r.x_only);
-  const plans = DUREES.filter((h) => longues || h <= 24).map((heures) => {
+  const tousPlans = DUREES.filter((h) => longues || h <= 24).map((heures) => {
     const long = heures > 24 ? longues : null;
     const dans = (r: { first_at: string }) => Date.parse(r.first_at) >= now - heures * H;
     const lignes = [...(long?.rows ?? []), ...presse.filter(inBriefing)].filter(dans);
@@ -491,7 +496,8 @@ export async function getFichiers2D(origin: string, connus: Map<string, string>,
     const attente = (long?.attente ?? []).filter((t) => t >= now - heures * H).length + presse.filter((r) => dans(r) && !r.scored_at).length;
     return { heures, rows, pepites, attente, t: pickTiers(rows, BRIEFING_LIMITS), bulles: toBubbles(rows, noms, heures === 168 ? BUBBLES_MAX.week : BUBBLES_MAX.short, String) };
   });
-  if (longues) await longues.completer(plans.flatMap((p) => [...p.t.une, ...p.t.pourToi, ...p.t.notables, ...p.t.briefIds, ...p.pepites, ...p.bulles.flatMap((b) => b.items.map((i) => i.id))]), plans.flatMap((p) => p.bulles.map((b) => b.key)), noms, ranger);
+  const complet = longues && (await longues.completer(tousPlans.flatMap((p) => [...p.t.une, ...p.t.pourToi, ...p.t.notables, ...p.t.briefIds, ...p.pepites, ...p.bulles.flatMap((b) => b.items.map((i) => i.id))]), tousPlans.flatMap((p) => p.bulles.map((b) => b.key)), noms, ranger).catch(sansLongues));
+  const plans = tousPlans.filter((p) => complet || p.heures <= 24);
   for (const { heures, rows, pepites, attente, t, bulles } of plans) {
     const zone = (cle: string, nom: string, ids: number[], total?: number) => ({ cle, nom, ...(total != null && { total }), news: ids.flatMap((id) => parId.get(id) ?? []) });
     const zones = [zone("une", "À la une", t.une), zone("pourtoi", "Pour toi", t.pourToi), zone("notables", "Notables", t.notables), zone("enbref", "En bref", t.briefIds, t.briefTotal), zone("pepites", "Pépites X", pepites)];

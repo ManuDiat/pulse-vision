@@ -32,6 +32,7 @@ const CAS = {
   coupe: { version: 9, mod: (t) => t.slice(0, -20) }, compte: { version: 9, tete: { nombre: 2 } }, chemin: { version: 9, mod: (t) => t.replace("briefing-6.json\t", "..\\briefing-6.json\t") },
   autre_nom: { version: 9, mod: (t) => t.replace("briefing-6.json\t", "news.json\t") }, manque: { version: 9, mod: (t) => t.replace("briefing-6.json\t", "briefing-24.json\t") },
   illisible: { version: 9, mod: (t) => t.replace('"zones":', '"zones"') }, gros: { version: 9, mod: (t) => t.replace("Été", "x".repeat(960000)) }, vieux: { version: 9, tete: { maj: iso(-7200e3) } },
+  calme: { version: 4, mod: (t) => t.replace(/("heures":4,.*?"zones":)\[.*?\]/, "$1[]") }, zones_absentes: { version: 9, mod: (t) => t.replace(/("heures":4,.*?)"zones":/, '$1"autre":') }, vide_24: { version: 9, mod: (t) => t.replace(/("heures":24,.*?"zones":)\[.*?\]/, "$1[]") },
   sans_longs: { version: 5, durees: [4, 6, 12, 24] }, sans_6: { version: 6, durees: [4, 12, 24, 72, 168] },
   jamais_fini: { version: 9, tete: { reste: 3 } },
 };
