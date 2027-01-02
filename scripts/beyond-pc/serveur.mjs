@@ -11,12 +11,12 @@ let coup = 0;
 
 // Fichiers de Beyond 2D : 3 tranches de 6 h (celle d'il y a 12 h, celle d'avant, celle de maintenant), 2 fichiers de détails chacune
 const tranche = (i) => { const d = new Date(Math.floor((Date.now() + 4 * 3600e3) / 216e5) * 216e5 - i * 216e5).toISOString(); return `${d.slice(0, 10)}-${d.slice(11, 13)}`; };
-function deux({ version = 1, connus = "", decale = 0, details = 2, mod = (t) => t, tete = {}, max = 99, n = 3 } = {}) {
+function deux({ version = 1, connus = "", decale = 0, details = 2, mod = (t) => t, tete = {}, max = 99, n = 3, durees = [4, 6, 12, 24, 72, 168] } = {}) {
   const noms = Array.from({ length: n }, (_, i) => tranche(i + decale));
   const f = [], emp = {}; let reste = 0;
   const j = (x) => JSON.stringify(x);
   for (const nom of noms) f.push([`fil-${nom}.json`, j({ format: 1, nom, news: [{ id: "pv-1", titre: "Été « long »", v: version }, { id: "pv-2" }] })]);
-  for (const h of [24, 6]) f.push([`briefing-${h}.json`, j({ format: 1, heures: h, maj: iso(0), zones: [{ cle: "une" }], carte: [] })]);
+  for (const h of durees) f.push([`briefing-${h}.json`, j({ format: 1, heures: h, maj: iso(0), v: version, zones: [{ cle: "une" }], carte: [] })]);
   for (const nom of noms) for (let i = 1; i <= details; i++) {
     const k = `details-${nom}-${i}.json`, v = i === 1 ? version : 1;
     emp[k] = String(v).padStart(16, "a");
@@ -32,6 +32,7 @@ const CAS = {
   coupe: { version: 9, mod: (t) => t.slice(0, -20) }, compte: { version: 9, tete: { nombre: 2 } }, chemin: { version: 9, mod: (t) => t.replace("briefing-6.json\t", "..\\briefing-6.json\t") },
   autre_nom: { version: 9, mod: (t) => t.replace("briefing-6.json\t", "news.json\t") }, manque: { version: 9, mod: (t) => t.replace("briefing-6.json\t", "briefing-24.json\t") },
   illisible: { version: 9, mod: (t) => t.replace('"zones":', '"zones"') }, gros: { version: 9, mod: (t) => t.replace("Été", "x".repeat(960000)) }, vieux: { version: 9, tete: { maj: iso(-7200e3) } },
+  sans_longs: { version: 5, durees: [4, 6, 12, 24] }, sans_6: { version: 6, durees: [4, 12, 24, 72, 168] },
   jamais_fini: { version: 9, tete: { reste: 3 } },
 };
 http.createServer((q, r) => {

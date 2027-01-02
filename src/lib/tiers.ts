@@ -178,17 +178,26 @@ export async function tasteBonus(
   const auto = list.some((f) => f.key === "taste_bonus" && f.value === "auto");
   const embed = on.has("taste_embed");
   const [scored, affinity] = await Promise.all([
-    embed && ids.length ? supabase.rpc("taste_scores", { p_ids: ids }) : null,
+    embed ? tasteScores(supabase, ids) : null,
     on.has("taste_bonus") ? supabase.rpc("taste_affinity") : auto ? supabase.rpc("taste_bonus_auto") : null,
   ]);
-  const scores = new Map<number, number>();
-  if (scored && !scored.error && Array.isArray(scored.data))
-    for (const r of scored.data as { cluster_id: number; taste: number }[]) if (Number.isFinite(r.taste)) scores.set(r.cluster_id, r.taste);
+  const scores = scored ?? new Map<number, number>();
   const themes =
     affinity && !affinity.error && Array.isArray(affinity.data)
       ? new Map((affinity.data as { category: string; bonus: number }[]).filter((r) => r.bonus).map((r) => [r.category, r.bonus]))
       : null;
   return { themes, scores, embed };
+}
+
+/** Note de goût de chaque news, 1000 à la fois : au-delà, Supabase coupe la réponse et les autres news restaient sans note (vue 7 jours) */
+async function tasteScores(supabase: SupabaseClient, ids: number[]): Promise<Map<number, number>> {
+  const scores = new Map<number, number>();
+  for (const part of chunks(ids, 1000)) {
+    const { data, error } = await supabase.rpc("taste_scores", { p_ids: part });
+    if (error || !Array.isArray(data)) continue;
+    for (const r of data as { cluster_id: number; taste: number }[]) if (Number.isFinite(r.taste)) scores.set(r.cluster_id, r.taste);
+  }
+  return scores;
 }
 
 /** Charge en entier les news demandées, dans l'ordre donné */

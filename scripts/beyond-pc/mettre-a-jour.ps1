@@ -113,7 +113,8 @@ function Prevenir([string]$texte, [string]$titre = 'Beyond : les news ne se mett
 $Dossier2D = Join-Path (Split-Path $Cible) 'beyond-2d'
 $suivi2D = Join-Path $Donnees 'beyond-2d.json'   # ce que ce programme a écrit dans beyond-2d\ : lui seul y est effacé
 $nomTranche = '\d{4}-\d\d-\d\d-(?:00|06|12|18)'
-$nomFichier2D = "^(?:briefing-(?:24|6)|fil-$nomTranche|details-$nomTranche-[1-6]|sommaire)\.json$"
+$durees = 4, 6, 12, 24, 72, 168   # un Briefing par durée, en heures
+$nomFichier2D = "^(?:briefing-(?:$($durees -join '|'))|fil-$nomTranche|details-$nomTranche-[1-6]|sommaire)\.json$"
 $joursGardes = 8
 
 function Entier($x) { return ($x -is [int] -or $x -is [long]) -and $x -ge 0 }
@@ -159,7 +160,7 @@ function Controler-2D([byte[]]$octets) {
         } elseif ("briefing-$($j.heures).json" -ne $nom -or -not @($j.zones).Count) { throw "2D : contenu de $nom" }
         $fichiers[$nom] = $o
     }
-    foreach ($nom in @('briefing-24.json', 'briefing-6.json') + @($tranches.Keys | ForEach-Object { "fil-$_.json" })) { if (-not $fichiers.ContainsKey($nom)) { throw "2D : $nom manque" } }
+    foreach ($nom in @('briefing-24.json') + @($tranches.Keys | ForEach-Object { "fil-$_.json" })) { if (-not $fichiers.ContainsKey($nom)) { throw "2D : $nom manque" } }
     foreach ($t in $tranches.Values) { for ($i = 1; $i -le $t.details; $i++) { if (-not $empreintes.ContainsKey("details-$($t.nom)-$i.json")) { throw "2D : details-$($t.nom)-$i.json manque" } } }
     return @{ maj = $maj; reste = $tete.reste; tranches = $tranches; empreintes = $empreintes; fichiers = $fichiers }
 }
@@ -247,7 +248,8 @@ function Mettre-2D([string]$cle) {
     if (Poser-2D 'sommaire.json' $utf8.GetBytes($sommaire)) { $ecrits++ }
 
     # Ménage : seulement des fichiers créés par ce programme et que le sommaire ne cite plus
-    $utiles = @{ 'sommaire.json' = $true; 'briefing-24.json' = $true; 'briefing-6.json' = $true }
+    $utiles = @{ 'sommaire.json' = $true }
+    foreach ($h in $durees) { $utiles["briefing-$h.json"] = $true }
     foreach ($t in $tranches) { $utiles["fil-$($t.nom).json"] = $true; for ($i = 1; $i -le $t.details; $i++) { $utiles["details-$($t.nom)-$i.json"] = $true } }
     $effaces = 0
     foreach ($n in @($crees.Keys)) {
@@ -257,6 +259,9 @@ function Mettre-2D([string]$cle) {
     $restantes = @{}
     foreach ($n in @($empreintes.Keys)) { if ($r.empreintes.ContainsKey($n) -and $utiles.ContainsKey($n)) { $restantes[$n] = $empreintes[$n] } }
     Ecrire-Suivi2D $restantes $crees $tranches
+    # Le reste est à jour, mais un Briefing absent doit se voir : compté comme un échec (6 h : bientôt retiré, pas exigé)
+    $absents = @($durees | Where-Object { $_ -ne 6 -and -not $recus.ContainsKey("briefing-$_.json") })
+    if ($absents) { throw "2D : Briefing de $($absents -join ', ') h pas envoyé par le site, le reste est à jour" }
     return [pscustomobject]@{ ecrits = $ecrits; effaces = $effaces; tranches = @($tranches).Count; octets = ($recus.Values | Measure-Object -Property Length -Sum).Sum; maj = $r.maj.ToString('yyyy-MM-ddTHH:mm:sszzz') }
 }
 

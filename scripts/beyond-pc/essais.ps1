@@ -85,18 +85,27 @@ function Essai2D([string]$nom, [string]$cas, [bool]$bon, [int]$fichiers, [script
 }
 function Somm { [IO.File]::ReadAllText((Join-Path $v2 'sommaire.json')) | ConvertFrom-Json }
 Essai2D 'panne, rien encore' 'panne' $false 0
-# 3 listes + 2 briefings + 6 détails + sommaire
-Essai2D 'premier passage' 'ok' $true 12 { @((Somm).tranches).Count -eq 3 -and [IO.File]::ReadAllBytes((Join-Path $v2 'sommaire.json'))[0] -eq 123 }
+# 3 listes + 6 briefings + 6 détails + sommaire
+Essai2D 'premier passage' 'ok' $true 16 { @((Somm).tranches).Count -eq 3 -and [IO.File]::ReadAllBytes((Join-Path $v2 'sommaire.json'))[0] -eq 123 }
 $fixe = Join-Path $v2 ((Get-ChildItem $v2 -Filter 'details-*-2.json')[0].Name); $h1 = (Get-Item $fixe).LastWriteTimeUtc
-Essai2D 'une partie a change' 'v2' $true 12 { (Get-Item $fixe).LastWriteTimeUtc -eq $h1 -and @(Get-ChildItem $v2 -Filter 'details-*-1.json' | Where-Object { [IO.File]::ReadAllText($_.FullName) -like '*"v":2*' }).Count -eq 3 }
-foreach ($x in 'panne', 'coupe', 'compte', 'chemin', 'autre_nom', 'manque', 'illisible', 'gros', 'vieux', 'jamais_fini') { Essai2D $x $x $false 12 }
+Essai2D 'une partie a change' 'v2' $true 16 { (Get-Item $fixe).LastWriteTimeUtc -eq $h1 -and @(Get-ChildItem $v2 -Filter 'details-*-1.json' | Where-Object { [IO.File]::ReadAllText($_.FullName) -like '*"v":2*' }).Count -eq 3 }
+foreach ($x in 'panne', 'coupe', 'compte', 'chemin', 'autre_nom', 'manque', 'illisible', 'gros', 'vieux', 'jamais_fini') { Essai2D $x $x $false 16 }
 if (Test-Path (Join-Path $Dossier 'briefing-6.json')) { $script:rates++; Write-Host 'RATE ecrit hors du dossier' }
 if (([IO.File]::ReadAllText($e2) | ConvertFrom-Json).echecs_de_suite -ne 10) { $script:rates++; Write-Host 'RATE etat-2d.json' }
-Essai2D 'en plusieurs fois' 'lots' $true 12
+# Briefings de 3 et 7 jours pas envoyés : noté comme un échec, mais tout le reste est mis à jour et les anciens restent
+function Version([string]$nom) { ([IO.File]::ReadAllText((Join-Path $v2 $nom)) | ConvertFrom-Json).v }
+[IO.File]::WriteAllText($c, 'ANCIEN')
+& $Shell -NoProfile -ExecutionPolicy Bypass -File $Programme -Adresse 'http://127.0.0.1:4998/2d-sans_longs' -Cible $c -Donnees $d -AttenteReprise 1 -SansNotification | Out-Null
+$e = [IO.File]::ReadAllText($e2) | ConvertFrom-Json
+$ok = $LASTEXITCODE -eq 0 -and $e.resultat -eq 'ECHEC' -and $e.detail -like '*72, 168 h*' -and (Version 'briefing-24.json') -eq 5 -and (Version 'briefing-72.json') -eq 2 -and @(Get-ChildItem $v2).Count -eq 16
+if (-not $ok) { $script:rates++ }
+Write-Host "$(if ($ok) {'BON '} else {'RATE'}) 2D sans les briefings longs : $($e.detail)"
+Essai2D 'sans le briefing de 6 h' 'sans_6' $true 16
+Essai2D 'en plusieurs fois' 'lots' $true 16
 [IO.File]::WriteAllText((Join-Path $v2 'a-emmanuel.json'), '{}'); [IO.File]::WriteAllText((Join-Path $v2 'fil-2020-01-01-00.json'), '{}')
-Essai2D 'moins de details, fichiers etrangers gardes' 'moins' $true 11 { Test-Path (Join-Path $v2 'a-emmanuel.json') }
+Essai2D 'moins de details, fichiers etrangers gardes' 'moins' $true 15 { Test-Path (Join-Path $v2 'a-emmanuel.json') }
 Remove-Item $fixe -ErrorAction SilentlyContinue; Get-ChildItem $v2 -Filter 'details-*-1.json' | Select-Object -First 1 | Remove-Item
-Essai2D 'detail disparu, redemande' 'moins' $true 11
+Essai2D 'detail disparu, redemande' 'moins' $true 15
 # Un fichier tenu ouvert : échec noté, le reste intact au passage suivant
 if ($env:OS -eq 'Windows_NT') {
     $v = [IO.File]::Open((Join-Path $v2 'briefing-24.json'), 'Open', 'Read', 'None'); $somm = (Get-FileHash (Join-Path $v2 'sommaire.json')).Hash
@@ -109,11 +118,11 @@ if ($env:OS -eq 'Windows_NT') {
 }
 # Anciennes tranches : gardées 8 jours, puis effacées, seulement celles de ce programme
 foreach ($x in $v2, $s2) { Remove-Item -Recurse -Force $x }
-Essai2D 'tranches de 2 jours' 'vieilles' $true 12
-Essai2D 'puis celles du jour' 'ok' $true 21 { $t = @((Somm).tranches | ForEach-Object { $_.nom }); $t.Count -eq 6 -and (($t | Sort-Object -Descending) -join ' ') -eq ($t -join ' ') }
+Essai2D 'tranches de 2 jours' 'vieilles' $true 16
+Essai2D 'puis celles du jour' 'ok' $true 25 { $t = @((Somm).tranches | ForEach-Object { $_.nom }); $t.Count -eq 6 -and (($t | Sort-Object -Descending) -join ' ') -eq ($t -join ' ') }
 foreach ($x in $v2, $s2) { Remove-Item -Recurse -Force $x }
-Essai2D 'tranches de 10 jours' 'tres_vieilles' $true 12
+Essai2D 'tranches de 10 jours' 'tres_vieilles' $true 16
 [IO.File]::WriteAllText((Join-Path $v2 'fil-2020-01-01-00.json'), '{}')
-Essai2D 'effacees au passage suivant' 'ok' $true 13 { @((Somm).tranches).Count -eq 3 -and (Test-Path (Join-Path $v2 'fil-2020-01-01-00.json')) }
+Essai2D 'effacees au passage suivant' 'ok' $true 17 { @((Somm).tranches).Count -eq 3 -and (Test-Path (Join-Path $v2 'fil-2020-01-01-00.json')) }
 Write-Host "Essais rates : $script:rates"
 exit $script:rates
