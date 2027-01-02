@@ -6,6 +6,7 @@ import { CLUSTER_SELECT, describe, signalsOf, type Cluster } from "@/components/
 import { readArticles } from "@/lib/article-read";
 import { contexteOf, lectureOf, mainSourceOf, textesOf } from "@/lib/beyond-card";
 import { SOURCE_MAX, SUJET_MAX, categorieOf, cut, dubai, score } from "@/lib/beyond-format";
+import { lieuOf } from "@/lib/beyond-lieu";
 import { toBubbles } from "@/lib/bubbles";
 import { WEIGHT_MIN } from "@/lib/priority";
 import { mostlyNonLatin, spaceFlags } from "@/lib/script";
@@ -47,8 +48,12 @@ type Leger = LightRow & {
 const LEGER_SELECT =
   "id, relevance, popularity, first_at, scope, consequence, verdict, category, dossier_id, press_reliability, kind, scored_at, first_seen_at, latest_at, source_count, x_count, x_views, x_only";
 
+/** Les textes de la carte du site, plus les acteurs et les lieux relevés par la notation (pour le globe) */
+const LOT_SELECT = `${CLUSTER_SELECT}, actors:ai_extra->actors, places:ai_extra->places`;
+type ClusterLieu = Cluster & { actors: unknown; places: unknown };
+
 /** Ce qui ne change qu'avec les textes de la news : gardé en mémoire d'un passage à l'autre */
-type Textes = { titre: string; titre_fr?: string; extrait?: string; source: string; sources: number; confiance: string };
+type Textes = { titre: string; titre_fr?: string; extrait?: string; source: string; sources: number; confiance: string; /** [longitude, latitude], absent quand l'endroit n'est pas clair */ lieu?: [number, number] };
 type Lot = { empreinte: string; octets: number; textes: [number, Textes][] };
 type Details = Record<string, Record<string, unknown>>;
 
@@ -120,11 +125,11 @@ export function fichierFil(nom: string, news: NewsFil[], max = FICHIER_2D_MAX): 
 /** Lit les textes de ces news et prépare leur part de la liste et leurs détails. Une lecture ratée lève une erreur : jamais gardée. */
 async function lireLot(ids: number[], origin: string, now: number): Promise<{ textes: [number, Textes][]; details: Details }> {
   const supabase = db();
-  const byId = new Map<number, Cluster>();
+  const byId = new Map<number, ClusterLieu>();
   for (const part of chunks(ids, 120)) {
-    const { data, error } = await supabase.from("clusters").select(CLUSTER_SELECT).in("id", part);
+    const { data, error } = await supabase.from("clusters").select(LOT_SELECT).in("id", part);
     if (error) throw new Error(error.message);
-    for (const c of (data ?? []) as unknown as Cluster[]) byId.set(c.id, c);
+    for (const c of (data ?? []) as unknown as ClusterLieu[]) byId.set(c.id, c);
   }
   const lisibles = [...byId.values()].filter((c) => !c.long_fr?.trim() && !c.lang && describe(c).readable).map((c) => c.id);
   const articles = await readArticles(supabase, lisibles);
@@ -146,8 +151,10 @@ async function lireLot(ids: number[], origin: string, now: number): Promise<{ te
     const { titre_fr, ...resumes } = textesOf(c, d, TITRE_FIL_MAX);
     const extrait = latin(cut(spaceFlags(c.summary_fr || (x ? "" : d.excerpt) || ""), EXTRAIT_MAX)).replace(/\.…$/, "…");
     const lecture = lectureOf(c, articles.get(id) ?? null);
-    textes.push([id, { titre, ...(titre_fr && { titre_fr }), ...(extrait && { extrait }), source, sources: d.sources.length, confiance: signalsOf(c, d, now).stamp }]);
-    details[`pv-${id}`] = { ...resumes, adresse: `${origin}/vues?v=loupe&news=${id}`, ...(d.href && { source_adresse: d.href }), contexte: contexteOf(c, d, now), ...(lecture && { lecture }) };
+    // Mêmes règles que news.jsonl (D-0172), sans IA
+    const lieu = lieuOf([c.title_fr, titre], c.actors, c.places);
+    textes.push([id, { titre, ...(titre_fr && { titre_fr }), ...(extrait && { extrait }), source, sources: d.sources.length, confiance: signalsOf(c, d, now).stamp, ...(lieu && { lieu }) }]);
+    details[`pv-${id}`] = { ...resumes, adresse: `${origin}/vues?v=loupe&news=${id}`, ...(d.href && { source_adresse: d.href }), ...(lieu && { lieu }), contexte: contexteOf(c, d, now), ...(lecture && { lecture }) };
   }
   return { textes, details };
 }
@@ -222,7 +229,7 @@ export async function getFichiers2D(origin: string, connus: Map<string, string>,
         prets.set(nom, contenu);
         return lot;
       },
-      ["beyond-2d-v2", origin, nom, signature, String(fraicheur)],
+      ["beyond-2d-v3", origin, nom, signature, String(fraicheur)],
       { revalidate: 24 * 3600 },
     );
     lots.set(nom, await lire());
@@ -270,7 +277,7 @@ export async function getFichiers2D(origin: string, connus: Map<string, string>,
     if (!t) continue;
     const k = classe.get(r.id)!;
     const { tranche, lot } = placeOf(dateDe(r));
-    const { titre, titre_fr, extrait, source, sources, confiance } = t;
+    const { titre, titre_fr, extrait, source, sources, confiance, lieu } = t;
     const sujet = cut((r.category && themes.get(r.category)) || "", SUJET_MAX);
     const notee = k.relevance != null;
     parId.set(r.id, {
@@ -283,6 +290,7 @@ export async function getFichiers2D(origin: string, connus: Map<string, string>,
       sources,
       date: dubai(dateDe(r)),
       repere: dubai(Date.parse(r.first_seen_at)),
+      ...(lieu && { lieu }),
       categorie: categorieOf(r.category),
       ...(sujet && { sujet }),
       importance: k.m === "majeure" && k.editors >= CONFIRMED_EDITORS ? "majeur" : k.m === "mineure" ? "mineur" : "notable",
